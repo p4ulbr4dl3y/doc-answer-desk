@@ -28,6 +28,18 @@ describe('evidenceOverlap', () => {
     expect(evidenceOverlap(PAGE, PAGE).trivial).toBe(true)
   })
 
+  it('still marks a claim the answerer quoted with one clause of context', () => {
+    // The ordinary case: the claim is the page's own sentence, and the fragment carries the
+    // rest of the clause. This used to arrive with no mark at all, which is why a dock with a
+    // real claim showed none.
+    const claim = 'Арендная плата вносится не позднее 5-го числа каждого месяца'
+    const fragment =
+      'Арендная плата вносится не позднее 5-го числа каждого месяца, следующего за расчётным, на расчётный счёт Арендодателя.'
+    const overlap = evidenceOverlap(claim, fragment)
+    expect(overlap.trivial).toBe(false)
+    expect(overlap.segments.some((segment) => segment.hit)).toBe(true)
+  })
+
   it('ignores the words a sentence is held together with', () => {
     const overlap = evidenceOverlap('который также является поэтому', PAGE)
     expect(overlap.empty).toBe(true)

@@ -362,6 +362,22 @@
   }
 
   /*
+   * The blocks a citation was built from, on the page the reader just opened.
+   *
+   * It is a wash rather than a stroke, and it sits on the block's own left edge instead of
+   * boxing the text: a box around a paragraph reads as a table cell, and the reader came to
+   * find a passage, not to be told the page has borders. The wash is the same marker the
+   * answer's own citations use, which is what makes the two ends of one gesture agree —
+   * `[1]` in the answer and this passage are the same source.
+   */
+  .cited-block {
+    background: color-mix(in oklab, var(--color-marker-soft) 70%, transparent);
+    box-shadow: inset 3px 0 0 var(--color-marker);
+    margin-inline: -0.75rem;
+    padding-inline: 0.75rem;
+  }
+
+  /*
    * The citation anchor inside a sentence. It is sized in `em`, not in pixels: a chip that
    * is 28px tall inside 16.5px text lifts every line it sits on and turns the paragraph's
    * rhythm into a staircase. At 1.15em it is shorter than the 1.72 line-height, so the
@@ -433,11 +449,26 @@
     white-space: normal;
   }
 
-  /* A tap target larger than the stroke, without moving the text around it. */
+  /*
+   * A tap target larger than the stroke, without moving the text around it.
+   *
+   * On a finger the target is the whole line pitch (28px of 1.72 leading) and wider than the
+   * chip, which is the largest box that can be reached without covering the lines above and
+   * below: a 44px target inside 16.5px text overlaps its neighbours' text, and a tap on a
+   * word below would open a source the reader did not touch. The 44px law is kept by the
+   * surface that is built for touch — the numbered rows of «Источники», which are
+   * `min-h-11` — and the inline marker is the shortcut beside it (ADR-0096).
+   */
   .cite::after {
     content: '';
     position: absolute;
     inset: -0.55em;
+  }
+
+  @media (pointer: coarse) {
+    .cite::after {
+      inset: -0.65em -0.45em;
+    }
   }
 
   @media (hover: hover) and (pointer: fine) {

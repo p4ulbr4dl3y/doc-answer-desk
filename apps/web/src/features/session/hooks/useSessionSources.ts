@@ -30,18 +30,24 @@ export function useSessionSources({
   // twelve requests for two values the answer had already been given.
   const documents = useMemo(() => {
     const refs = new Map<string, DocumentRef>()
-    const add = (citation: Citation) => {
-      if (refs.has(citation.document_id)) return
-      // A citation whose document was deleted arrives without a name; the dock says so
-      // instead of showing an id no reader can open.
+    const add = (citation: Citation, live: boolean) => {
+      const known = refs.get(citation.document_id)
+      // A named citation always wins: a fragment of the live turn arrives before the answer
+      // has named anything, and it must not decide the name for everyone after it.
+      if (known && known.title) return
+      if (known && !live) return
+      // An unnamed citation in the journal is a document the index no longer has — the
+      // server names every citation it can name (ADR-0096). An unnamed fragment of a live
+      // turn is different: the answer has not spoken yet, and the panel waits for it.
       refs.set(citation.document_id, {
         title: citation.document_title || null,
-        missing: !citation.document_title,
+        missing: !live && !citation.document_title,
+        unnamed: live && !citation.document_title,
         pages: citation.page_count,
       })
     }
-    for (const message of shown) for (const citation of message.citations) add(citation)
-    for (const citation of fromLive) add(citation)
+    for (const message of shown) for (const citation of message.citations) add(citation, false)
+    for (const citation of fromLive) add(citation, true)
     return refs
   }, [shown, fromLive])
 

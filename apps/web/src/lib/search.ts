@@ -66,6 +66,12 @@ export type DocumentSearch = {
   page_to?: number
   /** Omitted means `text`, so canonical and cited links carry no mode noise. */
   view?: 'scan' | 'split'
+  /**
+   * The blocks the citation that opened this page was built from. A page is where the
+   * evidence is; the blocks are what it is, so the reader lands on the passage instead of
+   * hunting for it in the middle of a page. Absent for a link that names none.
+   */
+  blocks?: string[]
 }
 
 export type QueueSearch = {
@@ -178,6 +184,10 @@ export function documentSearch(raw: Raw): DocumentSearch {
   const view = first(raw.view)
   if (view === 'scan' || view === 'split') search.view = view
   else if (raw.view !== undefined) search.view = undefined
+  // A hand-edited list can name a block that no longer exists; the page still opens, and
+  // the document says which passage was cited only when it can find one.
+  const blocks = [...new Set(listValue(raw.blocks))].filter((id) => /^[\w.:-]{1,120}$/.test(id))
+  if (blocks.length > 0) search.blocks = blocks
   return search
 }
 

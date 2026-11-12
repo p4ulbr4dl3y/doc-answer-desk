@@ -142,9 +142,20 @@ def footer_lines(
     return [" · ".join(parts)]
 
 
+def citation_name(citation: Citation) -> str:
+    """The name a citation prints, in the order the server itself resolves it.
+
+    The server names the document (`document_title`) because a dialogue used to ask the
+    corpus once per source for a value it had; the source uri is what a citation from a
+    build that predates the field has. Both are printed instead of the id, because an id
+    tells a reader nothing about which document was quoted.
+    """
+    return document_name(citation.document_title, citation.source, citation.document_id)
+
+
 def hit_summary(number: int, citation: Citation) -> str:
     """One narrating line for a fragment the answerer found mid-turn."""
-    name = document_name(citation.source, citation.document_id)
+    name = citation_name(citation)
     span = pages(citation.page_from, citation.page_to)
     return f"  [{number}] {name} {span} ({citation.chunk_id})"
 
@@ -161,7 +172,7 @@ def session_detail(detail: SessionDetail, *, verbose: bool = False) -> list[str]
         marker = "you>" if message.role == "user" else "rag>"
         lines.append(f"{marker} {message.text}")
         for number, citation in enumerate(message.citations, 1):
-            name = document_name(citation.source, citation.document_id)
+            name = citation_name(citation)
             lines.append(
                 f"{INDENT}[{number}] {name} "
                 f"{pages(citation.page_from, citation.page_to)} ({citation.chunk_id})"

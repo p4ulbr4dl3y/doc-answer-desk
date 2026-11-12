@@ -41,6 +41,39 @@ describe('Answer', () => {
     expect(onSelect).toHaveBeenCalledWith(CITATION)
   })
 
+  it('prints one row for two passages of one page, with both numbers', () => {
+    // Two chunks of one page are one place in one document. Two rows — «1 Счёт, стр. 3» and
+    // «2 Счёт, стр. 3» — read as two sources that happen to be the same, and a copied answer
+    // listed the address twice.
+    const second: Citation = { ...CITATION, chunk_id: 'chunk-2', snippet: 'срок оплаты' }
+    render(
+      <Answer
+        text="Ответ."
+        citations={[CITATION, second]}
+        documents={DOCUMENTS}
+        onSelect={() => undefined}
+      />,
+    )
+
+    const rows = screen.getAllByRole('button', { name: /Счёт/ })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent('1, 2')
+  })
+
+  it('keeps two pages of one document as two rows', () => {
+    const other: Citation = { ...CITATION, chunk_id: 'chunk-3', page_from: 7, page_to: 7 }
+    render(
+      <Answer
+        text="Ответ."
+        citations={[CITATION, other]}
+        documents={DOCUMENTS}
+        onSelect={() => undefined}
+      />,
+    )
+
+    expect(screen.getAllByRole('button', { name: /Счёт/ })).toHaveLength(2)
+  })
+
   it('keeps two adjacent markers apart instead of merging them into one', () => {
     const second: Citation = {
       ...CITATION,

@@ -63,6 +63,7 @@ from .journal import (
     read_in,
     rename_in,
 )
+from .naming import name_journal_citations
 from .policy import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_SEARCH_K
 from .principal import Principal
 from .service import PipelineService
@@ -316,8 +317,18 @@ class ChatService:
         limit: int = DEFAULT_PAGE_SIZE,
         before: int | None = None,
     ) -> SessionDetail:
-        """Read one dialogue, oldest message first, without requiring the current pipeline."""
-        return await read_in(principal, self._log, session_id, limit=limit, before=before)
+        """Read one dialogue, oldest message first, without requiring the current pipeline.
+
+        The names of the cited documents are read from the corpus on the way out: a record
+        written before citations carried a name would otherwise reach the screen as a
+        dialogue whose every source is unavailable, including the ones still in the index.
+        Without a pipeline there is nothing to ask, and the record is returned as stored.
+        """
+        detail = await read_in(principal, self._log, session_id, limit=limit, before=before)
+        if self._pipeline is None or not detail.messages:
+            return detail
+        messages = await name_journal_citations(self._pipeline, detail.messages)
+        return detail.model_copy(update={"messages": messages})
 
     async def rename_session(
         self,

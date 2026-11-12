@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { Citation } from '@/api/types'
 import { snippetText, stripLeadingName, tidyPassage } from '@/lib/snippet'
 import { citationKey } from '@/lib/citation'
+import { citationSearch } from '@/lib/sourceView'
 import { highlight } from '@/lib/document'
 import { evidenceOverlap } from '@/lib/evidence'
 import { pageLabel } from '@/lib/format'
@@ -26,17 +27,23 @@ export type SourceMeta = {
   claim?: string
 }
 
-/** The name the document screen shows: the server's one rule, carried by the citation. */
+/**
+ * The name the document screen shows: the server's one rule, carried by the citation.
+ *
+ * Two absences, two sentences. A document the index no longer has is «недоступен», and the
+ * panel stops offering its page. A fragment of a live turn has no name because nothing has
+ * named it yet — the answer is still arriving — and saying it is gone would be a verdict
+ * about a document nothing has looked up.
+ */
 function documentTitleOf(ref: DocumentRef | undefined): string {
+  if (ref?.title) return ref.title
   if (ref?.missing) return 'Документ недоступен'
-  return ref?.title ?? 'Документ'
+  if (ref?.unnamed) return 'Источник ещё не назван'
+  return 'Документ'
 }
 
-/** The name the document screen shows: the server's one rule, carried by the citation. */
 function documentTitle(documents: Map<string, DocumentRef>, documentId: string): string {
-  const ref = documents.get(documentId)
-  if (ref?.missing) return 'Документ недоступен'
-  return ref?.title ?? 'Документ'
+  return documentTitleOf(documents.get(documentId))
 }
 
 /**
@@ -88,6 +95,8 @@ export function VerificationDock({
   // inside the panel, so the two ways out of it cannot scroll with it.
   const activeDocument = active ? documents.get(active.document_id) : undefined
   const name = documentTitleOf(activeDocument)
+  // A fragment of a live turn has no name yet because nothing has named it: it is not a
+  // document that disappeared, so the panel keeps its way out to the page.
   const gone = activeDocument?.missing === true
   const pageRange = active ? pageLabel(active.page_from, active.page_to) : ''
   const quoted = useMemo(
@@ -109,7 +118,7 @@ export function VerificationDock({
         void navigate({
           to: '/corpus/$documentId',
           params: { documentId: citation.document_id },
-          search: { page_from: citation.page_from, page_to: citation.page_to },
+          search: citationSearch(citation),
         })
         return
       }
@@ -269,7 +278,9 @@ export function VerificationDock({
           <Link
             to="/corpus/$documentId"
             params={{ documentId: active.document_id }}
-            search={{ page_from: active.page_from, page_to: active.page_to }}
+            // The page *and* the passage: the citation named both, and a link that drops
+            // the blocks sends the reader to a page to search it by eye.
+            search={citationSearch(active)}
             aria-keyshortcuts="Enter"
             title="Открыть страницу (Enter)"
             className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap text-caption text-ink-soft underline decoration-rule underline-offset-4 transition-colors duration-150 ease-out-quick can-hover:text-ink can-hover:decoration-ink-faint lg:min-h-8"
@@ -310,7 +321,7 @@ function CitationPanel({
   const passage = useMemo(() => {
     // No claim (a hit the answer never cited): the question is the only thing to mark.
     if (!overlap) return highlight(text, question)
-    // A claim that copied the page, or one that shares nothing with it, leaves the
+    // A claim that is the whole page, or one that shares nothing with it, leaves the
     // fragment plain: one sweep covers everything and the other covers nothing, and both
     // say less than the text itself.
     if (overlap.trivial || overlap.empty) return [{ text, hit: false }]

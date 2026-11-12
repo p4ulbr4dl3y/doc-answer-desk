@@ -272,6 +272,18 @@ describe('VerificationDock', () => {
     expect(screen.queryByRole('link', { name: /Открыть страницу/ })).not.toBeInTheDocument()
   })
 
+  it('waits for the name of a live fragment instead of calling it gone', () => {
+    // The agent's own search surfaces fragments before the answer names anything. A panel
+    // that read the missing name as «the document is gone» told the reader a verdict about
+    // a document nothing had looked up yet, and took away the way to its page.
+    dock({
+      documents: new Map([['doc-1', { title: null, missing: false, unnamed: true }]]),
+    })
+    expect(screen.getByText(/Источник ещё не назван/)).toBeInTheDocument()
+    expect(screen.queryByText(/Документа больше нет/)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Открыть страницу/ })).toBeInTheDocument()
+  })
+
   it('offers the document when the source is there', () => {
     dock()
     expect(screen.getByRole('link', { name: /Открыть страницу/ })).toBeInTheDocument()

@@ -6,7 +6,8 @@ import type { ViewMode } from '@/components/DocumentView'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import {
   currentNavigationType,
-  isReload,
+  PLACE_EVERY_MS,
+  returnsToPlace,
   KEEP_PLACE,
   rememberDocumentPlace,
   takeDocumentPlace,
@@ -119,7 +120,8 @@ export function useDocumentPanes(
   useLayoutEffect(() => {
     if (decidedDocRef.current !== documentId) {
       decidedDocRef.current = documentId
-      restoredPlaceRef.current = isReload(currentNavigationType())
+      // A reload and the Back that returns to this document are both "the same reading".
+      restoredPlaceRef.current = returnsToPlace(currentNavigationType())
         ? takeDocumentPlace(window.sessionStorage, documentId)
         : null
     }
@@ -142,16 +144,29 @@ export function useDocumentPanes(
     }
   }, [documentId, hasContent, view, comparing, scanAvailable, paneRoom])
 
+  // The place is written while it is being read, not when the screen goes away: by then the
+  // router has already reset the window to the top of the next screen, and a place written
+  // there is 0. One write per few hundred milliseconds of scrolling, plus the two exits that
+  // scroll nothing — closing the tab and reloading it.
   useEffect(() => {
+    let written = 0
     function keep() {
-      rememberDocumentPlace(window.sessionStorage, {
-        documentId,
-        y: Math.round(window.scrollY),
-        paneY: comparing ? Math.round(textPaneRef.current?.scrollTop ?? 0) : undefined,
-      })
+      const now = performance.now()
+      if (now - written < PLACE_EVERY_MS) return
+      written = now
+      // The top of the document is no place — and the router resets the window there as it
+      // leaves, which is a scroll event like any other.
+      const y = Math.round(window.scrollY)
+      const paneY = comparing ? Math.round(textPaneRef.current?.scrollTop ?? 0) : undefined
+      if (y <= 0 && !paneY) return
+      rememberDocumentPlace(window.sessionStorage, { documentId, y, paneY })
     }
+    window.addEventListener('scroll', keep, { passive: true })
     window.addEventListener('pagehide', keep)
-    return () => window.removeEventListener('pagehide', keep)
+    return () => {
+      window.removeEventListener('scroll', keep)
+      window.removeEventListener('pagehide', keep)
+    }
   }, [documentId, comparing])
 
   // A pane is a scroll window, and a scroll window says it was cut — otherwise the last

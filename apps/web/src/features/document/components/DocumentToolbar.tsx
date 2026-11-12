@@ -7,6 +7,8 @@ import { useCopy } from '@/hooks/useCopy'
 import { fileName } from '@/lib/format'
 import type { Panel } from '@/lib/popover'
 
+import { editingActions } from './editingActions'
+
 import { OutlinePanel } from './Outline'
 import { PageJumpForm } from './parts'
 import type { OutlineItem } from '../hooks/useOutline'
@@ -110,64 +112,8 @@ export function DocumentToolbar({
         ? 'Имя файла не скопировалось'
         : 'Копировать имя файла'
 
-  const isEditing = Boolean(editing && editing.editing !== null)
-  const hasRevision = Boolean(
-    isEditing && (editing!.correctionsByPage.get(editing!.editing!)?.revision ?? 0) > 0,
-  )
-  const onRestoreCurrent = () => void editing?.onRestore(editing.editing!)?.()
-  const onRereadCurrent = async () => {
-    await editing?.onReread(editing.editing!)()
-    editing?.onCancel()
-  }
-
-  const restoreOrReread = hasRevision ? (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={onRestoreCurrent}
-      disabled={editing?.restoring}
-      title="Вернуть машинную разметку страницы"
-      className="text-caption text-ink-soft"
-    >
-      Вернуть разметку
-    </Button>
-  ) : editing && !editing.isDirty ? (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={onRereadCurrent}
-      disabled={editing.rereading}
-      title={editing.rereadTitle ?? 'Распознать эту страницу заново с помощью OCR'}
-      className="text-caption text-ink-soft"
-    >
-      {editing.rereading ? 'Читаю…' : (editing.rereadLabel ?? 'Распознать заново')}
-    </Button>
-  ) : null
-
-  const cancelBtn = editing ? (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={editing.onCancel}
-      disabled={editing.saving}
-      title={editing.isDirty ? 'Отменить несохранённые изменения' : 'Закрыть режим правки'}
-      data-layout-cancel
-    >
-      {editing.isDirty ? 'Отменить' : 'Закрыть'}
-    </Button>
-  ) : null
-
-  const saveBtn = editing ? (
-    <Button
-      size="sm"
-      onClick={editing.onSaveCurrent}
-      disabled={!editing.isDirty || editing.saving}
-      title="Сохранить страницу (⌘Enter)"
-      data-layout-save
-    >
-      {editing.saving ? 'Сохраняю…' : 'Сохранить'}
-    </Button>
-  ) : null
+  const actions = editingActions(editing)
+  const { isEditing, restoreOrReread, cancel: cancelBtn, save: saveBtn } = actions
 
   const searchControl =
     searchOpen && findBar ? (
@@ -287,25 +233,7 @@ export function DocumentToolbar({
           <ActionsMenu
             label="Действия с документом"
             items={[
-              ...(isEditing && editing
-                ? [
-                    ...(hasRevision
-                      ? [
-                          {
-                            label: 'Вернуть машинную разметку страницы',
-                            onSelect: onRestoreCurrent,
-                          },
-                        ]
-                      : !editing.isDirty && !editing.rereading
-                        ? [
-                            {
-                              label: `${editing.rereadLabel ?? 'Распознать заново'}: эта страница`,
-                              onSelect: onRereadCurrent,
-                            },
-                          ]
-                        : []),
-                  ]
-                : []),
+              ...actions.menu,
               { label: 'Печать', onSelect: () => window.print() },
               ...(file ? [{ label: copyLabel, onSelect: () => void copy(file) }] : []),
               ...(allowed

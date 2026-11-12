@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 import { isTypingTarget } from '@/lib/keys'
-import { currentNavigationType, isReload, KEEP_PLACE } from '@/lib/nav'
+import { currentNavigationType, KEEP_PLACE, returnsToPlace } from '@/lib/nav'
 import { scrollBehavior } from '@/lib/scroll'
 
 /**
@@ -34,6 +34,25 @@ function inReadingArea(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('#doc-start, [data-pane]') !== null
 }
 
+/**
+ * Put the first cited block of a page under the sticky toolbar, so the citation's passage is
+ * where the reader's eye lands. A page is often taller than the screen and a fragment sits
+ * in its middle; page-level scrolling was the best a link could do before the citation
+ * carried `block_ids`.
+ *
+ * The blocks are page elements with `id="block-<id>"`, and a page whose text has not been
+ * drawn yet has none — the page itself is then the destination it always was.
+ */
+function scrollToBlock(blockIds: readonly string[]): boolean {
+  for (const blockId of blockIds) {
+    const element = document.getElementById(`block-${blockId}`)
+    if (!element) continue
+    element.scrollIntoView({ block: 'start', behavior: 'auto' })
+    return true
+  }
+  return false
+}
+
 /** Put every copy of a page under the sticky toolbar. */
 function scrollToPage(index: number, behavior: ScrollBehavior = scrollBehavior()) {
   document
@@ -59,6 +78,7 @@ export function useDocumentNav({
   windowed,
   pagesError,
   pagesData,
+  blocks,
   canGoBack,
   onBack,
 }: {
@@ -72,6 +92,8 @@ export function useDocumentNav({
   windowed: boolean
   pagesError: boolean
   pagesData: unknown
+  /** The blocks the citation named, when the reader arrived from one. */
+  blocks?: readonly string[]
 }) {
   const span = windowed ? (pageTo ?? 0) - (pageFrom ?? 0) : 0
 
@@ -128,19 +150,34 @@ export function useDocumentNav({
     void navigate({ to: '/corpus', search: { limit: CORPUS_PAGE_SIZE } })
   }, [canGoBack, navigate, onBack])
 
+  // The citation's own blocks, scrolled to once when the page they belong to is drawn. The
+  // page comes first: it is what the route loads, and a block inside an undrawn page is a
+  // question about the future. The list is also in the effect's dependencies, so a new
+  // address scrolls again even when its page window stayed the same.
+  const blockLanded = useRef('')
+
   const initialWindow = useRef(`${pageFrom ?? ''}:${pageTo ?? ''}`)
   // A citation link points at a page window, which may start far down the document. One
   // frame after the commit the router has stopped scrolling and the first page can be put
-  // under the sticky toolbar — unless this is a reload that already restored the reader's place.
+  // under the sticky toolbar — unless this is the reader coming back to a document they
+  // were already reading, where the remembered place is the one to keep.
   useEffect(() => {
     if (pageFrom === undefined) return
     const key = `${pageFrom}:${pageTo ?? ''}`
     const sameInitialWindow = key === initialWindow.current
     initialWindow.current = key
-    if (sameInitialWindow && isReload(currentNavigationType()) && window.scrollY > 0) return
-    const frame = requestAnimationFrame(() => scrollToPage(pageFrom, 'auto'))
+    if (sameInitialWindow && returnsToPlace(currentNavigationType()) && window.scrollY > 0) return
+    const frame = requestAnimationFrame(() => {
+      const landing = blocks
+      const key = landing?.length ? `${pageFrom}:${landing.join(',')}` : ''
+      if (key && key !== blockLanded.current && scrollToBlock(landing ?? [])) {
+        blockLanded.current = key
+        return
+      }
+      scrollToPage(pageFrom, 'auto')
+    })
     return () => cancelAnimationFrame(frame)
-  }, [pageFrom, pageTo, pagesData])
+  }, [blocks, pageFrom, pageTo, pagesData])
 
   // J/K and the arrows move one page at a time. A window is only what is loaded, so the
   // window moves; the whole document is already on screen, so scrolling is enough.

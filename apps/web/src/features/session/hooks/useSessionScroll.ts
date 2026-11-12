@@ -2,8 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { LiveTurn, useSession } from '@/api/queries'
 import { useScrolledPast } from '@/hooks/useScrolledPast'
-import { currentNavigationType, isReload, rememberPlace, takePlace } from '@/lib/nav'
+import {
+  currentNavigationType,
+  peekPlace,
+  PLACE_EVERY_MS,
+  rememberPlace,
+  returnsToPlace,
+  takePlace,
+} from '@/lib/nav'
 import { atEnd, followOnLoad } from '@/lib/scroll'
+
+/** How long the return to a dialogue holds the reader's place while the page settles. */
+const SETTLE_MS = 600
 
 /**
  * Where the reader is in a dialogue, and keeping them there.
@@ -45,6 +55,8 @@ export function useSessionScroll({
   const earlier = useRef<{ height: number; pages: number } | null>(null)
   /** The place a reload is owed, taken from the tab and spent before the first paint. */
   const place = useRef<number | null>(null)
+  /** The place the return actually used, re-applied once the page has stopped growing. */
+  const landed = useRef<number | null>(null)
   /** Which dialogue has already chosen whether its reader follows the end. */
   const decidedFor = useRef<string | null>(null)
 
@@ -79,18 +91,34 @@ export function useSessionScroll({
 
   // "Near the end" is measured from the last pixel of the page, so a tall answer still
   // counts as being read to the end, and a reader who scrolled up is left alone.
+  //
+  // The same listener keeps the place. It is written as the reader scrolls, not when the
+  // screen goes away: by then the router has already reset the window to the top of the next
+  // screen, and a place remembered there is 0 — which is exactly the bug this hook exists to
+  // prevent. A scroll costs one `sessionStorage` write every few hundred milliseconds.
   useEffect(() => {
     const root = document.documentElement
+    let written = 0
     function follow() {
       stick.current = atEnd(window.scrollY, root.scrollHeight, window.innerHeight)
+      const now = performance.now()
+      if (now - written < PLACE_EVERY_MS) return
+      written = now
+      // A place at the very top is no place: the router resets the window as it leaves, and
+      // that reset is a scroll event like any other. Writing it would erase the paragraph the
+      // reader was actually in, one frame before the screen that would have restored it.
+      if (window.scrollY > 0) {
+        rememberPlace(window.sessionStorage, { sessionId, y: Math.round(window.scrollY) })
+      }
     }
     window.addEventListener('scroll', follow, { passive: true })
     return () => window.removeEventListener('scroll', follow)
-  }, [])
+  }, [sessionId])
 
-  // A new dialogue asks the question again: its place is decided when it arrives. A reload
-  // asks for the paragraph the reader was in, and takes it back once the page has arrived —
-  // this router owns the window, so the browser restores the top, not the place.
+  // A new dialogue asks the question again: its place is decided when it arrives. Coming
+  // back to it — a reload, or the Back the reader pressed after opening a source — asks for
+  // the paragraph they were in, and takes it back once the page has arrived: this router
+  // owns the window, so the browser restores the top, not the place.
   useEffect(() => {
     // One decision per dialogue. An effect that runs twice — the strict mode of development
     // does exactly that — must not spend the place and then forget it.
@@ -98,26 +126,64 @@ export function useSessionScroll({
     decidedFor.current = sessionId
     stick.current = null
     place.current = null
-    const restored = isReload(currentNavigationType())
-      ? takePlace(window.sessionStorage, sessionId)
-      : null
-    if (restored !== null) {
-      place.current = restored
-      stick.current = false
-    }
+    landed.current = null
+    // The place is read here, and *judged* at the first frame: the router restores the
+    // entry's state a tick after the route renders, so asking "is this a return?" during
+    // that render answers about the screen the reader left, not the one they arrived on.
+    place.current = peekPlace(window.sessionStorage, sessionId)
+    if (place.current !== null) stick.current = false
   }, [sessionId])
 
   // The place is taken before paint, so the reader never sees the top of the dialogue they
   // are not at.
   useLayoutEffect(() => {
     if (place.current === null || messageCount === 0) return
-    window.scrollTo(0, place.current)
+    if (!returnsToPlace(currentNavigationType())) return
+    // The place is spent only now: it is a return, and this screen is its reader.
+    const spot = takePlace(window.sessionStorage, sessionId) ?? place.current
     place.current = null
+    window.scrollTo(0, spot)
+    landed.current = spot
+  }, [messageCount, sessionId])
+
+  // The dialogue is laid out in stages after that first paint — fonts, the source column, a
+  // composer that measures itself — and each stage moves the place: the router resets the
+  // window on the commit, the dock's column changes the height the place was measured in.
+  // One scroll before paint is therefore not enough, so the place is held for a moment after
+  // it, and the reader's own next gesture ends the hold at once.
+  useEffect(() => {
+    const raw = landed.current
+    if (raw === null) return
+    const spot: number = raw
+    let stopped = false
+    const stop = () => {
+      stopped = true
+    }
+    for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) {
+      window.addEventListener(type, stop, { passive: true, once: true })
+    }
+    const deadline = performance.now() + SETTLE_MS
+    let frame = 0
+    function hold() {
+      if (stopped) return
+      if (Math.abs(window.scrollY - spot) > 2) window.scrollTo(0, spot)
+      if (performance.now() < deadline) frame = requestAnimationFrame(hold)
+    }
+    frame = requestAnimationFrame(hold)
+    return () => {
+      cancelAnimationFrame(frame)
+      for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) {
+        window.removeEventListener(type, stop)
+      }
+    }
   }, [messageCount])
 
-  // Written on the way out: a reload is the only reader of it.
+  // Closing or reloading the tab fires no scroll: the last place is written on the way out.
+  // A route change inside the same tab needs no writer of its own — the scroll listener
+  // above has already recorded where the reader is.
   useEffect(() => {
     function keep() {
+      if (window.scrollY <= 0) return
       rememberPlace(window.sessionStorage, { sessionId, y: Math.round(window.scrollY) })
     }
     window.addEventListener('pagehide', keep)

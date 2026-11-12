@@ -20,6 +20,7 @@ from ocrrag_core import (
 
 if TYPE_CHECKING:
     from .service import PipelineService
+    from .session_views import SessionMessage
 
 
 def corpus_name(stat: DocumentStat) -> str:
@@ -75,3 +76,53 @@ async def named_citations(service: PipelineService, answer: Answer) -> Answer:
             )
         )
     return answer.model_copy(update={"citations": tuple(cited)})
+
+
+async def name_journal_citations(
+    service: PipelineService, messages: tuple[SessionMessage, ...]
+) -> tuple[SessionMessage, ...]:
+    """Give a recorded answer's citations the names the corpus has *now*.
+
+    A journal stores what an answer was built from; the name of a document is not part of
+    that record. A dialogue asked before the field existed carries an empty name forever,
+    and the screen reads an empty name as «the document is gone» — so a live document in an
+    old dialogue could not be opened at all. Naming on read fixes the record instead of the
+    screen, with the same rule (`corpus_name`) every other surface prints.
+
+    A document that really is gone keeps the empty name, which is exactly that verdict. The
+    stats are read once per document, and only for citations that arrived without a name:
+    a fresh dialogue asks the store nothing.
+    """
+    unnamed = {
+        citation.document_id
+        for message in messages
+        for citation in message.citations
+        if not citation.document_title
+    }
+    if not unnamed:
+        return messages
+    stats: dict[str, DocumentStat | None] = {}
+    for document_id in sorted(unnamed):
+        stats[document_id] = await service._pipeline.document_stat(document_id)
+    if all(stat is None for stat in stats.values()):
+        return messages
+    return tuple(
+        message
+        if not message.citations
+        else message.model_copy(
+            update={
+                "citations": tuple(
+                    citation
+                    if citation.document_title or (stat := stats.get(citation.document_id)) is None
+                    else citation.model_copy(
+                        update={
+                            "document_title": corpus_name(stat),
+                            "page_count": stat.page_count,
+                        }
+                    )
+                    for citation in message.citations
+                )
+            }
+        )
+        for message in messages
+    )

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from ocrrag_core import (
     Answer,
+    AnswerCompleted,
     AnswerOptions,
     Citation,
     ConfigError,
@@ -943,3 +944,88 @@ def test_old_journal_answer_without_question_link_still_reads() -> None:
 
     event = AssistantMessage(seq=2, text="old answer")
     assert to_message(event).question_seq is None
+
+
+async def test_the_answer_frame_carries_named_citations(tmp_path: Path) -> None:
+    """The stream's last frame is the answer, so it leaves the service already named.
+
+    The pipeline emits its final event before the services layer could annotate anything;
+    a client printing the frame as it arrived showed every source as «документ больше
+    недоступен» — the state reserved for a document that is really gone.
+    """
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+    events: list[object] = []
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(RecordingAnswerer())
+    ) as pipeline:
+        await pipeline.ingest_paths(LOCAL_PRINCIPAL, [document])
+        answer = await pipeline.ask(LOCAL_PRINCIPAL, "кто подписал акт", progress=events.append)
+
+    frames = [event for event in events if isinstance(event, AnswerCompleted)]
+
+    assert len(frames) == 1
+    assert [citation.document_title for citation in frames[0].answer.citations] == ["act.txt"]
+    assert [citation.page_count for citation in frames[0].answer.citations] == [1]
+    # The returned answer is the same object the frame carried, not a second naming.
+    assert frames[0].answer == answer
+
+
+async def test_a_recorded_answer_is_named_when_it_is_read(tmp_path: Path) -> None:
+    """A dialogue written before citations carried a name is still openable.
+
+    The journal stores what the answer was built from, not the name of the document: an old
+    record carries `document_title=""`, and the screen reads that as «the document is gone».
+    Naming on read fixes the record; a document that is really gone keeps the empty name.
+    """
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+    sessions = tmp_path / "sessions"
+    registry = _registry(FakeAnswerer())
+    async with await PipelineService.open(_spec(tmp_path), registry=registry) as pipeline:
+        report = (await pipeline.ingest_paths(LOCAL_PRINCIPAL, [document]))[0]
+
+    log = SessionLog(sessions)
+    await log.start(
+        "old",
+        namespace="test",
+        pipeline_hash="hash",
+        model="fake",
+        attrs={},
+    )
+    await log.append("old", UserMessage(text="кто подписал акт"))
+    await log.append(
+        "old",
+        AssistantMessage(
+            text="Директор.",
+            citations=(
+                Citation(
+                    document_id=report.document_id,
+                    chunk_id="chunk-1",
+                    page_from=0,
+                    page_to=0,
+                    snippet="Акт подписан директором.",
+                    source="upload:act.txt",
+                ),
+                Citation(
+                    document_id="deleted-document",
+                    chunk_id="chunk-9",
+                    page_from=0,
+                    page_to=0,
+                    snippet="Удалённый документ.",
+                    source="upload:gone.txt",
+                ),
+            ),
+        ),
+    )
+
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=registry
+    ) as chat:
+        detail = await chat.read_session(LOCAL_PRINCIPAL, "old")
+
+    citations = detail.messages[1].citations
+    assert [(item.document_title, item.page_count) for item in citations] == [
+        ("act.txt", 1),
+        ("", 0),
+    ]

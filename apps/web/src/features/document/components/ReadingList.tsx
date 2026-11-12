@@ -28,6 +28,12 @@ export type PageEditing = {
   rereadTitle?: string
   seed: { index: number; blocks: DraftBlock[] } | null
   query: string
+  /**
+   * The blocks the citation that opened this page was built from. They are marked on the
+   * page the reader landed on, so the passage they came to check is visible without being
+   * hunted for: a citation names a page and a fragment, and the fragment is a block.
+   */
+  citedBlocks?: readonly string[]
   mode: ViewMode
   scanAvailable: boolean
   documentId: string
@@ -118,6 +124,11 @@ export function ReadingList({
               rereadLabel={editing.rereadLabel}
               seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
               query={editing.query}
+              citedBlocks={
+                editing.citedBlocks && editing.citedBlocks.length > 0
+                  ? editing.citedBlocks
+                  : undefined
+              }
               mode={editing.mode}
               scanAvailable={editing.scanAvailable}
               documentId={editing.documentId}
