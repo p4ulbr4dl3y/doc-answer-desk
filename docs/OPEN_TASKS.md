@@ -26,11 +26,9 @@
 | [ocr-ingest-quality-gate](tasks/ocr-ingest-quality-gate.md) | arena |
 | [ocr-scan-preprocessing](tasks/ocr-scan-preprocessing.md) | arena |
 | [ocr-thorough-on-request](tasks/ocr-thorough-on-request.md) | arena |
-| [queue-screen-polish](tasks/queue-screen-polish.md) | arena |
 | [s1-colab-quality-suite](tasks/s1-colab-quality-suite.md) | session-1 |
 | [s1-connector-multi](tasks/s1-connector-multi.md) | arena |
 | [s1-golden-set-v1](tasks/s1-golden-set-v1.md) | session-2 |
-| [s1-heading-offer](tasks/s1-heading-offer.md) | arena |
 | [s1-job-units](tasks/s1-job-units.md) | arena |
 | [s1-one-way-in](tasks/s1-one-way-in.md) | arena |
 | [s1-session-log-v2](tasks/s1-session-log-v2.md) | session-1 |
@@ -43,7 +41,6 @@
 | [web-action-icons](tasks/web-action-icons.md) | arena |
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
-| [web-document-name-one-rule](tasks/web-document-name-one-rule.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
 | [web-polish](tasks/web-polish.md) | arena |
 | [web-ru-refusals](tasks/web-ru-refusals.md) | arena |

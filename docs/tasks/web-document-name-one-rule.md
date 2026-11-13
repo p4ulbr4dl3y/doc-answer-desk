@@ -30,7 +30,7 @@ scope:
   - apps/web/src/lib/answer.ts
   - docs/tasks/web-document-name-one-rule.md
 depends_on: []
-status: review
+status: done
 dod:
   - one-rule-in-python
   - display-name-on-wire
@@ -156,7 +156,21 @@ source, document_id)` + `file_label(source)` рядом с ней. Ни один
   `client.ts` 448 при baseline 445 — предсуществующее, файл не тронут.
 - `export_wire_vocab.py --check` — артефакт актуален.
 
-## Не проверено
+## Проверено в песочнице (2026-11-12, Python 3.11.2)
 
-`make check` / `make ui-check` целиком (в песочнице нет CPython ≥3.12), `make ui-e2e`
-(Chromium не скачивается).
+Предыдущая сверка гоняла Python на копии дерева с `>=3.11`, потому что репозиторий требовал
+3.12. После `d1-python311-compat` этого не нужно: `requires-python = ">=3.11"`, и гейт
+запускается как есть.
+
+- `make check` — зелёный целиком (ruff, `arch_check`, `size_check`, pyright, `pytest`
+  unit+conformance, `docs_check`).
+- `make ui-check` — зелёный целиком; `ui-types` пересобрал `schema.d.ts` и `lib/wire.ts`
+  без расхождений, `design`, `web-size`, `web-boundary`, `prettier`, `eslint`, `tsc`,
+  `vitest` (865 тестов, 100 файлов), `vite build`. Baseline `format.ts` 551 держится.
+- DoD-грep `grep -rn "heading" apps/web/src/lib/format.ts` — пусто (exit 1): правило в
+  браузере больше не живёт, `documentName()` печатает `display_name`.
+- `apps/api/tests/test_contract.py:149` требует `display_name` в трёх схемах;
+  `services/tests/test_service.py:247` — строка корпуса, `sort=title` и отчёт дают одно имя;
+  `packages/core/tests/test_pure_functions.py:140` — `TestOneNamePerDocument`.
+- **Не проверено:** `make ui-e2e` — Chromium в этой среде не скачивается (нет CDN Playwright
+  и системного браузера). Браузерный прогон остаётся за `d10-browser-smoke`.

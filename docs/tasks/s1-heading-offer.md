@@ -35,7 +35,7 @@ scope:
   - apps/web/src/routes/corpus/SelectionBar.tsx
   - apps/web/src/routes/corpus/useBulkJob.ts
 depends_on: [s1-one-way-in]
-status: review
+status: done
 dod:
   - unnamed-document-is-called-by-its-file
   - heading-is-printed-as-an-offer
@@ -71,3 +71,17 @@ OCR-заголовок перестаёт быть названием докум
 
 ## DoD
 `make check BASE=main`, `make ui-check`.
+
+## Проверено (2026-11-12, Python 3.11.2)
+
+- `make check BASE=main` — зелёный: `arch-scope` (ARCH013) не нашёл файлов вне активных
+  scope, `pytest` unit+conformance, `docs_check`.
+- `make ui-check` — зелёный: сгенерированные `schema.d.ts`/`wire.ts` актуальны, `design`,
+  `web-size`, `web-boundary`, `prettier`, `eslint`, `tsc`, `vitest` (865 тестов), `vite build`.
+- Поведение держат тесты: `apps/web/src/components/DocumentRow.test.tsx:157` («Взять
+  заголовок» → кнопка исчезает), `apps/web/src/routes/CorpusScreen.test.tsx:284` («Назвать по
+  заголовку (1)» и его отсутствие, когда заголовок уже принят), `adopt_heading` в
+  `services/src/ocrrag_services/{jobs/batch,use_cases/documents}.py` и
+  `apps/api/src/ocrrag_api/batch_schemas.py`.
+- **Не проверено:** `make ui-e2e` — Chromium в этой среде не скачивается; массовое действие
+  в браузере не снималось.
