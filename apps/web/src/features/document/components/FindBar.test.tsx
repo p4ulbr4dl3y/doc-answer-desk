@@ -85,3 +85,25 @@ describe('FindBar, an honest count', () => {
     )
   })
 })
+
+describe('FindBar, a dead end gives the field its room back', () => {
+  it('leaves the whole capsule to the word when the row below answers for it', () => {
+    // «не найдено» and two dead arrows left the field zero pixels wide on a 320px phone:
+    // the reader could not see the word they were told was not there. The row under the
+    // strip says it once, in words, and offers the corpus.
+    bar({ query: 'нет', hits: 0, deadEnd: true })
+
+    expect(screen.getByRole('searchbox')).toHaveValue('нет')
+    expect(screen.queryByText('не найдено')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Следующее совпадение' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Предыдущее совпадение' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Закрыть поиск' })).toBeInTheDocument()
+  })
+
+  it('keeps the arrows while there is something to walk through', () => {
+    bar({ query: 'договор', hits: 3 })
+
+    expect(screen.getByRole('button', { name: 'Следующее совпадение' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Предыдущее совпадение' })).toBeEnabled()
+  })
+})

@@ -12,8 +12,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '@/api/client'
+import * as original from '@/api/original'
+import * as download from '@/lib/download'
 import { ApiError } from '@/lib/errors'
-import { documentSearch, stringifySearch } from '@/lib/search'
+import { chatSearch, documentSearch, searchSearch, stringifySearch } from '@/lib/search'
 
 import { DocumentScreen } from './DocumentScreen'
 
@@ -59,8 +61,22 @@ function mountDocument(initialEntry: string) {
     validateSearch: documentSearch,
     component: DocumentScreen,
   })
+  // The two places the new actions leave for. They are destinations here, not screens:
+  // what the test reads is the address the document sent the reader to.
+  const chatRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    validateSearch: chatSearch,
+    component: () => <p>Чат</p>,
+  })
+  const searchRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/search',
+    validateSearch: searchSearch,
+    component: () => <p>Поиск</p>,
+  })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([documentRoute]),
+    routeTree: rootRoute.addChildren([documentRoute, chatRoute, searchRoute]),
     history,
     stringifySearch,
   })
@@ -185,7 +201,7 @@ describe('DocumentScreen view persistence', () => {
     const mounted = mountDocument('/corpus/doc-1')
 
     await screen.findByText('Оплата в течение 30 календарных дней.')
-    await userEvent.click(screen.getByRole('button', { name: 'Правка' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Правка страницы 1' }))
 
     const textarea = await screen.findByRole('textbox', { name: 'Текст блока 1' })
     await userEvent.type(textarea, ' Исправлено.')
@@ -214,5 +230,65 @@ describe('DocumentScreen view persistence', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Уйти' }))
     await waitFor(() => expect(mounted.history.location.href).toBe('/corpus/doc-2'))
+  })
+})
+
+describe('DocumentScreen, the acts the reader was missing', () => {
+  it('sends a question about the open document to the chat with that document attached', async () => {
+    mockBackend()
+    const mounted = mountDocument('/corpus/doc-1')
+    await screen.findByText('Оплата в течение 30 календарных дней.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Действия с документом' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Спросить по документу' }))
+
+    // The attachment is the address: the chat opens already narrowed to this document.
+    await waitFor(() => expect(mounted.history.location.href).toBe('/?docs=doc-1'))
+  })
+
+  it('takes a word this document does not have to the whole corpus', async () => {
+    mockBackend()
+    const mounted = mountDocument('/corpus/doc-1')
+    await screen.findByText('Оплата в течение 30 календарных дней.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Найти в тексте документа' }))
+    await userEvent.type(
+      screen.getByRole('searchbox', { name: 'Найти в тексте документа, включая таблицы' }),
+      'пени',
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Искать во всех документах' }))
+
+    await waitFor(() =>
+      expect(mounted.history.location.href).toBe(`/search?q=${encodeURIComponent('пени')}`),
+    )
+  })
+
+  it('downloads the original under the name it arrived with', async () => {
+    mockBackend()
+    const bytes = new Blob(['%PDF-1.7'], { type: 'application/pdf' })
+    const raw = vi.spyOn(original, 'documentRaw').mockResolvedValue(bytes)
+    const saveAs = vi.spyOn(download, 'saveAs').mockImplementation(() => {})
+    mountDocument('/corpus/doc-1')
+    await screen.findByText('Оплата в течение 30 календарных дней.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Действия с документом' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Скачать оригинал' }))
+
+    await waitFor(() => expect(saveAs).toHaveBeenCalledWith(bytes, 'dogovor.pdf'))
+    expect(raw).toHaveBeenCalledWith('doc-1')
+  })
+
+  it('says so in words when the file did not come', async () => {
+    mockBackend()
+    vi.spyOn(original, 'documentRaw').mockRejectedValue(
+      new ApiError('Файл недоступен', { code: 'source_gone', status: 410 }),
+    )
+    mountDocument('/corpus/doc-1')
+    await screen.findByText('Оплата в течение 30 календарных дней.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Действия с документом' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Скачать оригинал' }))
+
+    expect(await screen.findByText('Оригинал не скачался')).toBeInTheDocument()
   })
 })

@@ -159,9 +159,25 @@ export function useLiveAsk() {
         if (inFlight.current !== controller) return
         setLive((prev) => (prev ? change(prev) : prev))
       }
+      // Answer text is gathered here and committed once per frame. A stream sends its
+      // paragraphs in pieces many times smaller than a frame, and a commit per piece redraws
+      // the same paragraph dozens of times a second for no reader to see.
+      let queued = ''
+      let frame = 0
+      const flush = () => {
+        if (frame) cancelAnimationFrame(frame)
+        frame = 0
+        if (!queued) return
+        const text = queued
+        queued = ''
+        update((prev) => ({ ...prev, text: prev.text + text, lastEventAt: Date.now() }))
+      }
       try {
         let answer: AskResponse | null = null
         for await (const event of askStream(body, controller.signal)) {
+          // Everything that is not more answer text comes on the back of the text before it:
+          // the frame is committed first, so a hand-off folds the whole refusal it ends.
+          if (event.type !== 'delta') flush()
           if (event.type === 'step') {
             update((prev) => ({
               ...prev,
@@ -185,11 +201,8 @@ export function useLiveAsk() {
               lastEventAt: Date.now(),
             }))
           } else if (event.type === 'delta') {
-            update((prev) => ({
-              ...prev,
-              text: prev.text + event.text,
-              lastEventAt: Date.now(),
-            }))
+            queued += event.text
+            if (!frame) frame = requestAnimationFrame(flush)
           } else {
             answer = event.response
             update((prev) => ({
@@ -242,6 +255,9 @@ export function useLiveAsk() {
         // The caller restores the question: a failure is not a delivered answer.
         throw cause
       } finally {
+        // A frame still waiting when the turn ends belongs to the turn that is over.
+        if (frame) cancelAnimationFrame(frame)
+        frame = 0
         if (inFlight.current === controller) {
           inFlight.current = null
           setPending(false)

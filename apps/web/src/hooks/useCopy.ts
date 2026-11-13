@@ -16,20 +16,36 @@ const FAILED_MS = 3200
  * click cannot leave an orphan timer behind that turns the label back to "idle" while the
  * reader is still reading "Скопировано".
  */
-export function useCopy(): {
+export function useCopy(resetKey?: string): {
   state: CopyState
   copy: (text: string) => Promise<void>
 } {
-  const [state, setState] = useState<CopyState>('idle')
+  const [feedback, setFeedback] = useState<{ key: string | undefined; state: CopyState }>({
+    key: resetKey,
+    state: 'idle',
+  })
   const timer = useRef<number | undefined>(undefined)
+  const generation = useRef(0)
 
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+  useEffect(() => {
+    generation.current += 1
+    window.clearTimeout(timer.current)
+    return () => window.clearTimeout(timer.current)
+  }, [resetKey])
+
+  // A new subject reads as idle immediately; the old tick never speaks for a new cell.
+  const state = feedback.key === resetKey ? feedback.state : 'idle'
 
   async function copy(text: string): Promise<void> {
+    const ticket = generation.current
     const done = await copyText(text)
-    setState(done ? 'copied' : 'failed')
+    if (ticket !== generation.current) return
+    setFeedback({ key: resetKey, state: done ? 'copied' : 'failed' })
     window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setState('idle'), done ? COPIED_MS : FAILED_MS)
+    timer.current = window.setTimeout(
+      () => setFeedback({ key: resetKey, state: 'idle' }),
+      done ? COPIED_MS : FAILED_MS,
+    )
   }
 
   return { state, copy }

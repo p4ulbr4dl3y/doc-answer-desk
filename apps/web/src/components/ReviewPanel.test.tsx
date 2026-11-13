@@ -70,48 +70,32 @@ describe('ReviewPanel', () => {
     expect(screen.queryByText(/замечаний нет/)).not.toBeInTheDocument()
   })
 
-  it('shows in-flight state and disables the button while rebuilding fragments', () => {
+  it('says search is updating without offering a second trigger', () => {
+    render(
+      <ReviewPanel pages={[correction(4, [])]} corrected={1} onGoToPage={() => {}} reindexing />,
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent('Обновляю поиск…')
+    expect(
+      screen.queryByRole('button', { name: /Пересобрать|Пересобираю/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('reports the fragments a rebuild wrote without a manual action', () => {
     render(
       <ReviewPanel
         pages={[correction(4, [])]}
         corrected={1}
         onGoToPage={() => {}}
-        onReindex={() => {}}
-        reindexing
-      />,
-    )
-
-    const button = screen.getByRole('button', { name: 'Пересобираю…' })
-    expect(button).toBeInTheDocument()
-    expect(button).toBeDisabled()
-  })
-
-  it('offers to rebuild the fragments of a corrected document, and says what it wrote', async () => {
-    const user = userEvent.setup()
-    const onReindex = vi.fn()
-    const { rerender } = render(
-      <ReviewPanel
-        pages={[correction(4, [])]}
-        corrected={1}
-        onGoToPage={() => {}}
-        onReindex={onReindex}
-      />,
-    )
-
-    await user.click(screen.getByRole('button', { name: 'Пересобрать фрагменты' }))
-    expect(onReindex).toHaveBeenCalledTimes(1)
-
-    rerender(
-      <ReviewPanel
-        pages={[correction(4, [])]}
-        corrected={1}
-        onGoToPage={() => {}}
-        onReindex={onReindex}
         reindexed={24}
       />,
     )
+
     // A count the server confirmed, not an optimistic «готово».
     expect(document.querySelector('[data-review-reindexed]')).toHaveTextContent('фрагментов: 24')
+    expect(
+      screen.queryByRole('button', { name: /Пересобрать|Пересобираю/ }),
+    ).not.toBeInTheDocument()
   })
 
   it('declines the noun for the count instead of printing one form forever', () => {
@@ -139,16 +123,40 @@ describe('ReviewPanel', () => {
     )
   })
 
-  it('does not offer to rebuild fragments of a document nobody corrected', () => {
+  it('does not print a rebuild count for a document nobody corrected', () => {
+    render(<ReviewPanel pages={[correction(4, ['empty'])]} corrected={0} onGoToPage={() => {}} />)
+
+    expect(document.querySelector('[data-review-reindexed]')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Пересобрать|Пересобираю/ }),
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe('ReviewPanel, the next page a person owes', () => {
+  it('opens that page for correction in one act', async () => {
+    const user = userEvent.setup()
+    const onGoToPage = vi.fn()
+    const onReview = vi.fn()
     render(
       <ReviewPanel
-        pages={[correction(4, ['empty'])]}
+        pages={[correction(4, ['text'])]}
         corrected={0}
-        onGoToPage={() => {}}
-        onReindex={() => {}}
+        onGoToPage={onGoToPage}
+        next={4}
+        onReview={onReview}
       />,
     )
 
-    expect(screen.queryByRole('button', { name: 'Пересобрать фрагменты' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Проверить страницу 5' }))
+    expect(onReview).toHaveBeenCalledWith(4)
+    // The report did not jump the reader anywhere by itself: the caller moves and opens.
+    expect(onGoToPage).not.toHaveBeenCalled()
+  })
+
+  it('shows no step while a draft is open, so it cannot cost the reader their page', () => {
+    render(<ReviewPanel pages={[correction(4, ['text'])]} corrected={0} onGoToPage={() => {}} />)
+    expect(screen.queryByRole('button', { name: /Проверить страницу/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Показать' })).toBeInTheDocument()
   })
 })

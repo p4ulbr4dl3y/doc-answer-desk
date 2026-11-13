@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
 import type { Panel } from '@/lib/popover'
 import { AttachPanel, AttachedDocuments } from './attach'
 import { leftOffsetOf, roomAt } from './composerPlacement'
 import type { DocumentOption } from './DocumentPicker'
-import { ThinkingToggle, type ThinkingMode } from './ThinkingToggle'
-import { Button } from './ui'
+import { IconButton } from './ui'
 type ComposerProps = {
   value: string
   onChange: (value: string) => void
@@ -25,16 +24,6 @@ type ComposerProps = {
   /** The scope holds as many documents as the server accepts: attaching is over. */
   scopeFull?: boolean
   onRemoveDocument?: (id: string) => void
-  /** Reasoning / thinking mode of the answerer. */
-  thinking?: ThinkingMode
-  /** Called when the reader changes thinking mode. */
-  onThinkingChange?: (mode: ThinkingMode) => void
-  /** When documents are attached, whether to search strictly within them. */
-  strict?: boolean
-  /** Called when the reader toggles strict document scope. */
-  onStrictChange?: (strict: boolean) => void
-  /** @deprecated Extra request controls, no longer rendered in the primary bar. */
-  settings?: ReactNode
 }
 
 /**
@@ -59,17 +48,7 @@ export function Composer({
   onAddDocument,
   scopeFull = false,
   onRemoveDocument,
-  thinking = 'auto',
-  onThinkingChange,
-  strict = true,
-  onStrictChange,
 }: ComposerProps) {
-  const [internalThinking, setInternalThinking] = useState<ThinkingMode>('auto')
-  const currentThinking = thinking ?? internalThinking
-  function handleThinkingChange(mode: ThinkingMode) {
-    setInternalThinking(mode)
-    onThinkingChange?.(mode)
-  }
   const blocked = pending || disabled || value.trim().length === 0
   // A phone that opens the keyboard before the reader has chosen a question hides the
   // corpus behind it; a device without a touch screen can take the focus immediately.
@@ -190,8 +169,6 @@ export function Composer({
         }}
         anchor={anchor.picker}
         room={room.picker}
-        strict={strict}
-        onStrictChange={onStrictChange}
       />
 
       {/* The field keeps its place and its height while the answer runs: a panel that grows
@@ -208,12 +185,16 @@ export function Composer({
         rows={2}
         disabled={disabled || pending}
         aria-label="Вопрос"
+        /* Enter sends: a phone's return key should say so, and a question starts with a
+           capital letter. Shift+Enter still breaks the line where a keyboard has one. */
+        enterKeyHint="send"
+        autoCapitalize="sentences"
         className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]" // design-allow: R6 ADR-0038
       />
 
       <div className="flex items-center gap-1.5 px-2 pb-1.5 sm:gap-2">
-        {/* The left block of modifiers: attach button, thinking mode popover trigger,
-            or the wait notice while answering. `mr-auto` pushes the action controls to the right. */}
+        {/* The left block: attach button or the wait notice while answering. `mr-auto`
+            pushes the action controls to the right. */}
         <div className="mr-auto flex min-h-9 min-w-0 items-center gap-1.5 sm:gap-2">
           {pending ? (
             <span className="px-1.5 text-caption leading-5 text-ink-faint">
@@ -222,40 +203,19 @@ export function Composer({
           ) : (
             <>
               {offered.length > 0 ? (
-                <Button
-                  variant="ghost"
+                <IconButton
                   size="md"
                   ref={triggerRef}
                   aria-expanded={picker}
-                  aria-label="Прикрепить"
+                  icon="attach"
+                  label="Прикрепить"
                   title="Прикрепить документ"
-                  className="px-2.5 sm:px-3.5"
                   onClick={() => {
                     openPicker(triggerRef.current)
                     setPicker((open) => !open)
                   }}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    className="size-4"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M8 12.5l6.2-6.2a2.5 2.5 0 0 1 3.5 3.5l-7.4 7.4a4 4 0 0 1-5.7-5.7l7.1-7.1"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  {/* Under `sm` the toolbar shows only the icon, keeping all four controls
-                      on a single horizontal axis even on a 360px phone. */}
-                  <span className="hidden sm:inline">Прикрепить</span>
-                </Button>
+                />
               ) : null}
-
-              <ThinkingToggle value={currentThinking} onChange={handleThinkingChange} />
 
               {scopeFull ? (
                 /* A button that would do nothing is a bug on screen; the sentence is the reason. */
@@ -274,21 +234,27 @@ export function Composer({
         {/* Both controls stay mounted, and only `hidden` moves between them. React swaps a
             button for another inside that button's own click handler, and Chromium resolves
             the click's activation behaviour after the handler returns: the click on «Стоп»
-            then lands on the `<Button type="submit">` that replaced it, submits the form and
+            then lands on the submit `IconButton` that replaced it, submits the form and
             starts the very question it stopped. Two stable nodes keep the clicked button in
             place, so stopping stays stopping. */}
-        <Button
-          variant="ghost"
-          onClick={onCancel}
-          disabled={!onCancel}
+        <IconButton
+          size="md"
+          icon="stop"
+          label={onCancel ? 'Стоп' : 'Отвечаю…'}
           title={onCancel ? 'Остановить ответ' : undefined}
+          busy={!onCancel}
+          onClick={onCancel}
           hidden={!pending}
-        >
-          {onCancel ? 'Стоп' : 'Отвечаю…'}
-        </Button>
-        <Button type="submit" disabled={blocked} hidden={pending}>
-          Спросить
-        </Button>
+        />
+        <IconButton
+          size="md"
+          type="submit"
+          variant="primary"
+          icon="send"
+          label="Спросить"
+          disabled={blocked}
+          hidden={pending}
+        />
       </div>
     </form>
   )

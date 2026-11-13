@@ -233,16 +233,8 @@ export function VerificationDock({
             </button>
           </div>
           {/* The keys are spoken, not drawn: the arrows next to them already do the same
-              thing, and a pair of key caps would be the second statement of one action in
-              the width of a 320px panel. `aria-keyshortcuts` reaches the reader who needs
-              it; a mouse reader learns nothing from two letters they cannot press. */}
-          <button
-            type="button"
-            onClick={onCloseAll}
-            className="min-h-11 shrink-0 text-caption text-ink-faint transition-colors duration-150 ease-out-quick can-hover:text-ink lg:min-h-8"
-          >
-            Закрыть все
-          </button>
+              thing. Escape and the sheet's drag handle close the whole panel; the header
+              cross closes only the source being read. */}
         </div>
       ) : null}
 

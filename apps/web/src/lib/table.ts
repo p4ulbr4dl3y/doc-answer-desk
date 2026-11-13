@@ -81,6 +81,7 @@ export function tableSize(rows: readonly ExportRow[]): { width: number; height: 
   return { width, height }
 }
 
+/** The grid as the page draws it: a merged cell's text stands in one slot and the rest are empty. */
 export function tableGrid(rows: readonly ExportRow[]): string[][] {
   const { found, width, height } = placements(rows)
 
@@ -91,9 +92,35 @@ export function tableGrid(rows: readonly ExportRow[]): string[][] {
   return grid
 }
 
+/**
+ * The grid with every merged cell's text repeated into the slots it covers.
+ *
+ * This is the same table the page draws, and it is not the same file. A merge is a promise
+ * the page can keep - "this label stands over these rows" - and a file has no merges to keep
+ * it with: CSV and TSV carry one label in the first row of a group and nothing in
+ * the rest, so sorting a column by price scatters the group's own name to the top of the
+ * sheet while its numbers stay below. A file, therefore, repeats the label in every row the
+ * merge covered (ADR-0105). Excel is the exception: it keeps the merge, because the format
+ * has one.
+ */
+export function spreadGrid(rows: readonly ExportRow[]): string[][] {
+  const { found, width, height } = placements(rows)
+
+  const grid = Array.from({ length: height }, () => Array<string>(width).fill(''))
+  for (const { row, col, cell } of found) {
+    for (let dr = 0; dr < span(cell.rowspan); dr += 1) {
+      for (let dc = 0; dc < span(cell.colspan); dc += 1) {
+        const line = grid[row + dr]
+        if (line && col + dc < width) line[col + dc] = cell.text
+      }
+    }
+  }
+  return grid
+}
+
 /** Excel in a Russian locale expects `;` and a BOM; anything else opens as one column. */
 export function toCsv(rows: readonly ExportRow[]): string {
-  const grid = tableGrid(rows)
+  const grid = spreadGrid(rows)
   if (grid.length === 0) return ''
   const lines = grid.map((row) => row.map((cell) => csvCell(plainCell(cell))).join(';'))
   return BOM + lines.join('\r\n')
@@ -112,40 +139,4 @@ function plainCell(value: string): string {
 
 function csvCell(value: string): string {
   return /[";\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
-}
-
-/**
- * TSV for the clipboard. A tab or a line break cannot travel unquoted without splitting
- * the cell in two, so such a field is quoted the same way a CSV field is.
- */
-export function toTsv(rows: readonly ExportRow[]): string {
-  const grid = tableGrid(rows)
-  return grid.map((row) => row.map((cell) => tsvCell(plainCell(cell))).join('\t')).join('\n')
-}
-
-function tsvCell(value: string): string {
-  return /["\t\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
-}
-
-/**
- * A Markdown table. The first row becomes the header because Markdown has no table
- * without one; a pipe inside a cell is escaped and a line break becomes `<br>` so one
- * record cannot split into two.
- */
-export function toMarkdown(rows: readonly ExportRow[]): string {
-  const grid = tableGrid(rows)
-  const first = grid[0]
-  if (!first) return ''
-  const columns = first.length
-  if (columns === 0) return ''
-
-  const line = (cells: readonly string[]) =>
-    `| ${Array.from({ length: columns }, (_, index) => markdownCell(cells[index] ?? '')).join(' | ')} |`
-
-  const separator = `| ${Array.from({ length: columns }, () => '---').join(' | ')} |`
-  return [line(first), separator, ...grid.slice(1).map(line)].join('\n')
-}
-
-function markdownCell(value: string): string {
-  return value.replaceAll('\\', '\\\\').replaceAll('|', '\\|').replace(/\r?\n/g, '<br>')
 }

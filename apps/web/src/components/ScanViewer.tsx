@@ -274,14 +274,6 @@ export function ScanViewer({
           </button>
           <button
             type="button"
-            onClick={reset}
-            aria-label="Сбросить масштаб"
-            className="numeric min-h-11 min-w-14 rounded-control px-2 font-mono text-caption transition-colors can-hover:bg-lift md:min-h-9"
-          >
-            {Math.round(view.scale * 100)}%
-          </button>
-          <button
-            type="button"
             onClick={() => {
               const box = boxRef.current?.getBoundingClientRect()
               if (box) zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1.4)

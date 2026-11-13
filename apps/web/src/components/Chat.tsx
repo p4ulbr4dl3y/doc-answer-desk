@@ -4,7 +4,6 @@ import type { Citation, SessionMessage } from '@/api/types'
 import { Answer } from './Answer'
 import { Feedback } from './Feedback'
 import type { DocumentRef } from './Answer'
-import { FirstRefusal } from './Refusal'
 import { LiveSteps } from './LiveSteps'
 import { EmptyState } from './ui'
 
@@ -151,7 +150,9 @@ export function LiveAnswer({
       <Question text={turn.query} />
       {/* The refusal is still on screen while the second pass runs: it is what the deeper
           answerer was given, and a turn that hid it would look like a new question. */}
-      {turn.deep && turn.firstRefusal ? <FirstRefusal text={turn.firstRefusal} /> : null}
+      {turn.deep && turn.firstRefusal ? (
+        <p className="text-small leading-5 text-ink-soft">{turn.firstRefusal}</p>
+      ) : null}
       {/* The first words end the search: after that the answer itself is the progress,
           and a second "Ищу в документах…" would contradict the text under it. */}
       {turn.phase === 'streaming' && !text ? (

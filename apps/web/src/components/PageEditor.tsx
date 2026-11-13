@@ -6,10 +6,6 @@ import {
   BLOCK_TYPE_WORD,
   addBlock,
   isDirty,
-  moveBlock,
-  removeBlock,
-  setText,
-  setType,
   toDraft,
   toLayoutBody,
   type DraftBlock,
@@ -19,8 +15,8 @@ import { ApiError, describeError } from '@/lib/errors'
 import { plural } from '@/lib/format'
 import { scrollBehavior } from '@/lib/scroll'
 
+import { BlockRow } from './BlockRow'
 import { ConfirmInline } from './ConfirmInline'
-import { Select } from './select'
 import { Button } from './ui'
 
 /** What the server answered: the new revision, or the reason the write was refused. */
@@ -187,67 +183,14 @@ export function PageEditor({
 
       <ol className="space-y-2">
         {draft.blocks.map((block, position) => (
-          <li
+          <BlockRow
             key={block.id}
-            id={`edit-block-${block.id}`}
-            data-block-id={block.id}
-            className="space-y-1.5 border-l border-rule pl-3"
-          >
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="numeric w-6 shrink-0 text-caption text-ink-faint">
-                {position + 1}
-              </span>
-              <Select
-                value={block.type}
-                options={typeOptions}
-                onChange={(type) => setDraft((current) => setType(current, block.id, type))}
-                label={`Тип блока ${position + 1}`}
-                // Wide enough for the longest word a type can have — «номер страницы» —
-                // so a select never clips the name it was added to make readable.
-                className="w-32 md:w-40"
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Поднять блок ${position + 1}`}
-                title={position === 0 ? 'Первый блок на странице' : 'Выше'}
-                disabled={position === 0}
-                onClick={() => setDraft((current) => moveBlock(current, block.id, position - 1))}
-              >
-                ↑
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Опустить блок ${position + 1}`}
-                title={position === draft.blocks.length - 1 ? 'Последний блок на странице' : 'Ниже'}
-                disabled={position === draft.blocks.length - 1}
-                onClick={() => setDraft((current) => moveBlock(current, block.id, position + 1))}
-              >
-                ↓
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Удалить блок ${position + 1}`}
-                onClick={() => setDraft((current) => removeBlock(current, block.id))}
-              >
-                ×
-              </Button>
-            </div>
-            {/* A block is edited as it is read: a textarea that clips the tail hides the
-                mistake the person came here to fix. `field-sizing` grows it to the text;
-                the cap keeps a long block from pushing the page down by a screen. */}
-            <textarea
-              value={block.text}
-              rows={2}
-              aria-label={`Текст блока ${position + 1}`}
-              onChange={(event) =>
-                setDraft((current) => setText(current, block.id, event.target.value))
-              }
-              className="field field-sizing-content max-h-[45dvh] min-h-16 resize-y font-serif" // design-allow: R7 ADR-0064
-            />
-          </li>
+            block={block}
+            position={position}
+            draft={draft}
+            setDraft={setDraft}
+            typeOptions={typeOptions}
+          />
         ))}
       </ol>
 

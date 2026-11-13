@@ -6,11 +6,16 @@
 
 > Это фиксация экспериментального выбора и стенда, а не инструкция для копирования в
 > production. Проверка 2026-11-10: экспериментальный spec использует replay OCR,
-> локальные пути и адреса, `rv2_chunks` и hybrid retrieval; Compose-шаблон использует
-> hybrid OCR, dense retrieval и другие параметры. Compose по умолчанию указывает вес
-> LFM3, хотя шаблон называет Qwen3-DPO. Не считайте их взаимозаменяемыми или результаты
-> ниже гарантией качества развёрнутого стека. Для эксплуатации — [multi-node.md](multi-node.md),
+> локальные пути и адреса и `rv2_chunks`; Compose-шаблон использует hybrid OCR и те же
+> hybrid retrieval (RRF-60) и `top_n=15`, но другие store/path/endpoints. Compose по
+> умолчанию указывает вес LFM3, хотя шаблон называет Qwen3-DPO. Не считайте их
+> взаимозаменяемыми или результаты ниже гарантией качества развёрнутого стека. Для
+> эксплуатации — [multi-node.md](multi-node.md),
 > [статическая сверка](audits/2026-11-10-deployment-static.md) и [SECURITY.md](SECURITY.md).
+>
+> 2026-11-13: retrieval в шаблоне приведён к победителю эвалов — hybrid (BM25 + Giga,
+> RRF-60) + реранкер `top_n=15`. Сквозной прод-прогон при этом остаётся
+> [not production-ready](experiments/2026-11-13-reliability/REPORT.md).
 
 ---
 
@@ -43,7 +48,7 @@
 [Hybrid Retrieval]: BM25 + Giga-Embeddings (1024-dim, HNSW bfloat16)  (k=40)
            │
            ▼
-[Reranker]: ru-reranker-edge-150m-Q8_0                               (Top 40 -> Top 8)
+[Reranker]: ru-reranker-edge-150m-Q8_0                               (Top 40 -> Top 15)
            │
            ▼
 [Primary Answerer]: Qwen3-1.7B-DPO (thinking: auto, cite_v1)
@@ -74,7 +79,8 @@
    - Таблица: `rv2_chunks`, HNSW индекс с метрикой `cosine` (дистанция $1 - \cos$).
 5. **Реранкер (`llamacpp`)**:
    - Модель: `ru-reranker-edge-150m-Q8_0.gguf` (155 MB), CLS logit (`score_kind="rerank"`).
-   - Пул: Top 40 $\to$ Top 8 (отсечение нерелевантного шума перед окном генерации).
+   - Пул: Top 40 $\to$ Top 15 (отсечение нерелевантного шума перед окном генерации;
+     answerer берёт `max_hits: 8`).
 6. **Основной ответчик (`plain`)**:
    - Модель: `Qwen3-1.7B-DPO-Q4_K_M.gguf` (1 056 MB).
    - Режим рассуждений: `thinking: auto` (быстрый ответ без reasoning для фактов, автоматическое включение reasoning-пасса при неоднозначности).

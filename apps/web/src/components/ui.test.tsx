@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { Select } from '@/components/select'
-import { Button, Checkbox, Radio } from '@/components/ui'
+import { Button, Checkbox, IconButton, Radio } from '@/components/ui'
 import { ConfirmInline } from '@/components/ConfirmInline'
+import { ErrorNotice } from '@/components/ErrorNotice'
+import { NameEditActions } from '@/components/NameEditActions'
 
 describe('the drawn checkbox', () => {
   it('keeps the platform role and reports the new answer', async () => {
@@ -170,5 +172,66 @@ describe('the button', () => {
       for (const one of hover) expect(one.startsWith('enabled:can-hover:')).toBe(true)
       unmount()
     }
+  })
+})
+
+describe('icon actions', () => {
+  it('names the action, keeps the sign decorative and does not submit by default', async () => {
+    const onClick = vi.fn()
+    render(<IconButton icon="pencil" label="Правка страницы 2" onClick={onClick} />)
+    const button = screen.getByRole('button', { name: 'Правка страницы 2' })
+    expect(button).toHaveAttribute('type', 'button')
+    expect(button).toHaveAttribute('title', 'Правка страницы 2')
+    expect(button).toHaveClass('w-11', 'min-h-11')
+    expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    await userEvent.click(button)
+    expect(onClick).toHaveBeenCalledOnce()
+  })
+
+  it('reports a pressed state and refuses a second press while busy', async () => {
+    const onClick = vi.fn()
+    const view = render(<IconButton icon="eye" label="Показать" pressed onClick={onClick} />)
+    expect(screen.getByRole('button', { name: 'Показать' })).toHaveAttribute('aria-pressed', 'true')
+    view.rerender(<IconButton icon="eye" label="Показать" busy onClick={onClick} />)
+    const button = screen.getByRole('button', { name: 'Показать' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(button.querySelector('svg')).toHaveClass('motion-safe:animate-spin')
+    await userEvent.click(button)
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('finishes a rename through the form and keeps cancellation available', async () => {
+    const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault())
+    const onCancel = vi.fn()
+    render(
+      <form onSubmit={onSubmit}>
+        <NameEditActions onCancel={onCancel} />
+      </form>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+    expect(onSubmit).toHaveBeenCalledOnce()
+    await userEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  it('does not save an empty name or cancel a request already in flight', () => {
+    const view = render(<NameEditActions onCancel={vi.fn()} canSave={false} />)
+    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Отмена' })).toBeEnabled()
+    view.rerender(<NameEditActions onCancel={vi.fn()} busy />)
+    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Отмена' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent('Сохраняю…')
+  })
+
+  it('keeps the error in words and names the operation behind the retry sign', async () => {
+    const onRetry = vi.fn()
+    render(<ErrorNotice error="Связь прервалась" title="Поиск не выполнился" onRetry={onRetry} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Связь прервалась')
+    const retry = screen.getByRole('button', { name: 'Повторить' })
+    expect(retry).toHaveAttribute('title', 'Повторить: Поиск не выполнился')
+    await userEvent.click(retry)
+    expect(onRetry).toHaveBeenCalledOnce()
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { aimName, cellAt, moveAim } from './table-pick'
+import { aimName, arrowKey, cellAt, moveAim } from './table-pick'
 
 /** Two rows under a header whose first cell spans two columns. */
 const ROWS = [
@@ -107,5 +107,22 @@ describe('aimName', () => {
     expect(aimName([{ cells: [{ text: 'x', colspan: 1 }] }], [[0]], { row: 0, cell: 0 }, 0)).toBe(
       'ячейка, строка 1',
     )
+  })
+})
+
+describe('arrowKey', () => {
+  it('owns the four arrows and nothing else', () => {
+    expect(arrowKey('ArrowUp')).toBe('up')
+    expect(arrowKey('ArrowDown')).toBe('down')
+    expect(arrowKey('ArrowLeft')).toBe('left')
+    expect(arrowKey('ArrowRight')).toBe('right')
+  })
+
+  it('leaves Escape and every other key to the page', () => {
+    // Escape is the way out of the mode, and a key the table does not own must travel: a
+    // table that swallows Tab swallows the reader's way out of the document.
+    expect(arrowKey('Escape')).toBeUndefined()
+    expect(arrowKey('Tab')).toBeUndefined()
+    expect(arrowKey('a')).toBeUndefined()
   })
 })

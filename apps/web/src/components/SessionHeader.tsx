@@ -6,7 +6,8 @@ import { BOUNDS } from '@/lib/wire'
 
 import { ActionsMenu } from './ActionsMenu'
 import { ConfirmInline } from './ConfirmInline'
-import { Button, ErrorNotice } from './ui'
+import { NameEditActions } from './NameEditActions'
+import { ErrorNotice } from './ui'
 
 /**
  * The dialogue's name, and the two things a reader may do to it.
@@ -87,19 +88,14 @@ export function SessionHeader({
               autoFocus
               className="field min-w-0 flex-1"
             />
-            <Button type="submit" size="sm" disabled={blank || rename.isPending}>
-              {rename.isPending ? 'Сохраняю…' : 'Сохранить'}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
+            <NameEditActions
+              busy={rename.isPending}
+              canSave={!blank}
+              onCancel={() => {
                 setDraft(null)
                 rename.reset()
               }}
-            >
-              Отмена
-            </Button>
+            />
           </form>
         )}
       </div>

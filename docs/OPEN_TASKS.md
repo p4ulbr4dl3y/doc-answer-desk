@@ -13,7 +13,7 @@
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (29)
+## review (35)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -39,12 +39,18 @@
 | [s2-qwen3-dpo-alignment](tasks/s2-qwen3-dpo-alignment.md) | session-2 |
 | [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
 | [sec4-untrusted-input](tasks/sec4-untrusted-input.md) | arena |
+| [web-action-cleanup](tasks/web-action-cleanup.md) | arena |
+| [web-action-icons](tasks/web-action-icons.md) | arena |
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
 | [web-document-name-one-rule](tasks/web-document-name-one-rule.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
+| [web-polish](tasks/web-polish.md) | arena |
+| [web-ru-refusals](tasks/web-ru-refusals.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 | [web-source-twins](tasks/web-source-twins.md) | arena |
+| [web-table-workbench](tasks/web-table-workbench.md) | session-web |
+| [web-useful-actions](tasks/web-useful-actions.md) | arena |
 | [web-wire-bounds](tasks/web-wire-bounds.md) | arena |
 
 ## planned (1)

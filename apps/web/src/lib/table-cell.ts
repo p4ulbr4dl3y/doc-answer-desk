@@ -3,8 +3,9 @@
  *
  * These rules were three private functions at the top of `DocumentTable`, and they are the
  * part of the table that has nothing to do with the table's state: a number lines up, a
- * short cell holds its line on a phone, and the first row with a hit is the row a search
- * lands in. Kept here, they are testable without rendering a table and without a box.
+ * column holds its line or wraps it, a total stands apart from what it adds up, and the
+ * first row with a hit is the row a search lands in. Kept here, they are testable without
+ * rendering a table and without a box.
  */
 
 import { isNumericCell } from './page-table'
@@ -19,22 +20,25 @@ const SHORT_CELL = 24
 const FIXED_DECIMALS = /[.,]\d{2}(?:[^\d]|$)/
 
 /**
+ * How a cell holds its line.
+ *
  * A table on a phone has one honest choice: keep the columns whole and let the box scroll,
  * or squeeze them until words are cut in half. Six columns in 322px is never readable, so
  * short cells hold their line, the table takes the width it needs, and `.scroll-x` says
  * there is more. Long cells are prose and still wrap — hyphenated, not chopped.
+ *
+ * A column that hugs its content (`hug` from `table-fit.ts`) goes one step further and holds
+ * *every* cell on one line: the browser then measures the column, and "№" stops taking a
+ * fifth of the table. The two answers are one class string on purpose - `whitespace-nowrap`
+ * and `whitespace-pre-line` are the same utility, and a cell that carried both would be drawn
+ * by whichever came later in the stylesheet, a coin toss nobody can read in the markup.
  */
-export function cellText(text: string): string {
+export function cellText(text: string, hug: boolean): string {
+  if (hug) return 'whitespace-nowrap'
   const wraps = 'whitespace-pre-line break-words hyphens-auto'
   // Only a narrow screen needs the trade: a phone cannot fit six columns, and a label cut
   // in half reads worse than a scroll. On a sheet there is room, and wrapping is right.
   return text.trim().length <= SHORT_CELL ? `${wraps} max-md:whitespace-pre` : wraps
-}
-
-/** Right-aligned and tabular for a value, plain for prose. */
-export function numericClass(base: string, text: string): string {
-  if (!isNumericCell(text)) return base
-  return `${base} text-right tabular-nums${FIXED_DECIMALS.test(text.trim()) ? ' whitespace-nowrap' : ''}`
 }
 
 /**
@@ -43,11 +47,11 @@ export function numericClass(base: string, text: string): string {
  * The heading used to be `.rule-label` - 12px, uppercase, a tracking stretch and the faintest
  * ink in the palette - while the numbers under it were 14px of full ink. The one line that
  * says what the table *is* was the hardest line in it to read, and on a table of five columns
- * it is read five times. A heading is a label of a column, not a kicker over a section: it
+ * it is read five times. A heading is the label of a column, not a kicker over a section: it
  * keeps the interface face, the table's own size, and the softer ink.
  *
  * Its edge comes from the column, not from the words of the heading: "Стоимость 1 кг" is not
- * a number, it is the name of a column of numbers.
+ * a number, it is the name of a column of numbers (`columnAligns`).
  */
 export function headerClass(right = false): string {
   const base = 'border-b border-rule px-3 py-2 align-bottom font-sans font-medium'
@@ -69,27 +73,16 @@ export function isTotalRow(cells: readonly { text: string }[]): boolean {
   return cells.some((cell) => TOTAL.test(cell.text.trim()))
 }
 
-/** The class of a cell in a total row: separated, weighted, and still aligned by value. */
+/**
+ * The class of a cell in a total row: separated from what it sums, and still aligned by value.
+ *
+ * The word "Итого" is not moved to the head of the row. A viewer does not carry a document's
+ * words across its columns: if the label stands over the column it does not belong to, that
+ * is a matter for a correction, and a correction has its own screen (ADR-0106). What the row
+ * says here is that the table ends and adds up.
+ */
 export function totalClass(base: string, text: string): string {
   return `${numericClass(base, text)} border-t-2 border-rule font-medium`
-}
-
-/**
- * A total's label, moved to the column where the table starts.
- *
- * A document prints "Итого:" in whatever cell its own layout left free - usually the middle,
- * under the numbers it adds - and a reader looks for it at the beginning of the row, where
- * the labels of every other row stand. The total's *numbers* keep their columns; only the
- * word travels, and it travels as the row's own label (`scope="row"`), not as a cell value.
- */
-export function totalLabel(cells: readonly { text: string }[]): string {
-  const found = cells.find((cell) => TOTAL.test(cell.text.trim()))
-  return found?.text.trim() ?? ''
-}
-
-/** Whether a cell is the total's label - the one that moved to the head of the row. */
-export function isTotalLabel(text: string): boolean {
-  return TOTAL.test(text.trim())
 }
 
 /** The caption a table is announced by: its columns, or an honest "no headings". */
@@ -103,13 +96,8 @@ export function captionOf(
   return labels.length > 0 ? labels.join(', ') : 'без заголовков'
 }
 
-/**
- * Which grid columns a table has beyond its own, because a total's label needs one.
- *
- * A document prints "Итого:" in whichever cell its layout left free - usually the middle,
- * under the numbers it adds up - and a reader looks for it where every other row keeps its
- * label. The word travels to the head of the row; the numbers keep their columns.
- */
-export function needsLabelColumn(body: readonly { cells: readonly { text: string }[] }[]): boolean {
-  return body.some((row) => isTotalRow(row.cells))
+/** Right-aligned and tabular for a value, plain for prose. */
+export function numericClass(base: string, text: string): string {
+  if (!isNumericCell(text)) return base
+  return `${base} text-right tabular-nums${FIXED_DECIMALS.test(text.trim()) ? ' whitespace-nowrap' : ''}`
 }

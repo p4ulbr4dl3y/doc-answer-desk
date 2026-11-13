@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, renderHook } from '@testing-library/react'
+import type { KeyboardEvent, PointerEvent } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { KEEP_PLACE } from '@/lib/nav'
 
@@ -60,6 +61,92 @@ describe('useDocumentPanes', () => {
       page_from: 0,
       page_to: 1,
       view: undefined,
+    })
+  })
+
+  describe('the divider between side-by-side panes', () => {
+    beforeEach(() => {
+      window.localStorage.clear()
+    })
+
+    function mount() {
+      const hook = renderHook(() => useDocumentPanes('doc-1', [], true, 'split', vi.fn() as never))
+      const pane = (width: number) =>
+        Object.defineProperty(document.createElement('div'), 'clientWidth', { value: width })
+      hook.result.current.textPaneRef.current = pane(500)
+      hook.result.current.scanPaneRef.current = pane(500)
+      return hook
+    }
+
+    function pointer(clientX: number) {
+      return {
+        clientX,
+        clientY: 0,
+        button: 0,
+        pointerId: 1,
+        pointerType: 'mouse',
+        preventDefault: vi.fn(),
+        currentTarget: {
+          setPointerCapture: vi.fn(),
+          hasPointerCapture: () => true,
+          releasePointerCapture: vi.fn(),
+        },
+      } as unknown as PointerEvent<HTMLDivElement>
+    }
+
+    function key(name: string) {
+      return {
+        key: name,
+        shiftKey: false,
+        preventDefault: vi.fn(),
+      } as unknown as KeyboardEvent<HTMLDivElement>
+    }
+
+    it('starts even and follows the drag across the shared width', () => {
+      const { result } = mount()
+      expect(result.current.columnRatio).toBe(0.5)
+
+      act(() => result.current.columnDivider.start(pointer(500)))
+      act(() => result.current.columnDivider.move(pointer(650)))
+      expect(result.current.columnRatio).toBeCloseTo(0.65)
+      act(() => result.current.columnDivider.end(pointer(650)))
+      expect(result.current.columnRatio).toBeCloseTo(0.65)
+    })
+
+    it('stops at the limits and snaps to the middle on release', () => {
+      const { result } = mount()
+
+      act(() => result.current.columnDivider.start(pointer(500)))
+      act(() => result.current.columnDivider.move(pointer(0)))
+      expect(result.current.columnRatio).toBe(result.current.MIN_SPLIT)
+      act(() => result.current.columnDivider.end(pointer(0)))
+
+      act(() => result.current.columnDivider.start(pointer(300)))
+      act(() => result.current.columnDivider.move(pointer(520)))
+      act(() => result.current.columnDivider.end(pointer(520)))
+      expect(result.current.columnRatio).toBe(0.5)
+    })
+
+    it('moves with the arrows and resets to even', () => {
+      const { result } = mount()
+
+      act(() => result.current.columnDivider.key(key('ArrowRight')))
+      expect(result.current.columnRatio).toBeCloseTo(0.55)
+      act(() => result.current.columnDivider.key(key('ArrowLeft')))
+      act(() => result.current.columnDivider.key(key('ArrowLeft')))
+      expect(result.current.columnRatio).toBeCloseTo(0.45)
+      act(() => result.current.columnDivider.reset())
+      expect(result.current.columnRatio).toBe(0.5)
+    })
+
+    it('remembers the width apart from the stacked height', () => {
+      const first = mount()
+      act(() => first.result.current.columnDivider.key(key('ArrowRight')))
+      expect(first.result.current.splitRatio).toBe(0.6)
+      first.unmount()
+
+      expect(window.localStorage.getItem('ocrrag.split.columns')).toBe('0.55')
+      expect(mount().result.current.columnRatio).toBeCloseTo(0.55)
     })
   })
 })

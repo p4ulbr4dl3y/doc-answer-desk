@@ -178,10 +178,13 @@ describe('PageEditor', () => {
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
 
     // A button that does nothing when the server refuses is a button that does not work:
-    // every outcome has a sentence, and it is the app's own sentence for this kind of error.
+    // every outcome has a sentence, and it is the app's own sentence for this kind of error —
+    // `LayoutInvalid` says what the server refused, not "something did not work".
     expect(await screen.findByText('Не сохранено')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('Не сохранено')
-    expect(screen.getByText(/Не удалось выполнить действие/)).toBeInTheDocument()
+    expect(
+      screen.getByText('Правка не сохранена: сервер не принял разметку страницы.'),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled()
   })
 
@@ -356,5 +359,84 @@ describe('PageEditor · reading a page again', () => {
     expect(await screen.findByText('Не прочитано')).toBeInTheDocument()
     expect(onCancel).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Распознать заново' })).toBeEnabled()
+  })
+})
+
+/** A block the parser read as a table: one row of two cells, and the markup it came from. */
+const TABLE_PAGE: Page = {
+  index: 0,
+  width: 1000,
+  height: 1400,
+  blocks: [
+    {
+      block_id: 't',
+      type: 'table',
+      text: '<table><tr><td>Аренда</td><td>120 000</td></tr></table>',
+      text_plain: 'Аренда 120 000',
+      bbox: null,
+      tables: [
+        {
+          rows: [
+            {
+              cells: [
+                { text: 'Аренда', colspan: 1, rowspan: 1, header: false },
+                { text: '120 000', colspan: 1, rowspan: 1, header: false },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+}
+
+describe('PageEditor, a table block', () => {
+  it('corrects the table as a table, and sends the markup the server parses back', async () => {
+    // The screen used to open this block as `<table><tr><td>120 000` and ask the person to
+    // type inside a tag; the server rebuilds `tables` by parsing that markup, so the two
+    // halves of the block have to be written together (ADR-0106).
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (body: PageLayoutBody) => {
+      void body
+      return { saved: true as const, revision: 4 }
+    })
+    render(
+      <PageEditor
+        page={TABLE_PAGE}
+        doubt={doubt()}
+        saving={false}
+        onSave={onSave}
+        onCancel={() => {}}
+      />,
+    )
+
+    expect(document.querySelector('[data-table-editor]')).toBeInTheDocument()
+    const value = screen.getByRole('textbox', { name: 'Таблица блока 1: строка 1, столбец 2' })
+    await user.clear(value)
+    await user.type(value, '150 000')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    const sent = onSave.mock.calls[0]![0]!
+    expect(sent.page.blocks[0]?.text).toBe(
+      '<table><tr><td>Аренда</td><td>150 000</td></tr></table>',
+    )
+    expect(sent.page.blocks[0]?.tables[0]?.rows[0]?.cells[1]?.text).toBe('150 000')
+  })
+
+  it('says a table block holds no table instead of opening it as prose', () => {
+    // The block is named `table` and its markup did not parse: it used to open as ordinary
+    // text, with no sign that a table had been lost on the way in.
+    render(
+      <PageEditor
+        page={{ ...TABLE_PAGE, blocks: [{ ...TABLE_PAGE.blocks[0]!, tables: [] }] }}
+        doubt={doubt()}
+        saving={false}
+        onSave={async () => ({ saved: true, revision: 1 })}
+        onCancel={() => {}}
+      />,
+    )
+
+    expect(document.querySelector('[data-layout-table-lost]')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Текст блока 1' })).toBeInTheDocument()
   })
 })

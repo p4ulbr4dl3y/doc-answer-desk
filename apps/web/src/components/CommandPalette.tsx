@@ -7,7 +7,7 @@ import type { DocumentInfo, SessionInfo } from '@/api/types'
 import { chord } from '@/lib/keys'
 import { OPTION_BASE, optionTone, revealOption } from '@/lib/listbox'
 import { elideUnderNames } from '@/lib/format'
-import { PALETTE_EVENT, groupItems, paletteItems, paletteRows, rankItems } from '@/lib/palette'
+import { groupItems, paletteItems, paletteRows, rankItems } from '@/lib/palette'
 import type { PaletteItem } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 import { setTheme } from '@/lib/theme'
@@ -51,15 +51,9 @@ export function CommandPalette() {
       remember()
       setOpen((prev) => !prev)
     }
-    function onRequest() {
-      remember()
-      setOpen(true)
-    }
     window.addEventListener('keydown', onKeyDown)
-    window.addEventListener(PALETTE_EVENT, onRequest)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener(PALETTE_EVENT, onRequest)
     }
   }, [])
 

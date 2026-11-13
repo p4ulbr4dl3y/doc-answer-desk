@@ -11,7 +11,7 @@ OCR-RAG пайплайн с плагинной архитектурой. Ядр�
 6. Правишь `apps/web` — `docs/DESIGN.md`: законы интерфейса и чек-лист (`make design`).
 7. Правишь auth, роуты, загрузку, стор или compose — `docs/SECURITY.md`: границы доверия, контроли и реестр находок.
 8. Гоняешь стенд/обучение на арендованном GPU (Colab T4) — `docs/colab-evals.md`: сеанс и аккаунт, бинарь `llama.cpp`, модели и строки с HF, туннель к Mac, среда внутри бокса, грабли.
-9. Локальный стек на Mac (Metal/MLX) — `labs/mlx_rig.sh` + `configs/pipeline/mac-mlx.yaml`.
+9. Локальный стек на Mac (MLX + llama.cpp) — `labs/mlx_rig.sh` + `configs/pipeline/mac-mlx.yaml`.
 
 Полная навигация по документации и каталогам — `docs/README.md`.
 
@@ -45,9 +45,21 @@ make eval     # качество на golden-set
 ```
 
 ## Mac MLX стек
+Модели и MLX-venv лежат вне репозитория: `MLX_PY` (default `/tmp/mlxrr/.venv/bin/python`),
+`MLX_MODELS` (default `/tmp/mlxrr`), `CHAT_MODEL` (default `models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf`).
+`/tmp` чистится -> стенд падает. GGUF вернуть `bash labs/fetch_prod.sh`; MLX-модели и
+пути — `docs/artifacts.md`. OCR гибридный: Paddle на CPU + Unlimited-OCR-2 на MLX.
+
 ```bash
-bash labs/mlx_rig.sh up                                              # :8098 embed, :8090 rerank, :8081 llm, :8099 ocr
+bash labs/mlx_rig.sh check                                           # только отчёт, не стартует
+bash labs/mlx_rig.sh up                                              # :8098 embed MLX, :8090 rerank MLX
+                                                                     # :8081 answerer llama.cpp, :8099 ocr MLX
+bash labs/mlx_rig.sh down
 uv run ocrrag-api --spec configs/pipeline/mac-mlx.yaml --port 8000   # backend API (или с OCRAG_AUTH=token)
 npm run dev --prefix apps/web                                        # web UI (:5173 -> :8000)
 uv run ocrrag ask "<вопрос>" --spec configs/pipeline/mac-mlx.yaml    # CLI ask
 ```
+
+`mac-mlx.yaml` повторяет прод-выбор: hybrid retrieval (BM25 + Giga, RRF-60) + реранкер
+`top_n=15`; store — локальный pgvector (`mac_chunks`), DSN по умолчанию `localhost:5432/ocrrag`.
+`/readyz` проверяет store, но не модельные endpoints — их состояние смотри `mlx_rig.sh check`.

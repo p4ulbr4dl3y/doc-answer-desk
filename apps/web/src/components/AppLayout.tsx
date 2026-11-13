@@ -5,14 +5,11 @@ import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
 import { startSessionMonitor } from '@/lib/session'
 import { getToken, subscribeToken } from '@/lib/token'
-import { chord } from '@/lib/keys'
-import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
 import { CommandPalette } from './CommandPalette'
 import { AccountMenu, AccountTab } from './AccountMenu'
 import { TokenScreen } from './TokenScreen'
-import { Kbd } from './Kbd'
 import { ErrorNotice, Spinner } from './ui'
 
 /** The active tab is underlined at the header's own rule, so the nav reads as a tab set. */
@@ -268,37 +265,6 @@ export function AppLayout() {
           </nav>
 
           <div className="ml-auto flex shrink-0 items-center gap-2 py-1.5">
-            {/* The palette is only worth having if a reader can find it. The chord is not
-                printed here: a shortcut worn permanently in the chrome is a manual page, and
-                it doubles the width of a control that is already the loudest thing in the
-                strip. It appears on the one moment that matters — pointer or focus on the
-                button — and lives inside the palette for the rest of the time.
-
-                It appears *beside* the button, not inside it: shown in the button's own box
-                the hint widened it by forty pixels on hover, and the global menu on its right
-                jumped under the pointer on the way to it. A hint may appear; a target may not
-                move (`docs/design/journal.md`, «форма, которая меняет размер от состояния»).
-
-                The label ends in an ellipsis because the button opens a chooser rather than
-                taking the reader anywhere: «Перейти» alone promised navigation and delivered
-                an overlay. The word stays — it is the same word the palette calls itself
-                («Быстрый переход»), so the pair still reads as one thing; the ellipsis is the
-                interface's way of saying "there is a dialogue behind this". */}
-            <button
-              type="button"
-              onClick={openPalette}
-              aria-keyshortcuts="Meta+K Control+K"
-              title={`Перейти… (${chord('K')})`}
-              className="group relative flex min-h-8 items-center gap-1.5 rounded-control border border-rule bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
-            >
-              <span>Перейти…</span>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute right-full top-1/2 hidden -translate-y-1/2 items-center gap-0.5 pr-2 hoverable:group-hover:flex group-focus-visible:flex"
-              >
-                <Kbd>{chord('K')}</Kbd>
-              </span>
-            </button>
             <AccountMenu />
           </div>
         </div>

@@ -241,9 +241,9 @@ describe('VerificationDock', () => {
     expect(onActivate).not.toHaveBeenCalled()
   })
 
-  it('closes one source and all of them', async () => {
+  it('closes one source without a second close-all action', async () => {
     const second = citation({ chunk_id: 'chunk-2', page_from: 7, page_to: 7 })
-    const { onClose, onCloseAll } = dock({
+    const { onClose } = dock({
       open: [citation(), second],
       sources: new Map([
         [citationKey(citation()), { number: 1, question: '' }],
@@ -254,8 +254,7 @@ describe('VerificationDock', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Закрыть источник' }))
     expect(onClose).toHaveBeenCalledWith(citationKey(citation()))
 
-    await userEvent.click(screen.getByRole('button', { name: 'Закрыть все' }))
-    expect(onCloseAll).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Закрыть все' })).not.toBeInTheDocument()
   })
 
   it('closes on Escape, as every transient surface on the screen does', async () => {

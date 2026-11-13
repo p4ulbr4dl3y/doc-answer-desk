@@ -16,6 +16,7 @@ export function FindBar({
   onQuery,
   onJump,
   onClose,
+  deadEnd = false,
   className = '',
   windowed = false,
 }: {
@@ -25,6 +26,13 @@ export function FindBar({
   onQuery: (value: string) => void
   onJump: (index: number) => void
   onClose: () => void
+  /**
+   * This document has no answer, and the row under the strip says so and offers the corpus
+   * (ADR-0109). The capsule then prints neither the count nor the arrows: on a 320px phone
+   * «не найдено» and two dead arrows left the query field zero pixels wide — the reader
+   * could not see the word they were told was not there. One statement, below, in words.
+   */
+  deadEnd?: boolean
   className?: string
   /** Only part of the document is loaded: the count is about those pages, and says so. */
   windowed?: boolean
@@ -71,7 +79,7 @@ export function FindBar({
           className="w-full bg-transparent text-read text-ink placeholder:text-ink-faint focus-visible:outline-none md:text-small"
         />
       </label>
-      {query.trim().length >= 2 ? (
+      {query.trim().length >= 2 && !deadEnd ? (
         <div className="flex shrink-0 items-center gap-0.5 text-caption text-ink-soft">
           <span className="numeric px-0.5 font-mono text-caption" aria-live="polite">
             {hits === 0 ? 'не найдено' : `${hit + 1} из ${hits}`}

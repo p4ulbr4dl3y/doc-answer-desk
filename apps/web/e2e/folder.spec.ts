@@ -75,11 +75,10 @@ test('settled folder files are a sentence, not a second list', async ({ page }) 
 
   // The folder is a line under the queue's own heading, not a screen of its own.
   await expect(page.getByRole('heading', { name: 'Загрузка документов' })).toBeVisible()
-  await expect(page.getByText('Все файлы из папки уже добавлены')).toBeVisible()
   await expect(page.getByText('Показать уже добавленные')).toHaveCount(0)
 
-  // The comparison is the quiet move of the line, and its own verb.
-  await page.getByRole('button', { name: 'Найти изменения' }).click()
+  // The comparison is the quiet move of the line: it runs without a technical verb.
+  await expect(page.getByRole('button', { name: 'Найти изменения' })).toHaveCount(0)
 
   await expect(page.getByText('В папке нет изменений')).toBeVisible()
   await expect(page.getByText(/сверено/)).toBeVisible()

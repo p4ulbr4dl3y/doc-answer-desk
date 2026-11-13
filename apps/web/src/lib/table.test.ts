@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { tableGrid, toCsv, toMarkdown, toTsv, cellColumns } from './table'
+import { spreadGrid, tableGrid, toCsv, cellColumns } from './table'
 
 const SIMPLE = [
   { cells: [{ text: 'Срок' }, { text: 'Сумма' }] },
@@ -51,6 +51,41 @@ describe('tableGrid', () => {
   })
 })
 
+describe('spreadGrid', () => {
+  it('repeats a merged label over every slot the merge covers', () => {
+    // The page draws one label over five rows; a file has no merge to hold it, so the label
+    // travels with each of them (ADR-0105).
+    const grid = spreadGrid([
+      { cells: [{ text: 'Раздел 1', rowspan: 2 }, { text: 'Сумма' }] },
+      { cells: [{ text: '100' }] },
+    ])
+
+    expect(grid).toEqual([
+      ['Раздел 1', 'Сумма'],
+      ['Раздел 1', '100'],
+    ])
+  })
+
+  it('repeats a cell that spans both directions', () => {
+    const grid = spreadGrid([
+      { cells: [{ text: 'Блок', colspan: 2, rowspan: 2 }, { text: 'Кто' }] },
+      { cells: [{ text: 'Петров' }] },
+    ])
+
+    expect(grid).toEqual([
+      ['Блок', 'Блок', 'Кто'],
+      ['Блок', 'Блок', 'Петров'],
+    ])
+  })
+
+  it('stays inside the grid for a span wider than the table', () => {
+    expect(spreadGrid([{ cells: [{ text: 'A', colspan: 4, rowspan: 2 }] }])).toEqual([
+      ['A', 'A', 'A', 'A'],
+      ['A', 'A', 'A', 'A'],
+    ])
+  })
+})
+
 describe('toCsv', () => {
   it('starts with a BOM and separates fields with a semicolon', () => {
     expect(toCsv(SIMPLE)).toBe('\uFEFFСрок;Сумма\r\n30 дней;100 000')
@@ -69,44 +104,6 @@ describe('toCsv', () => {
   })
 })
 
-describe('toTsv', () => {
-  it('joins cells with a tab and rows with a newline', () => {
-    expect(toTsv(SIMPLE)).toBe('Срок\tСумма\n30 дней\t100 000')
-  })
-
-  it('keeps tabs and line breaks inside a quoted cell', () => {
-    expect(
-      toTsv([{ cells: [{ text: 'до\tпосле' }, { text: 'первая\nвторая' }, { text: 'a"b' }] }]),
-    ).toBe('"до\tпосле"\t"первая\nвторая"\t"a""b"')
-  })
-
-  it('uses the expanded grid, not the raw span list', () => {
-    expect(toTsv([{ cells: [{ text: 'A', colspan: 2 }, { text: 'B' }] }])).toBe('A\t\tB')
-  })
-})
-
-describe('toMarkdown', () => {
-  it('writes a header and a separator with one column per grid slot', () => {
-    expect(toMarkdown(SIMPLE)).toBe(
-      ['| Срок | Сумма |', '| --- | --- |', '| 30 дней | 100 000 |'].join('\n'),
-    )
-  })
-
-  it('pads a ragged row to the width of the table', () => {
-    expect(toMarkdown([{ cells: [{ text: 'A', colspan: 2 }] }])).toBe('| A |  |\n| --- | --- |')
-  })
-
-  it('escapes a pipe and turns a line break into a break marker', () => {
-    expect(toMarkdown([{ cells: [{ text: 'А | Б' }, { text: 'раз\nдва' }] }])).toBe(
-      '| А \\| Б | раз<br>два |\n| --- | --- |',
-    )
-  })
-
-  it('returns nothing for an empty table', () => {
-    expect(toMarkdown([])).toBe('')
-  })
-})
-
 describe('a value a spreadsheet can add up', () => {
   it('writes a non-breaking space as the space it looks like', () => {
     // OCR writes "120\u00a0000" as one word: one string to Excel, and the column of sums
@@ -114,7 +111,6 @@ describe('a value a spreadsheet can add up', () => {
     const rows = [{ cells: [{ text: 'Аренда' }, { text: '120\u00a0000' }] }]
 
     expect(toCsv(rows)).toContain('Аренда;120 000')
-    expect(toTsv(rows)).toContain('Аренда\t120 000')
   })
 
   it('puts a cell in the column its spans actually give it', () => {

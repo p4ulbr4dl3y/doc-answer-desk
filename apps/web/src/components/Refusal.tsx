@@ -1,44 +1,7 @@
-import { useId, useState } from 'react'
-
 import type { AnswerPiece } from '@/lib/answer'
 
 import { AnswerText } from './AnswerText'
 import { Button } from './ui'
-
-/**
- * The refusal the deeper answerer was given, folded into one row.
- *
- * It is compressed, not deleted: a second answer only reads as an answer to the same
- * question when the reader can see that the first pass had already said no, and why. The
- * row is the button, so the folded sentence costs nothing until it is asked for.
- */
-export function FirstRefusal({ text }: { text: string }) {
-  const id = useId()
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="mb-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-        className="inline-flex min-h-11 items-center gap-1.5 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:text-ink md:min-h-0"
-      >
-        Первый проход ответил отказом
-        <svg
-          viewBox="0 0 10 6"
-          aria-hidden="true"
-          className={`size-2.5 transition-transform duration-150 ease-out-quick ${open ? 'rotate-180' : ''}`}
-        >
-          <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.2" />
-        </svg>
-      </button>
-      <p id={id} hidden={!open} className="mt-1 pl-3 text-small leading-5 text-ink-soft">
-        {text}
-      </p>
-    </div>
-  )
-}
 
 /**
  * A refusal, and the one thing a refusal makes possible.

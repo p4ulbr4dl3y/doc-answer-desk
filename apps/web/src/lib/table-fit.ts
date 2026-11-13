@@ -1,94 +1,152 @@
 /**
- * How wide each column of a table stands.
+ * How wide each column of a table stands, and which edge it stands on.
  *
- * Five columns of a contract used to share the width evenly, because a `<table>` with
- * `width: 100%` is a table with five columns of a fifth each: the "№" column of one digit
- * took as much room as the product's name, and the name was squeezed into the same box.
- * The reader saw five equal lanes and could not tell which of them was the point of the
- * table.
+ * A `<table>` with `width: 100%` divides its width evenly: the `№` column of one digit takes
+ * as much room as the product's name, and the name is squeezed into the same box until it
+ * wraps three lines next to emptiness (ADR-0104). The browser can measure the columns itself
+ * - `table-layout: auto` already gives a column what it needs - as long as it is told which
+ * columns are allowed to wrap. That is the whole rule here: a column of numbers, dates and
+ * short labels is `hug` (one line, its own width), a column of prose is `flow` (wraps into
+ * the room that is left).
  *
- * A column is as wide as what it holds: the heading, the widest number, the longest word of
- * a product name. Narrow columns hug their content, one column takes the rest, and no column
- * is allowed to crush a heading until it breaks a word in half.
+ * The alignment is the same question asked the other way: a heading cannot answer it about
+ * itself ("Стоимость 1 кг" is not a number), so the column's values answer it.
  */
 
-import { isNumericCell, type TableRow } from './page-table'
+import { hasHeaderRow, isNumericCell, type TableRow } from './page-table'
+import { isTotalRow } from './table-cell'
 
-/** Below this many characters a cell is a label or a number, not a sentence. */
-const NARROW = 12
-/** The longest word a cell can hold without forcing its column wider than the words. */
-function longestWord(text: string): number {
-  return text
-    .trim()
-    .split(/\s+/u)
-    .reduce((longest, word) => Math.max(longest, word.length), 0)
+/**
+ * The longest text a column may hold and still be a label rather than a sentence.
+ *
+ * Sixteen characters covers what a table's narrow columns actually hold: a number with its
+ * unit ("120 000 руб."), a date, a heading of a column ("Стоимость 1 кг"), a row's label
+ * ("Итого", "Показатель"). Anything longer is prose, and prose must wrap.
+ */
+export const NARROW = 16
+
+export type ColumnKind = 'hug' | 'flow'
+export type ColumnAlign = 'left' | 'right'
+
+/** The text of the cells that stand in each column, in grid order. */
+function columnTexts(
+  rows: readonly TableRow[],
+  starts: readonly (readonly number[])[],
+): string[][] {
+  const columns: string[][] = []
+  rows.forEach((row, index) => {
+    row.cells.forEach((cell, at) => {
+      // A cell that spans columns is not one column's own text: counting it would widen the
+      // first column of the span for a heading that belongs to all of them.
+      if (cell.colspan > 1) return
+      const into = (columns[starts[index]?.[at] ?? 0] ??= [])
+      into.push(cell.text)
+    })
+  })
+  return columns
 }
 
 /**
- * The width class of one column, from the widest thing it holds.
+ * Whether a column hugs its content or flows.
  *
- * `auto` for a column of numbers, dates and short labels: the browser sizes it exactly, and
- * a table whose numbers sit on one line reads down its digits. A long column - a product
- * name, a description - is `min`-sized to its longest word and takes the rest of the width,
- * so prose wraps in the space that is left instead of widening the table.
+ * Every cell counts, the heading of the column included: a heading is what the column says
+ * it holds, and "Стоимость 1 кг" over three-digit numbers is a label, not prose. An empty
+ * cell counts for nothing - it says no width.
  */
-export function columnWidth(texts: readonly string[]): 'auto' | 'min' {
-  const widest = texts.reduce((width, text) => Math.max(width, longestWord(text)), 0)
-  return widest > NARROW ? 'min' : 'auto'
+export function columnKind(texts: readonly string[]): ColumnKind {
+  const says = texts.map((text) => text.trim()).filter(Boolean)
+  if (says.length === 0) return 'hug'
+  return says.every((text) => text.length <= NARROW) ? 'hug' : 'flow'
 }
 
-/**
- * The widths of a table's columns, in grid order.
- *
- * A merged heading is the exception: "Показатель за 2025 год" over three columns says
- * nothing about how wide one of them should be, so its span is counted as nothing and the
- * columns under it are sized by what stands in them.
- *
- */
-export function columnWidths(
+/** Each column's kind, in grid order. `width` is the grid's width (`tableSize(rows).width`). */
+export function columnKinds(
   rows: readonly TableRow[],
   starts: readonly (readonly number[])[],
   width: number,
-): ('auto' | 'min')[] {
-  const texts: string[][] = Array.from({ length: width }, () => [])
-  rows.forEach((row, index) => {
-    row.cells.forEach((value, at) => {
-      // A cell that spans columns is not a column's own text: counting it once would widen
-      // the first column of the span for a heading that belongs to all of them.
-      if ((value.colspan ?? 1) > 1) return
-      const column = starts[index]?.[at] ?? 0
-      const into = texts[column]
-      if (!into) return
-      into.push(value.text)
-    })
-  })
-  return texts.map((values) => columnWidth(values))
+): ColumnKind[] {
+  const texts = columnTexts(rows, starts)
+  return Array.from({ length: width }, (_, index) => columnKind(texts[index] ?? []))
 }
 
 /**
- * Which edge a column's values stand on, read from the values themselves.
+ * Which column takes the room the others do not need, or `null` when nobody should.
  *
- * A heading cannot answer this about itself: "Стоимость 1 кг" is not a number, it is the name
- * of a column of numbers, and asking whether the heading is numeric put it at the left edge
- * while its digits stood at the right - the eye crossing half the column to pair them. The
- * column decides: when what stands in it is numbers, its heading stands over them.
+ * The table fills the text it stands in (`width: 100%`), and a column that hugs its content
+ * cannot use the surplus: a digit does not get wider. Left to itself the browser hands the
+ * surplus to every hugging column in proportion to what it holds, so the widest column of
+ * numbers takes the most of it and a heading ends up four hundred pixels from its own
+ * value. So one column is named instead: the one with the most to say in words.
+ *
+ * Counted by cells, not by length: a heading is one word over four numbers, and a column of
+ * names is four words with one heading. The names take the room; the numbers keep their own
+ * width and stay under their heading. `null` is a table that says nothing in words at all -
+ * a grid of numbers. Then the surplus is spread, which for a grid of numbers is as good as
+ * it gets: there is no column the extra width would tell the reader anything in.
+ */
+export function slackColumn(
+  rows: readonly TableRow[],
+  starts: readonly (readonly number[])[],
+  width: number,
+): number | null {
+  const texts = columnTexts(rows, starts)
+  const words = Array.from({ length: width }, () => 0)
+  rows.forEach((row, index) => {
+    row.cells.forEach((cell, at) => {
+      if (cell.colspan > 1 || cell.text.trim() === '') return
+      const column = starts[index]?.[at] ?? 0
+      if (!isNumericCell(cell.text)) words[column] = (words[column] ?? 0) + 1
+    })
+  })
+  const longest = (index: number): number =>
+    (texts[index] ?? []).reduce((most, text) => Math.max(most, text.trim().length), 0)
+  let best: number | null = null
+  for (let index = 0; index < width; index += 1) {
+    if ((words[index] ?? 0) === 0) continue
+    if (
+      best === null ||
+      (words[index] ?? 0) > (words[best] ?? 0) ||
+      ((words[index] ?? 0) === (words[best] ?? 0) && longest(index) > longest(best))
+    )
+      best = index
+  }
+  return best
+}
+
+/**
+ * Which edge a column's values stand on.
+ *
+ * A column of numbers is a column where *every* value is one. One word among the digits moves
+ * the column back to the left: `н/д` is not a word, it is a number that is not there, and the
+ * heading must not travel for a value the document does not have. A heading does not vote -
+ * it names the column; a merged cell votes for none of them; an empty cell says nothing.
+ *
+ * The row the table reads as its header is skipped as a whole, flags or no flags: an OCR
+ * table's labels are `<td>` like everything else, and "Стоимость 1 кг" counted as a value
+ * kept its own column left while its numbers stood right (ADR-0104).
+ *
+ * A row of итог is skipped too. It is not a value of the column - it says what the column
+ * adds up to - and the document prints its label wherever the label fits: "Итого:" in the
+ * column of "Количество кг" is what a смета looks like, and it must not turn that column
+ * into a column of words.
  */
 export function columnAligns(
   rows: readonly TableRow[],
   starts: readonly (readonly number[])[],
   width: number,
-): ('left' | 'right')[] {
-  const votes: boolean[][] = Array.from({ length: width }, () => [])
+): ColumnAlign[] {
+  const head = hasHeaderRow(rows) ? 1 : 0
+  const votes: boolean[][] = []
   rows.forEach((row, index) => {
+    if (index < head || isTotalRow(row.cells)) return
     row.cells.forEach((cell, at) => {
-      // A heading is not a value: it names the column, so it does not vote on its edge. A
-      // merged cell spans several columns and votes for none of them.
-      if (cell.header || (cell.colspan ?? 1) > 1 || cell.text.trim() === '') return
-      const into = votes[starts[index]?.[at] ?? 0]
-      if (into) into.push(isNumericCell(cell.text))
+      if (cell.header || cell.colspan > 1 || cell.text.trim() === '') return
+      const into = (votes[starts[index]?.[at] ?? 0] ??= [])
+      into.push(isNumericCell(cell.text))
     })
   })
-  // A column of numbers is a column where *every* value was one; one word among the digits
-  // - "н/д" is not a word, it is a missing number - moves the column back to the left.
-  return votes.map((column) => (column.length > 0 && column.every(Boolean) ? 'right' : 'left'))
+  return Array.from({ length: width }, (_, index) => {
+    const column = votes[index] ?? []
+    return column.length > 0 && column.every(Boolean) ? 'right' : 'left'
+  })
 }

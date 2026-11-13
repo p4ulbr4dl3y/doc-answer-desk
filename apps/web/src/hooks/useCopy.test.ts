@@ -64,4 +64,51 @@ describe('useCopy', () => {
     act(() => vi.advanceTimersByTime(500))
     expect(result.current.state).toBe('copied')
   })
+
+  it('a new subject forgets the old tick and its clock', async () => {
+    copyMock.mockResolvedValue(true)
+    const { result, rerender } = renderHook(({ subject }) => useCopy(subject), {
+      initialProps: { subject: 'первая ячейка' },
+    })
+
+    await act(async () => {
+      await result.current.copy('раз')
+    })
+    expect(result.current.state).toBe('copied')
+
+    rerender({ subject: 'вторая ячейка' })
+    expect(result.current.state).toBe('idle')
+    act(() => vi.advanceTimersByTime(1600))
+    expect(result.current.state).toBe('idle')
+
+    await act(async () => {
+      await result.current.copy('два')
+    })
+    expect(result.current.state).toBe('copied')
+  })
+
+  it('a copy that finishes after the subject changed does not mark the new one', async () => {
+    let finish: (done: boolean) => void = () => {}
+    copyMock.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve
+        }),
+    )
+    const { result, rerender } = renderHook(({ subject }) => useCopy(subject), {
+      initialProps: { subject: 'первая ячейка' },
+    })
+
+    let pending: Promise<void> = Promise.resolve()
+    act(() => {
+      pending = result.current.copy('раз')
+    })
+    rerender({ subject: 'вторая ячейка' })
+    await act(async () => {
+      finish(true)
+      await pending
+    })
+
+    expect(result.current.state).toBe('idle')
+  })
 })

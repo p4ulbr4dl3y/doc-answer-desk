@@ -49,13 +49,13 @@ describe('DocumentView', () => {
     // `tabular-nums` is the promise that the digits of one column line up; the table also
     // carries `numeric`, which is the same promise for fonts that prefer the old name.
     expect(screen.getByRole('cell', { name: '30' })).toHaveClass('text-right', 'tabular-nums')
-    // The heading is read in the table's own voice, not as a 12px uppercase kicker: the one
-    // line that says what the table is was the hardest line in it to read (ADR-0103).
-    expect(screen.getByRole('columnheader', { name: 'Срок' })).toHaveClass('font-medium')
+    // The heading stands over its own digits and speaks in the table's voice: `.rule-label`
+    // belonged to a kicker over a section, not to the name of a column (ADR-0104).
     expect(screen.getByRole('columnheader', { name: 'Срок' })).not.toHaveClass('rule-label')
-    // A heading stands over its own column's values: "Срок" names a column of numbers
-    // ("30"), so it takes the right edge with them (ADR-0103).
-    expect(screen.getByRole('columnheader', { name: 'Срок' })).toHaveClass('text-right')
+    expect(screen.getByRole('columnheader', { name: 'Срок' })).toHaveClass(
+      'text-right',
+      'tabular-nums',
+    )
   })
 
   it('says a table is cut and offers the rest of it', async () => {

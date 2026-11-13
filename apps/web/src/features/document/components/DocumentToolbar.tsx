@@ -2,9 +2,9 @@ import type { ReactNode, RefObject } from 'react'
 
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { Confirm } from '@/components/Confirm'
-import { Button } from '@/components/ui'
+import { Icon } from '@/components/icons'
+import { Button, IconButton } from '@/components/ui'
 import { useCopy } from '@/hooks/useCopy'
-import { fileName } from '@/lib/format'
 import type { Panel } from '@/lib/popover'
 
 import { editingActions } from './editingActions'
@@ -29,6 +29,7 @@ export function DocumentToolbar({
   searchOpen,
   onToggleSearch,
   findBar,
+  findDeadEnd,
   outline,
   outlineCount,
   outlineOpen,
@@ -57,15 +58,23 @@ export function DocumentToolbar({
   onRename,
   onReread,
   onDelete,
-  onReindex,
-  reindexing,
-  source,
+  canAsk,
+  onAsk,
+  originalAvailable,
+  downloading,
+  onDownload,
   editing,
 }: {
   comparing: boolean
   searchOpen: boolean
   onToggleSearch: () => void
   findBar?: ReactNode
+  /**
+   * The document had no answer to the word. The way out is a row of its own under the
+   * strip: inside the capsule a word button took the field's own width on a phone
+   * (ADR-0109).
+   */
+  findDeadEnd?: { onSearchAll: () => void; windowed?: boolean }
   outline: OutlineItem[]
   /** The whole outline, not the filtered view: the button must survive a filter. */
   outlineCount: number
@@ -95,52 +104,38 @@ export function DocumentToolbar({
   onRename: () => void
   onReread: () => void
   onDelete: () => void
-  /** Rebuild chunks from corrected pages (ADR-0044); only provided when corrections exist. */
-  onReindex?: () => void
-  /** Rebuild is in flight: disable menu item and show progress. */
-  reindexing?: boolean
-  /** The stored source line: its last segment is the file name copied from the menu. */
-  source: string
+  /** Asking is its own right: a token that may read may still be unable to ask. */
+  canAsk: boolean
+  /** The open document becomes the question's scope (`/?docs=<id>`, ADR-0109). */
+  onAsk: () => void
+  /** Only a PDF or a raster can be handed back; anything else the server refuses. */
+  originalAvailable: boolean
+  downloading: boolean
+  onDownload: () => void
   editing?: PageEditing
 }) {
-  const { state: copyState, copy } = useCopy()
-  const file = fileName(source)
-  const copyLabel =
-    copyState === 'copied'
-      ? 'Имя файла скопировано'
-      : copyState === 'failed'
-        ? 'Имя файла не скопировалось'
-        : 'Копировать имя файла'
-
   const actions = editingActions(editing)
   const { isEditing, restoreOrReread, cancel: cancelBtn, save: saveBtn } = actions
+  // The address already carries the place: the page, the window, the cited blocks and the
+  // view (ADR-0030). Copying it is the whole of «поделиться» — no second state to invent.
+  const { state: copyState, copy } = useCopy(String(currentPage))
+  const copyLabel =
+    copyState === 'copied'
+      ? 'Ссылка скопирована'
+      : copyState === 'failed'
+        ? 'Ссылка не скопировалась'
+        : 'Скопировать ссылку'
 
   const searchControl =
     searchOpen && findBar ? (
       findBar
     ) : (
-      <Button
-        variant="ghost"
-        size="sm"
+      <IconButton
         aria-expanded={searchOpen}
-        aria-label="В тексте — поиск по документу"
-        title="Найти в тексте документа"
+        icon="search"
+        label="Найти в тексте документа"
         onClick={onToggleSearch}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          className="size-4"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="m16 16 4.5 4.5" />
-        </svg>
-        <span className="hidden sm:inline">В тексте</span>
-      </Button>
+      />
     )
 
   return (
@@ -176,17 +171,7 @@ export function DocumentToolbar({
               onClick={onToggleOutline}
               className={comparing ? '' : 'xl:hidden'}
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                className="size-4"
-                aria-hidden="true"
-              >
-                <path d="M4 6h16M4 12h16M4 18h10" />
-              </svg>
+              <Icon name="outline" />
               <span className="hidden sm:inline">Содержание</span>
             </Button>
           ) : null}
@@ -197,6 +182,9 @@ export function DocumentToolbar({
               size="sm"
               aria-expanded={pagesOpen}
               onClick={onTogglePages}
+              /* While the capsule is open on a phone the row is the search's: «Страницы»
+                 and the pencil left the query field zero pixels of its own (ADR-0109). */
+              className={searchOpen ? 'max-md:hidden' : ''}
             >
               Страницы
               <svg
@@ -214,14 +202,12 @@ export function DocumentToolbar({
             </Button>
           ) : null}
           {allowed && editing && !isEditing ? (
-            <Button
-              variant="ghost"
-              size="sm"
+            <IconButton
+              icon="pencil"
+              label={`Правка страницы ${currentPage + 1}`}
               onClick={() => editing.onOpenEditor(currentPage)}
-              title={`Правка страницы ${currentPage + 1}`}
-            >
-              Правка
-            </Button>
+              className={searchOpen ? 'max-md:hidden' : ''}
+            />
           ) : null}
           {isEditing && (
             <div className="hidden items-center gap-1.5 md:flex">
@@ -234,8 +220,17 @@ export function DocumentToolbar({
             label="Действия с документом"
             items={[
               ...actions.menu,
-              { label: 'Печать', onSelect: () => window.print() },
-              ...(file ? [{ label: copyLabel, onSelect: () => void copy(file) }] : []),
+              ...(canAsk ? [{ label: 'Спросить по документу', onSelect: onAsk }] : []),
+              ...(originalAvailable
+                ? [
+                    {
+                      label: downloading ? 'Скачиваю…' : 'Скачать оригинал',
+                      onSelect: onDownload,
+                      disabled: downloading,
+                    },
+                  ]
+                : []),
+              { label: copyLabel, onSelect: () => void copy(window.location.href) },
               ...(allowed
                 ? [
                     { label: 'Переименовать', onSelect: onRename },
@@ -243,15 +238,6 @@ export function DocumentToolbar({
                       label: 'Распознать заново',
                       onSelect: onReread,
                     },
-                    ...(onReindex
-                      ? [
-                          {
-                            label: reindexing ? 'Пересобираю фрагменты…' : 'Пересобрать фрагменты',
-                            disabled: reindexing,
-                            onSelect: onReindex,
-                          },
-                        ]
-                      : []),
                     { label: 'Удалить документ', danger: true, onSelect: onDelete },
                   ]
                 : []),
@@ -309,11 +295,27 @@ export function DocumentToolbar({
           </div>
         </div>
       ) : null}
+      {searchOpen && findDeadEnd ? (
+        <div className="flex flex-wrap items-center gap-2 pb-1 pt-1.5 text-caption text-ink-soft">
+          {/* The capsule printed this itself and lost its field to it on a phone; the row
+              says it once, out loud, and the button beside it is the way out. A window is
+              not the document: the count stops at the loaded pages (ADR-0102). */}
+          <span role="status">
+            {findDeadEnd.windowed
+              ? 'На показанных страницах совпадений нет.'
+              : 'В этом документе совпадений нет.'}
+          </span>
+          <Button variant="secondary" size="sm" onClick={findDeadEnd.onSearchAll}>
+            Искать во всех документах
+          </Button>
+        </div>
+      ) : null}
+      {/* A copy that did not happen must say so to a reader who cannot see the menu. */}
       <span role="status" className="sr-only">
         {copyState === 'copied'
-          ? 'Имя файла скопировано'
+          ? 'Ссылка скопирована'
           : copyState === 'failed'
-            ? 'Имя файла не скопировалось'
+            ? 'Ссылка не скопировалась'
             : ''}
       </span>
       {editing?.leaveGuard ? (

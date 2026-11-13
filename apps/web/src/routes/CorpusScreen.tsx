@@ -13,7 +13,6 @@ import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/c
 import {
   encodeTag,
   filterParams,
-  headingOffer,
   isFiltering,
   originFacets,
   parseTag,
@@ -49,10 +48,7 @@ export function CorpusScreen() {
   // Selection is deliberately not in the URL: narrowing the list must not drop what the
   // reader already picked from another filter.
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
-  const [tagKey, setTagKey] = useState('')
-  const [tagValue, setTagValue] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [tagsOpen, setTagsOpen] = useState(false)
   const inset = useChromeInset()
 
   // The chips live in the URL, so a link means the same list to whoever opens it. They are
@@ -110,15 +106,6 @@ export function CorpusScreen() {
   const originOptions = useMemo(() => originFacets(page), [page])
   const selectedIds = useMemo(
     () => documents.filter((doc) => selected.has(doc.document_id)).map((doc) => doc.document_id),
-    [documents, selected],
-  )
-  // Only what still has an offer is sent: the count on the button is the count of names
-  // that will change, and a document someone already named is not asked again.
-  const adoptableIds = useMemo(
-    () =>
-      documents
-        .filter((doc) => selected.has(doc.document_id) && headingOffer(doc))
-        .map((doc) => doc.document_id),
     [documents, selected],
   )
   const selectedShown = useMemo(
@@ -214,23 +201,8 @@ export function CorpusScreen() {
     if (selectedIds.length === 0) return
     void navigate({
       to: '/',
-      search: (prev) => ({ ...prev, docs: selectedIds, strict: true }),
+      search: (prev) => ({ ...prev, docs: selectedIds }),
     })
-  }
-
-  async function assignTag() {
-    const key = tagKey.trim()
-    const value = tagValue.trim()
-    if (!key) return
-    const body = { document_ids: selectedIds, attrs: { [key]: value } }
-    const queued = await enqueue(
-      { action: value ? 'tag' : 'untag', ...body },
-      'Тег не назначился. Попробуйте ещё раз.',
-    )
-    if (!queued) return
-    setTagKey('')
-    setTagValue('')
-    setTagsOpen(false)
   }
 
   async function deleteSelected() {
@@ -284,30 +256,14 @@ export function CorpusScreen() {
           inset={inset}
           canEdit={canEdit}
           busy={busy}
-          tagsOpen={tagsOpen}
-          onTagsOpen={setTagsOpen}
           confirm={confirmDelete}
           onConfirmDelete={setConfirmDelete}
           onDelete={() => void deleteSelected()}
-          adoptable={adoptableIds.length}
-          onAdopt={() =>
-            void enqueue(
-              { action: 'adopt_heading', document_ids: adoptableIds, attrs: {} },
-              'Не удалось создать задание. Попробуйте ещё раз.',
-            )
-          }
           onAsk={askSelected}
           onClear={() => {
             setSelected(new Set())
-            setTagsOpen(false)
             setConfirmDelete(false)
           }}
-          tagKey={tagKey}
-          tagValue={tagValue}
-          onTagKey={setTagKey}
-          onTagValue={setTagValue}
-          onAssignTag={() => void assignTag()}
-          assignable={!busy && tagKey.trim().length > 0}
           error={actionError}
         />
       ) : null}

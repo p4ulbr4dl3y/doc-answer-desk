@@ -26,20 +26,15 @@ const ROWS: TableRow[] = [
 ]
 
 describe('DocumentTable', () => {
-  it('offers every format the module can produce, Markdown included', async () => {
-    // `toMarkdown` was written and tested with the two exporters beside it and then never
-    // reached a reader: an unpromised format is a dead one (ADR-0098).
+  it('offers the two files a spreadsheet reads, without a second copy of the table', async () => {
     render(<DocumentTable rows={ROWS} query="" />)
 
     await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
 
-    expect(screen.getByRole('menuitem', { name: 'Как текст' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: 'Markdown' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Как текст' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Markdown' })).not.toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'CSV' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Excel' })).toBeInTheDocument()
-    // Three kinds of act in one flat list is a list read in full every time; a heading is a
-    // list the reader can skip.
-    expect(screen.getByText('Скопировать')).toBeInTheDocument()
     expect(screen.getByText('Скачать')).toBeInTheDocument()
   })
 
@@ -132,6 +127,78 @@ describe('DocumentTable, a box with more in it than it shows', () => {
   })
 })
 
+describe('DocumentTable, read by its columns', () => {
+  it('holds a column of short values on one line, so the browser can measure it', () => {
+    // The table is `auto`, and a column of one-word cells is only as wide as its widest
+    // word while nothing in it may wrap: "№" stops taking a fifth of the table (ADR-0104).
+    render(<DocumentTable rows={[HEAD, ...body('120 000 руб.')]} query="" />)
+
+    const label = document.querySelector('[data-cell="0-0"] span')
+    const number = document.querySelector('[data-cell="0-1"] span')
+    expect(label?.className).toContain('whitespace-nowrap')
+    expect(number?.className).toContain('whitespace-nowrap')
+  })
+
+  it('lets a column of prose wrap: a sentence is not a wide word', () => {
+    const rows: TableRow[] = [
+      HEAD,
+      {
+        header: false,
+        cells: [
+          {
+            text: 'Аренда нежилого помещения в центре города',
+            colspan: 1,
+            rowspan: 1,
+            header: false,
+          },
+          { text: '120 000', colspan: 1, rowspan: 1, header: false },
+        ],
+      },
+    ]
+    render(<DocumentTable rows={rows} query="" />)
+
+    expect(document.querySelector('[data-cell="0-0"] span')?.className).not.toContain('nowrap')
+  })
+
+  it('marks the row where the table is added up, without moving the word', () => {
+    // The document prints "Итого:" in whatever cell its layout left free; the viewer says
+    // that the table ends and adds up, and leaves the document's own words where they stand.
+    const rows: TableRow[] = [
+      HEAD,
+      ...body('120 000'),
+      {
+        header: false,
+        cells: [
+          { text: '', colspan: 1, rowspan: 1, header: false },
+          { text: 'Итого:', colspan: 1, rowspan: 1, header: false },
+        ],
+      },
+    ]
+    render(<DocumentTable rows={rows} query="" />)
+
+    const cell = screen.getByRole('cell', { name: 'Итого:' })
+    expect(cell).toHaveClass('border-t-2', 'font-medium')
+    // Every row of the body is named: the pointer needs the row, not the hairline.
+    expect(document.querySelector('tbody tr')?.className).toContain('row-track')
+  })
+
+  it('does not call a remark a sum', () => {
+    const rows: TableRow[] = [
+      HEAD,
+      {
+        header: false,
+        cells: [
+          { text: 'Выручка', colspan: 1, rowspan: 1, header: false },
+          { text: 'Итого не совпало', colspan: 1, rowspan: 1, header: false },
+        ],
+      },
+    ]
+    render(<DocumentTable rows={rows} query="" />)
+
+    expect(screen.getByRole('cell', { name: 'Итого не совпало' })).not.toHaveClass('border-t-2')
+  })
+})
+
 describe('DocumentTable, cells', () => {
   it('lines up money with its unit and its dash', () => {
     render(<DocumentTable rows={[HEAD, ...body('120 000 руб.', '45 700,50 ₽', '—')]} query="" />)
@@ -142,25 +209,59 @@ describe('DocumentTable, cells', () => {
   })
 
   it('lets a reader take one value out of the table', async () => {
-    // Copying a cell on a phone used to mean retyping it from a screenshot: the row-level
-    // copy gave the whole table or nothing.
+    // The cell uses the same copy feedback as an answer; the sign still copies only the
+    // picked value, while the row and column actions keep their different scopes.
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     render(<DocumentTable rows={[HEAD, ...body('120 000 руб.')]} query="" />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
+    await userEvent.click(screen.getAllByRole('cell', { name: 'Выручка' })[0]!)
 
-    // The mode says what is picked and offers the copy; the ring is on the cell, not a button
-    // inside it - a button in the first cell read as "copy this one cell", not as a mode.
-    expect(screen.getByRole('button', { name: 'Копировать' })).toBeInTheDocument()
+    const copy = screen.getByRole('button', { name: 'Копировать' })
+    expect(copy.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     expect(screen.getByRole('status')).toHaveTextContent('«Показатель», строка 2')
     expect(document.querySelector('[data-cell="0-0"]')).toHaveClass('outline-marker')
+    await userEvent.click(copy)
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Выручка'))
+    expect(screen.getByRole('button', { name: 'Ячейка скопирована' })).toBeInTheDocument()
+    expect(screen.getByText('Ячейка скопирована.')).toBeInTheDocument()
+
+    // Moving the pick does not carry the old tick onto a value that was never copied,
+    // and the button keeps focus so the arrow keys still belong to the table.
+    await userEvent.keyboard('{ArrowRight}')
+    const nextCopy = screen.getByRole('button', { name: 'Копировать' })
+    expect(nextCopy).toBe(copy)
+    expect(nextCopy).toHaveFocus()
+    expect(screen.queryByText('Ячейка скопирована.')).not.toBeInTheDocument()
+  })
+
+  it('takes the row and the column the picked cell stands in, under their names', async () => {
+    // The mode used to take one cell or the whole table: the line a question was about, and
+    // the column it was compared down, could only be cut out in another program (ADR-0105).
+    const written: string[] = []
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (text: string) => (written.push(text), Promise.resolve()) },
+      configurable: true,
+    })
+
+    render(<DocumentTable rows={[HEAD, ...body('120 000 руб.')]} query="" />)
+    await userEvent.click(screen.getAllByRole('cell', { name: 'Выручка' })[0]!)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Копировать строку' }))
+    await waitFor(() => expect(written).toHaveLength(1))
+    expect(written[0]).toBe('Показатель\tСумма\nВыручка\t120 000 руб.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Копировать столбец' }))
+    await waitFor(() => expect(written).toHaveLength(2))
+    expect(written[1]).toBe('Показатель\nВыручка')
   })
 
   it('picks the cell a finger taps, not only the one the arrows reach', async () => {
     render(<DocumentTable rows={[HEAD, ...body('1', '2', '3')]} query="" />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
+    await userEvent.click(screen.getAllByRole('cell', { name: 'Выручка' })[0]!)
     await userEvent.click(screen.getByRole('cell', { name: '3' }))
 
     expect(screen.getByRole('status')).toHaveTextContent('«Сумма», строка 4')
@@ -172,10 +273,8 @@ describe('DocumentTable, cells', () => {
     // wanted was twenty rows away and unreachable without a mouse.
     render(<DocumentTable rows={[HEAD, ...body('1', '2', '3')]} query="" />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
-    // The mode puts the focus on the box itself: a keyboard reader must not have to guess
-    // that the arrows only work once the box has been Tabbed into.
+    await userEvent.click(screen.getAllByRole('cell', { name: 'Выручка' })[0]!)
+    // Picking a cell moves focus to the box: the arrows belong to the table immediately.
     expect(screen.getByRole('region', { name: 'Таблица' })).toHaveFocus()
 
     await userEvent.keyboard('{ArrowDown}')
@@ -187,7 +286,7 @@ describe('DocumentTable, cells', () => {
     await userEvent.keyboard('{ArrowRight}')
     expect(screen.getByRole('status')).toHaveTextContent('«Сумма», строка 3')
 
-    // Entering the mode moved the focus to the table, so Escape needs no Tab first.
+    // Focus is already on the table, so Escape needs no Tab first.
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('group', { name: 'Выбор ячейки' })).not.toBeInTheDocument()
   })
@@ -229,85 +328,46 @@ describe('DocumentTable, announced', () => {
   })
 })
 
-describe('DocumentTable, a table worth looking at', () => {
-  const ROWS: TableRow[] = [
-    {
-      header: true,
-      cells: [
-        { text: '№', colspan: 1, rowspan: 1, header: true },
-        { text: 'Продукт', colspan: 1, rowspan: 1, header: true },
-        { text: 'Стоимость 1 кг', colspan: 1, rowspan: 1, header: true },
-        { text: 'Всего руб.', colspan: 1, rowspan: 1, header: true },
-      ],
-    },
-    {
+describe('DocumentTable, a table an OCR engine wrote', () => {
+  /** A row as the engine writes it: text, and nothing else said about it. */
+  function plain(texts: readonly string[]): TableRow {
+    return {
       header: false,
-      cells: [
-        { text: '1', colspan: 1, rowspan: 1, header: false },
-        { text: 'Сыр', colspan: 1, rowspan: 1, header: false },
-        { text: '228', colspan: 1, rowspan: 1, header: false },
-        { text: '228', colspan: 1, rowspan: 1, header: false },
-      ],
-    },
-    {
-      header: false,
-      cells: [
-        { text: '2', colspan: 1, rowspan: 1, header: false },
-        { text: 'Молоко пастеризованное', colspan: 1, rowspan: 1, header: false },
-        { text: '86', colspan: 1, rowspan: 1, header: false },
-        { text: '172', colspan: 1, rowspan: 1, header: false },
-      ],
-    },
+      cells: texts.map((text) => ({ text, colspan: 1, rowspan: 1, header: false })),
+    }
+  }
+
+  const SMETA: TableRow[] = [
+    plain(['№', 'Продукт', 'Стоимость 1 кг', 'Количество кг', 'Всего руб.']),
+    plain(['1', 'Сыр', '228', '1', '228']),
+    plain(['2', 'Яблоки', '43', '2', '86']),
+    plain(['', '', '', 'Итого:', '482']),
   ]
 
-  it('sizes its columns by what they hold and lets the long one take the room', () => {
-    // Five columns of a fifth each is not a layout, it is a grid: the number column took as
-    // much room as the product's name and the name was squeezed into the same box.
-    const { container } = render(<DocumentTable rows={ROWS} query="" />)
+  it('reads the row of labels over values as the heading, so a label stands over its digits', () => {
+    // Every cell of this смета is a `<td>`: with the flags alone, the labels were drawn as a
+    // row of data - "Стоимость 1 кг" at the left edge of its column while the digits stood at
+    // the right, and the labels scrolled away with the rows they name (ADR-0104).
+    render(<DocumentTable rows={SMETA} query="" />)
 
-    const cols = Array.from(container.querySelectorAll('col'))
-    expect(cols).toHaveLength(4)
-    // "№" and the two money columns hug their content; the product's column takes the rest.
-    expect(cols[0]?.className).toContain('col-hug')
-    expect(cols[1]?.className).not.toContain('col-hug')
-    expect(cols[3]?.className).toContain('col-hug')
-    expect(container.querySelector('table')?.className).toContain('table-fixed')
+    const cost = screen.getByRole('columnheader', { name: 'Стоимость 1 кг' })
+    expect(cost).toHaveAttribute('scope', 'col')
+    expect(cost).toHaveClass('text-right', 'tabular-nums')
+    expect(screen.getByRole('columnheader', { name: 'Продукт' })).not.toHaveClass('text-right')
+    // The heading is in the table's own voice: the interface face, in the table's size.
+    expect(cost).toHaveClass('font-sans', 'font-medium')
   })
 
-  it('reads its headings in its own voice, with numbers over their own digits', () => {
-    render(<DocumentTable rows={ROWS} query="" />)
+  it('fills the text it stands in and hands the room it does not need to one column', () => {
+    // A table is read as the block of text it stands in: its box is the width of the text,
+    // and the surplus goes to the column that says words - a column of digits cannot use a
+    // wider box, and spreading the room over five columns is what made the table wider than
+    // the paragraph beside it.
+    render(<DocumentTable rows={SMETA} query="" />)
 
-    const product = screen.getByRole('columnheader', { name: 'Продукт' })
-    expect(product).toHaveClass('font-medium')
-    expect(product).not.toHaveClass('text-right')
-    expect(product).not.toHaveClass('rule-label')
-    // The heading of a money column stands over the money, even though its own words are
-    // not a number.
-    expect(screen.getByRole('columnheader', { name: 'Стоимость 1 кг' })).toHaveClass('text-right')
-  })
-
-  it('puts a total at the head of its row, where a reader looks for it', () => {
-    // A document prints "Итого:" in whichever cell its layout left free - usually the middle,
-    // under the numbers it adds up - and the reader looks for it at the start of the row.
-    const rows: TableRow[] = [
-      ...ROWS,
-      {
-        header: false,
-        cells: [
-          { text: '', colspan: 1, rowspan: 1, header: false },
-          { text: '', colspan: 1, rowspan: 1, header: false },
-          { text: 'Итого:', colspan: 1, rowspan: 1, header: false },
-          { text: '400', colspan: 1, rowspan: 1, header: false },
-        ],
-      },
-    ]
-    render(<DocumentTable rows={rows} query="" />)
-
-    const label = screen.getByRole('rowheader', { name: 'Итого:' })
-    expect(label).toHaveClass('font-medium')
-    // The word appears once, in the label column, not again under the numbers.
-    expect(screen.getAllByText('Итого:')).toHaveLength(1)
-    // And the number it totals keeps its own column, separated by a rule.
-    expect(screen.getByRole('cell', { name: '400' })).toHaveClass('text-right', 'border-t-2')
+    expect(screen.getByRole('region', { name: 'Таблица' }).className).toContain('w-full')
+    // "Продукт" takes the room; the digits keep the width of their digits.
+    expect(document.querySelector('[data-cell="0-1"]')?.className).not.toContain('w-px')
+    expect(document.querySelector('[data-cell="0-2"]')?.className).toContain('w-px')
   })
 })

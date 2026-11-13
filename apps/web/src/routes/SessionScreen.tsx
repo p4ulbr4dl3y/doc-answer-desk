@@ -20,7 +20,6 @@ import { useDraft } from '@/hooks/useDraft'
 import { useIndexWorthIt } from '@/hooks/useIndexWorthIt'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { isCancelled } from '@/lib/errors'
-import { documentsLabel } from '@/lib/format'
 import { KEEP_PLACE } from '@/lib/nav'
 
 /**
@@ -58,7 +57,6 @@ export function SessionScreen() {
     sessionId,
     navigate,
     docs: params.docs,
-    strict: params.strict,
     corpus,
   })
   const {
@@ -110,7 +108,7 @@ export function SessionScreen() {
     void ask.ask({
       query: incomingQuery,
       session: sessionId,
-      documentIds: scope.strict ? scope.docs : [],
+      documentIds: scope.docs,
       k: params.k,
       candidates: params.candidates,
       maxPerDocument: params.max_per_document,
@@ -131,7 +129,7 @@ export function SessionScreen() {
       await ask.ask({
         query,
         session: sessionId,
-        documentIds: scope.strict ? scope.docs : [],
+        documentIds: scope.docs,
         k: params.k,
         candidates: params.candidates,
         maxPerDocument: params.max_per_document,
@@ -158,7 +156,7 @@ export function SessionScreen() {
       await ask.ask({
         query,
         session: sessionId,
-        documentIds: scope.strict ? scope.docs : [],
+        documentIds: scope.docs,
         k: params.k,
         candidates: params.candidates,
         maxPerDocument: params.max_per_document,
@@ -312,14 +310,6 @@ export function SessionScreen() {
             }`}
           >
             <div className="mx-auto w-full max-w-7xl">
-              {/* The chips already name the selected documents. Only the mode where they
-                  stay as context while the question goes over the whole corpus needs a
-                  sentence. */}
-              {scope.docs.length > 0 && !scope.strict ? (
-                <p className="mb-1 px-1 text-caption text-ink-soft">
-                  Выбрано: {documentsLabel(scope.docs.length)}, но вопрос идёт по всем документам.
-                </p>
-              ) : null}
               <Composer
                 value={text}
                 onChange={setText}
@@ -332,12 +322,6 @@ export function SessionScreen() {
                 onAddDocument={scope.addDocument}
                 scopeFull={scope.full}
                 onRemoveDocument={scope.removeDocument}
-                thinking={params.thinking ?? 'auto'}
-                onThinkingChange={(mode) =>
-                  scope.narrow({ thinking: mode === 'auto' ? undefined : mode })
-                }
-                strict={params.strict !== false}
-                onStrictChange={(strict) => scope.narrow({ strict: strict ? undefined : false })}
               />
             </div>
           </div>
