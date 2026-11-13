@@ -157,7 +157,10 @@ export function Composer({
     >
       <AttachedDocuments selected={selected} onRemove={onRemoveDocument} />
       {/* On a phone the picker opens inside the composer, where the keyboard leaves no
-          room for a floating panel; on a wide screen it is a popover above the field. */}
+          room for a floating panel; on a wide screen it is a popover above the field. The
+          floating starts at `lg`, where the composer has a column of its own — below that
+          the layout is one column and a floating panel would fall on the section under the
+          composer (ADR-0111). */}
       <AttachPanel
         open={picker}
         panelRef={pickerRef}

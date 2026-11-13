@@ -13,7 +13,7 @@
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (30)
+## review (31)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -40,6 +40,7 @@
 | [web-action-cleanup](tasks/web-action-cleanup.md) | arena |
 | [web-action-icons](tasks/web-action-icons.md) | arena |
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
+| [web-attach-panel](tasks/web-attach-panel.md) | arena |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
 | [web-polish](tasks/web-polish.md) | arena |

@@ -50,10 +50,13 @@ export function AttachedDocuments({
 }
 
 /**
- * The document chooser, drawn inside the composer on a phone and above it on a desk.
+ * The document chooser, drawn inside the composer on a narrow screen and above it on a wide one.
  *
- * On a phone the picker opens inside the composer, where the keyboard leaves no room for a
- * floating panel; on a wide screen it is a popover above the field.
+ * The picker floats only where the composer has a column of its own: from `lg` the dialogue
+ * and the rail of recent dialogues stand side by side, and the panel opens over the empty
+ * paper under the composer. Below `lg` the layout is one column, so a floating panel fell on
+ * the section under the composer — on «Недавние диалоги» — and cut its words in half. There
+ * the picker opens inside the composer card and pushes the page down instead of covering it.
  */
 export function AttachPanel({
   open,
@@ -80,9 +83,9 @@ export function AttachPanel({
     <div
       ref={panelRef}
       style={{ left: anchor, maxHeight: room.size || undefined }}
-      className={`flex min-h-0 flex-col border-b border-rule p-2 md:absolute md:w-80 md:border-0 md:p-0 ${PANEL_PLACE[room.side]}`}
+      className={`flex min-h-0 flex-col border-b border-rule p-2 lg:absolute lg:w-80 lg:border-0 lg:p-0 ${PANEL_PLACE[room.side]}`}
     >
-      <div className="flex min-h-0 flex-col md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop">
+      <div className="flex min-h-0 flex-col lg:rounded-panel lg:border lg:border-rule-strong lg:bg-sheet lg:p-3 lg:shadow-pop">
         <DocumentPicker
           options={options}
           attached={attached}

@@ -220,7 +220,11 @@ export function DocumentPicker({
             role="listbox"
             aria-label="Документы"
             ref={listRef}
-            className={`mt-1 min-h-0 max-h-56 flex-1 overflow-y-auto md:max-h-none ${
+            // The list is a window on a corpus of hundreds: a cut with no edge on it reads as
+            // the whole corpus. Inside the composer the window is a fixed height, so the
+            // card does not grow with the corpus; a floating panel has the room of its own
+            // and takes it (ADR-0111).
+            className={`mt-1 min-h-0 max-h-56 flex-1 overflow-y-auto lg:max-h-none ${
               listMore ? 'scroll-shade' : ''
             }`}
           >
