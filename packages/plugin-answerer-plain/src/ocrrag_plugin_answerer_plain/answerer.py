@@ -406,7 +406,9 @@ class PlainAnswerer:
             )
 
         verification = "ok"
-        if not refused:
+        # An empty completion is a failed generation, not a numeric claim: grounding it
+        # would answer "no number confirms this" about text the model never wrote.
+        if not refused and text.strip():
             grounded = ground_answer(
                 text, citations, seen, earlier, query=query, max_citations=opts.max_citations
             )
