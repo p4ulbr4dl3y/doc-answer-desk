@@ -1,3 +1,5 @@
+import { useId } from 'react'
+
 import type { KeyView } from '@/api/types'
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { ConfirmInline } from '@/components/ConfirmInline'
@@ -72,6 +74,8 @@ export function KeyRow({
   const setRenaming = onRename
   const setConfirm = onConfirm
   const setSecret = onSecret
+  const failed = update.isError && renaming?.id === key.id
+  const failureId = useId()
 
   return (
     <li className="border-b border-rule">
@@ -98,6 +102,10 @@ export function KeyRow({
                   autoFocus
                   value={renaming.value}
                   aria-label={`Имя ключа «${key.name}»`}
+                  // The field is still open after a refusal, so it can say that it is the
+                  // one that was refused — and point at the sentence that says why.
+                  aria-invalid={failed ? true : undefined}
+                  aria-describedby={failed ? failureId : undefined}
                   onChange={(event) => setRenaming({ id: key.id, value: event.target.value })}
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') setRenaming(null)
@@ -107,7 +115,7 @@ export function KeyRow({
                 <NameEditActions busy={update.isPending} onCancel={() => setRenaming(null)} />
               </form>
               {update.isError ? (
-                <p role="alert" className="mt-1 text-caption text-rust">
+                <p id={failureId} role="alert" className="mt-1 text-caption text-rust">
                   {describeError(update.error)}
                 </p>
               ) : null}
