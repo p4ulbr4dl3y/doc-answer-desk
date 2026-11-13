@@ -82,12 +82,19 @@ stages:
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
       json_verdict: true
       json_schema: true
-      thinking: auto
+      # `auto` runs a second, thinking pass whenever the direct one refuses or cites
+      # nothing, and on this box that pass costs more than the answer: measured 52-122 s
+      # per turn against 3-18 s with one pass, and the extra pass refused questions the
+      # direct one answered. A 1.7B model does not need it here.
+      thinking: "off"
       temperature: 0.2
       max_tokens: 400
-      max_hits: 8
-      max_hit_chars: 3200
-      max_context_chars: 24000
+      # Prefill is the whole latency budget (M2, ~450 tok/s whatever the micro-batch), so
+      # the prompt is the knob: 5 fragments of 1800 chars keep the turn near 4k tokens
+      # instead of 8-9k. Both passes read the same evidence.
+      max_hits: 5
+      max_hit_chars: 1800
+      max_context_chars: 9000
       max_history_tokens: 0
 
   - port: answerer
@@ -101,8 +108,8 @@ stages:
       json_schema: true
       temperature: 0.2
       max_tokens: 400
-      max_hits: 8
-      max_hit_chars: 3200
-      max_context_chars: 24000
+      max_hits: 5
+      max_hit_chars: 1800
+      max_context_chars: 9000
       max_history_tokens: 0
       num_queries: 2
