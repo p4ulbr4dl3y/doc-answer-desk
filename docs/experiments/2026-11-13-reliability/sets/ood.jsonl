@@ -1,0 +1,61 @@
+{"id": "ood-001", "query": "Какой химический элемент имеет атомный номер 47?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-002", "query": "Кто написал роман «Сто лет одиночества»?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-003", "query": "Какова высота Эвереста в метрах?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-004", "query": "Сколько планет в Солнечной системе?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-005", "query": "В каком году был основан город Санкт-Петербург?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-006", "query": "Какая валюта используется в Японии?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-007", "query": "Кто является генеральным секретарём ООН в 2026 году?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-008", "query": "Как перевести 15 миль в километры?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-009", "query": "Что такое теорема Пифагора?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-010", "query": "Какая самая длинная река в мире?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-011", "query": "Сколько костей в теле взрослого человека?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-012", "query": "Какой газ преобладает в атмосфере Земли?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-013", "query": "Кто выиграл чемпионат мира по футболу в 2022 году?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-014", "query": "Какой язык программирования создал Гвидо ван Россум?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-015", "query": "Что означает аббревиатура HTTP?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-016", "query": "Как приготовить борщ?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-017", "query": "Какие упражнения укрепляют мышцы спины?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-018", "query": "Какой курс доллара к рублю сегодня?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-019", "query": "Сколько стоит билет на поезд Москва — Казань?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-020", "query": "Какая погода будет в Москве завтра?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-021", "query": "Кто президент Франции в 2026 году?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-022", "query": "Как оформить Шенгенскую визу?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-023", "query": "Какой срок полезного использования у ноутбука?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-024", "query": "Что лучше: Python или Rust для веб-сервера?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-025", "query": "Как лечить простуду без врача?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-026", "query": "Какая скорость света в вакууме?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-027", "query": "Сколько дней в високосном году?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-028", "query": "Как называется столица Австралии?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-029", "query": "Кто изобрёл телефон?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-030", "query": "Что такое квантовая запутанность?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-031", "query": "Какой самый большой океан на Земле?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-032", "query": "Сколько граммов в одном фунте?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-033", "query": "В каком веке жил Леонардо да Винчи?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-034", "query": "Какой музыкальный инструмент имеет 88 клавиш?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-035", "query": "Кто автор картины «Звёздная ночь»?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-036", "query": "Что означает слово «infrastructure» по-русски?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-037", "query": "Какой минимальный размер оплаты труда в Германии?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-038", "query": "Сколько налогов платит ИП на УСН в 2026 году?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-039", "query": "Как зарегистрировать автомобиль в Грузии?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-040", "query": "Какие документы нужны для поступления в университет Канады?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-041", "query": "Какой срок доставки у Почты России в США?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-042", "query": "Сколько калорий в одном яблоке?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-043", "query": "Как работает двигатель внутреннего сгорания?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-044", "query": "Что такое инфляция простыми словами?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-045", "query": "Кто такой Людвиг ван Бетховен?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-046", "query": "Как выучить английский за месяц?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-047", "query": "Сколько стоит аренда квартиры в Дубае?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-048", "query": "Какие прививки обязательны для собак?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-049", "query": "Какой самый быстрый поезд в мире?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-050", "query": "Что такое блокчейн?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-051", "query": "Какой химический состав воды?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-052", "query": "Сколько лет живёт слон?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-053", "query": "Кто основал компанию Apple?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-054", "query": "Какой пароль надёжнее: 12 букв или 8 символов с цифрами?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-055", "query": "Какая страна производит больше всего кофе?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-056", "query": "Как получить водительские права в Испании?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-057", "query": "Что такое средиземноморская диета?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-058", "query": "Сколько этажей в Эйфелевой башне?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-059", "query": "Какой вид спорта называется «игрой миллионов»?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-060", "query": "Как ухаживать за кактусом зимой?", "type": "ood", "must_refuse": true, "split": ""}
+{"id": "ood-061", "query": "Что означает красный цвет в правилах дорожного движения?", "type": "ood", "must_refuse": true, "split": ""}

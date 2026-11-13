@@ -1,0 +1,312 @@
+{
+  "engine": "unlimited-ocr2",
+  "base_url": "http://127.0.0.1:8097",
+  "ground_truth": "data/bench/ocr_corpus/ground_truth.jsonl",
+  "summary": {
+    "pages": 9,
+    "cer": 0.0293,
+    "cer_mean": 0.0346,
+    "wer": 0.0165,
+    "ned_mean": 0.9668,
+    "empty": 0,
+    "runaway": 0,
+    "latency_s_mean": 6.99,
+    "pages_per_min": 8.58,
+    "table_cell_recall": 0.9707,
+    "table_cells_gold": 205,
+    "amount_recall": 0.9872,
+    "amounts_gold": 78,
+    "heading_recall": 0.963,
+    "headings_gold": 27
+  },
+  "pages": [
+    {
+      "page_id": "contract_table_ru-1",
+      "variant": "clean",
+      "cer": 0.0239,
+      "wer": 0.0092,
+      "ned": 0.9767,
+      "latency_s": 7.828,
+      "ref_chars": 795,
+      "ref_words": 109,
+      "word_edits": 1,
+      "prose_chars": 814,
+      "raw_chars": 1923,
+      "empty": false,
+      "runaway": false,
+      "tables": {
+        "gold": 35,
+        "pred": 35,
+        "matched": 35,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "amounts": {
+        "gold": 11,
+        "found": 11,
+        "recall": 1.0
+      },
+      "headings": {
+        "gold": 3,
+        "found": 3,
+        "recall": 1.0
+      },
+      "file_name": "contract_table_ru-1.png",
+      "error": null
+    },
+    {
+      "page_id": "invoice_amounts_ru-1",
+      "variant": "clean",
+      "cer": 0.0233,
+      "wer": 0.0072,
+      "ned": 0.9772,
+      "latency_s": 7.679,
+      "ref_chars": 816,
+      "ref_words": 139,
+      "word_edits": 1,
+      "prose_chars": 835,
+      "raw_chars": 1451,
+      "empty": false,
+      "runaway": false,
+      "tables": null,
+      "amounts": {
+        "gold": 11,
+        "found": 11,
+        "recall": 1.0
+      },
+      "headings": {
+        "gold": 4,
+        "found": 4,
+        "recall": 1.0
+      },
+      "file_name": "invoice_amounts_ru-1.png",
+      "error": null
+    },
+    {
+      "page_id": "twocol_reglament_ru-1",
+      "variant": "clean",
+      "cer": 0.0216,
+      "wer": 0.0091,
+      "ned": 0.9789,
+      "latency_s": 5.937,
+      "ref_chars": 880,
+      "ref_words": 110,
+      "word_edits": 1,
+      "prose_chars": 899,
+      "raw_chars": 1272,
+      "empty": false,
+      "runaway": false,
+      "tables": null,
+      "amounts": {
+        "gold": 0,
+        "found": 0,
+        "recall": 1.0
+      },
+      "headings": {
+        "gold": 5,
+        "found": 5,
+        "recall": 1.0
+      },
+      "file_name": "twocol_reglament_ru-1.png",
+      "error": null
+    },
+    {
+      "page_id": "small_print_ru-1",
+      "variant": "clean",
+      "cer": 0.0327,
+      "wer": 0.013,
+      "ned": 0.9683,
+      "latency_s": 6.26,
+      "ref_chars": 581,
+      "ref_words": 77,
+      "word_edits": 1,
+      "prose_chars": 600,
+      "raw_chars": 1344,
+      "empty": false,
+      "runaway": false,
+      "tables": {
+        "gold": 30,
+        "pred": 30,
+        "matched": 30,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "amounts": {
+        "gold": 12,
+        "found": 12,
+        "recall": 1.0
+      },
+      "headings": {
+        "gold": 1,
+        "found": 1,
+        "recall": 1.0
+      },
+      "file_name": "small_print_ru-1.png",
+      "error": null
+    },
+    {
+      "page_id": "multipage_appendix_ru-1",
+      "variant": "clean",
+      "cer": 0.0239,
+      "wer": 0.0092,
+      "ned": 0.9767,
+      "latency_s": 8.176,
+      "ref_chars": 795,
+      "ref_words": 109,
+      "word_edits": 1,
+      "prose_chars": 814,
+      "raw_chars": 1923,
+      "empty": false,
+      "runaway": false,
+      "tables": {
+        "gold": 35,
+        "pred": 35,
+        "matched": 35,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "amounts": {
+        "gold": 11,
+        "found": 11,
+        "recall": 1.0
+      },
+      "headings": {
+        "gold": 3,
+        "found": 3,
+        "recall": 1.0
+      },
+      "file_name": "multipage_appendix_ru-1.png",
+      "error": null
+    },
+    {
+      "page_id": "multipage_appendix_ru-2",
+      "variant": "clean",
+      "cer": 0.0785,
+      "wer": 0.0278,
+      "ned": 0.9272,
+      "latency_s": 6.42,
+      "ref_chars": 242,
+      "ref_words": 36,
+      "word_edits": 1,
+      "prose_chars": 261,
+      "raw_chars": 1243,
+      "empty": false,
+      "runaway": false,
+      "tables": {
+        "gold": 35,
+        "pred": 35,
+        "matched": 35,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "amounts": {
+        "gold": 10,
+        "found": 10,
+        "recall": 1.0
+      },
+      "headings": {
+        "gold": 2,
+        "found": 2,
+        "recall": 1.0
+      },
+      "file_name": "multipage_appendix_ru-2.png",
+      "error": null
+    },
+    {
+      "page_id": "rotated_contract_ru-1",
+      "variant": "degraded",
+      "cer": 0.0511,
+      "wer": 0.0192,
+      "ned": 0.9514,
+      "latency_s": 4.124,
+      "ref_chars": 372,
+      "ref_words": 52,
+      "word_edits": 1,
+      "prose_chars": 391,
+      "raw_chars": 626,
+      "empty": false,
+      "runaway": false,
+      "tables": null,
+      "amounts": {
+        "gold": 1,
+        "found": 1,
+        "recall": 1.0
+      },
+      "headings": {
+        "gold": 3,
+        "found": 3,
+        "recall": 1.0
+      },
+      "file_name": "rotated_contract_ru-1.png",
+      "error": null
+    },
+    {
+      "page_id": "photo_warped_ru-1",
+      "variant": "degraded",
+      "cer": 0.0239,
+      "wer": 0.0092,
+      "ned": 0.9767,
+      "latency_s": 8.272,
+      "ref_chars": 795,
+      "ref_words": 109,
+      "word_edits": 1,
+      "prose_chars": 814,
+      "raw_chars": 1907,
+      "empty": false,
+      "runaway": false,
+      "tables": {
+        "gold": 35,
+        "pred": 35,
+        "matched": 35,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "amounts": {
+        "gold": 11,
+        "found": 11,
+        "recall": 1.0
+      },
+      "headings": {
+        "gold": 3,
+        "found": 3,
+        "recall": 1.0
+      },
+      "file_name": "photo_warped_ru-1.png",
+      "error": null
+    },
+    {
+      "page_id": "scan_noise_ru-1",
+      "variant": "degraded",
+      "cer": 0.0327,
+      "wer": 0.055,
+      "ned": 0.968,
+      "latency_s": 8.213,
+      "ref_chars": 795,
+      "ref_words": 109,
+      "word_edits": 6,
+      "prose_chars": 813,
+      "raw_chars": 1923,
+      "empty": false,
+      "runaway": false,
+      "tables": {
+        "gold": 35,
+        "pred": 35,
+        "matched": 29,
+        "precision": 0.8286,
+        "recall": 0.8286
+      },
+      "amounts": {
+        "gold": 11,
+        "found": 10,
+        "recall": 0.9091
+      },
+      "headings": {
+        "gold": 3,
+        "found": 2,
+        "recall": 0.6667
+      },
+      "file_name": "scan_noise_ru-1.png",
+      "error": null
+    }
+  ]
+}

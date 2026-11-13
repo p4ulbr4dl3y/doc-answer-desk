@@ -1,0 +1,1931 @@
+{
+  "label": "stress",
+  "dataset": "docs/experiments/2026-11-13-reliability/sets/stress-sample.jsonl",
+  "predictions": "docs/experiments/2026-11-13-reliability/runs/stress-sample.predictions.jsonl",
+  "namespace": "ocrrag-plain-corpus-v2_uocr2-q4km-ru-v2-20261106_giga_1024_2b02488c",
+  "questions": 120,
+  "overall": [
+    {
+      "group": "all",
+      "n": 120,
+      "answered": {
+        "mean": 0.9875,
+        "lo": 0.9625,
+        "hi": 1.0,
+        "n": 80
+      },
+      "citation_count": {
+        "mean": 1.05,
+        "lo": 0.9125,
+        "hi": 1.2,
+        "n": 80
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 70
+      },
+      "citations_on_refusal": {
+        "mean": 0.95,
+        "lo": 0.7,
+        "hi": 1.25,
+        "n": 40
+      },
+      "cites_chunk": {
+        "mean": 0.875,
+        "lo": 0.8,
+        "hi": 0.9375,
+        "n": 80
+      },
+      "contains_norm": {
+        "mean": 0.425,
+        "lo": 0.3125,
+        "hi": 0.5375,
+        "n": 80
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 80
+      },
+      "numeric_exact": {
+        "mean": 0.4583333333333333,
+        "lo": 0.3472222222222222,
+        "hi": 0.5833333333333334,
+        "n": 72
+      },
+      "numeric_grounded": {
+        "mean": 0.4861111111111111,
+        "lo": 0.375,
+        "hi": 0.5972222222222222,
+        "n": 72
+      },
+      "refusal_correct": {
+        "mean": 0.75,
+        "lo": 0.675,
+        "hi": 0.825,
+        "n": 120
+      },
+      "refused": {
+        "mean": 0.275,
+        "lo": 0.15,
+        "hi": 0.425,
+        "n": 40
+      },
+      "token_f1": {
+        "mean": 0.15419971226000068,
+        "lo": 0.11406129542432267,
+        "hi": 0.1973636281206732,
+        "n": 80
+      },
+      "unsupported_number": {
+        "mean": 0.7083333333333334,
+        "lo": 0.5972222222222222,
+        "hi": 0.8055555555555556,
+        "n": 72
+      }
+    }
+  ],
+  "by_type": [
+    {
+      "group": "fact",
+      "n": 30,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 30
+      },
+      "citation_count": {
+        "mean": 1.0333333333333334,
+        "lo": 0.8,
+        "hi": 1.3333333333333333,
+        "n": 30
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 25
+      },
+      "cites_chunk": {
+        "mean": 0.8333333333333334,
+        "lo": 0.7,
+        "hi": 0.9666666666666667,
+        "n": 30
+      },
+      "contains_norm": {
+        "mean": 0.5,
+        "lo": 0.3333333333333333,
+        "hi": 0.6666666666666666,
+        "n": 30
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 30
+      },
+      "numeric_exact": {
+        "mean": 0.6818181818181818,
+        "lo": 0.5,
+        "hi": 0.8636363636363636,
+        "n": 22
+      },
+      "numeric_grounded": {
+        "mean": 0.5,
+        "lo": 0.3181818181818182,
+        "hi": 0.7272727272727273,
+        "n": 22
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 30
+      },
+      "token_f1": {
+        "mean": 0.316125560794964,
+        "lo": 0.24152374044091898,
+        "hi": 0.39334615828156577,
+        "n": 30
+      },
+      "unsupported_number": {
+        "mean": 0.7727272727272727,
+        "lo": 0.5909090909090909,
+        "hi": 0.9090909090909091,
+        "n": 22
+      }
+    },
+    {
+      "group": "refusal",
+      "n": 40,
+      "citations_on_refusal": {
+        "mean": 0.95,
+        "lo": 0.7,
+        "hi": 1.25,
+        "n": 40
+      },
+      "refusal_correct": {
+        "mean": 0.275,
+        "lo": 0.15,
+        "hi": 0.425,
+        "n": 40
+      },
+      "refused": {
+        "mean": 0.275,
+        "lo": 0.15,
+        "hi": 0.425,
+        "n": 40
+      }
+    },
+    {
+      "group": "table",
+      "n": 50,
+      "answered": {
+        "mean": 0.98,
+        "lo": 0.94,
+        "hi": 1.0,
+        "n": 50
+      },
+      "citation_count": {
+        "mean": 1.06,
+        "lo": 0.9,
+        "hi": 1.22,
+        "n": 50
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 45
+      },
+      "cites_chunk": {
+        "mean": 0.9,
+        "lo": 0.8,
+        "hi": 0.98,
+        "n": 50
+      },
+      "contains_norm": {
+        "mean": 0.38,
+        "lo": 0.26,
+        "hi": 0.52,
+        "n": 50
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 50
+      },
+      "numeric_exact": {
+        "mean": 0.36,
+        "lo": 0.24,
+        "hi": 0.5,
+        "n": 50
+      },
+      "numeric_grounded": {
+        "mean": 0.48,
+        "lo": 0.34,
+        "hi": 0.62,
+        "n": 50
+      },
+      "refusal_correct": {
+        "mean": 0.98,
+        "lo": 0.94,
+        "hi": 1.0,
+        "n": 50
+      },
+      "token_f1": {
+        "mean": 0.05704420313902267,
+        "lo": 0.034878172207022884,
+        "hi": 0.08048523354048269,
+        "n": 50
+      },
+      "unsupported_number": {
+        "mean": 0.68,
+        "lo": 0.56,
+        "hi": 0.8,
+        "n": 50
+      }
+    }
+  ],
+  "by_split": [
+    {
+      "group": "dev",
+      "n": 86,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 46
+      },
+      "citation_count": {
+        "mean": 1.065217391304348,
+        "lo": 0.8695652173913043,
+        "hi": 1.2608695652173914,
+        "n": 46
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 39
+      },
+      "citations_on_refusal": {
+        "mean": 0.95,
+        "lo": 0.7,
+        "hi": 1.25,
+        "n": 40
+      },
+      "cites_chunk": {
+        "mean": 0.8478260869565217,
+        "lo": 0.7391304347826086,
+        "hi": 0.9347826086956522,
+        "n": 46
+      },
+      "contains_norm": {
+        "mean": 0.4782608695652174,
+        "lo": 0.32608695652173914,
+        "hi": 0.6304347826086957,
+        "n": 46
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 46
+      },
+      "numeric_exact": {
+        "mean": 0.525,
+        "lo": 0.375,
+        "hi": 0.675,
+        "n": 40
+      },
+      "numeric_grounded": {
+        "mean": 0.5,
+        "lo": 0.35,
+        "hi": 0.65,
+        "n": 40
+      },
+      "refusal_correct": {
+        "mean": 0.6627906976744186,
+        "lo": 0.5581395348837209,
+        "hi": 0.7558139534883721,
+        "n": 86
+      },
+      "refused": {
+        "mean": 0.275,
+        "lo": 0.15,
+        "hi": 0.425,
+        "n": 40
+      },
+      "token_f1": {
+        "mean": 0.1643511113863922,
+        "lo": 0.11628795587863981,
+        "hi": 0.21415198717809145,
+        "n": 46
+      },
+      "unsupported_number": {
+        "mean": 0.675,
+        "lo": 0.525,
+        "hi": 0.825,
+        "n": 40
+      }
+    },
+    {
+      "group": "heldout",
+      "n": 34,
+      "answered": {
+        "mean": 0.9705882352941176,
+        "lo": 0.9117647058823529,
+        "hi": 1.0,
+        "n": 34
+      },
+      "citation_count": {
+        "mean": 1.0294117647058822,
+        "lo": 0.8529411764705882,
+        "hi": 1.2647058823529411,
+        "n": 34
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 31
+      },
+      "cites_chunk": {
+        "mean": 0.9117647058823529,
+        "lo": 0.7941176470588235,
+        "hi": 1.0,
+        "n": 34
+      },
+      "contains_norm": {
+        "mean": 0.35294117647058826,
+        "lo": 0.20588235294117646,
+        "hi": 0.5294117647058824,
+        "n": 34
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 34
+      },
+      "numeric_exact": {
+        "mean": 0.375,
+        "lo": 0.21875,
+        "hi": 0.53125,
+        "n": 32
+      },
+      "numeric_grounded": {
+        "mean": 0.46875,
+        "lo": 0.3125,
+        "hi": 0.65625,
+        "n": 32
+      },
+      "refusal_correct": {
+        "mean": 0.9705882352941176,
+        "lo": 0.9117647058823529,
+        "hi": 1.0,
+        "n": 34
+      },
+      "token_f1": {
+        "mean": 0.14046546638311805,
+        "lo": 0.07365439026746107,
+        "hi": 0.224229654440475,
+        "n": 34
+      },
+      "unsupported_number": {
+        "mean": 0.75,
+        "lo": 0.59375,
+        "hi": 0.90625,
+        "n": 32
+      }
+    }
+  ],
+  "by_category": [
+    {
+      "group": "ecology",
+      "n": 7,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      },
+      "citation_count": {
+        "mean": 0.8571428571428571,
+        "lo": 0.5714285714285714,
+        "hi": 1.0,
+        "n": 7
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 6
+      },
+      "cites_chunk": {
+        "mean": 0.8571428571428571,
+        "lo": 0.5714285714285714,
+        "hi": 1.0,
+        "n": 7
+      },
+      "contains_norm": {
+        "mean": 0.42857142857142855,
+        "lo": 0.14285714285714285,
+        "hi": 0.8571428571428571,
+        "n": 7
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 7
+      },
+      "numeric_exact": {
+        "mean": 0.42857142857142855,
+        "lo": 0.14285714285714285,
+        "hi": 0.8571428571428571,
+        "n": 7
+      },
+      "numeric_grounded": {
+        "mean": 0.5714285714285714,
+        "lo": 0.14285714285714285,
+        "hi": 0.8571428571428571,
+        "n": 7
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      },
+      "token_f1": {
+        "mean": 0.0487771152017976,
+        "lo": 0.010025062656641603,
+        "hi": 0.09689741595367729,
+        "n": 7
+      },
+      "unsupported_number": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      }
+    },
+    {
+      "group": "education",
+      "n": 4,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "citation_count": {
+        "mean": 2.0,
+        "lo": 1.0,
+        "hi": 3.25,
+        "n": 4
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 4
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "contains_norm": {
+        "mean": 0.5,
+        "lo": 0.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 4
+      },
+      "numeric_exact": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 3
+      },
+      "numeric_grounded": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 3
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "token_f1": {
+        "mean": 0.42268772893772893,
+        "lo": 0.23846153846153847,
+        "hi": 0.5912087912087912,
+        "n": 4
+      },
+      "unsupported_number": {
+        "mean": 0.6666666666666666,
+        "lo": 0.0,
+        "hi": 1.0,
+        "n": 3
+      }
+    },
+    {
+      "group": "finance",
+      "n": 25,
+      "answered": {
+        "mean": 0.96,
+        "lo": 0.88,
+        "hi": 1.0,
+        "n": 25
+      },
+      "citation_count": {
+        "mean": 1.0,
+        "lo": 0.8,
+        "hi": 1.2,
+        "n": 25
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 23
+      },
+      "cites_chunk": {
+        "mean": 0.92,
+        "lo": 0.8,
+        "hi": 1.0,
+        "n": 25
+      },
+      "contains_norm": {
+        "mean": 0.32,
+        "lo": 0.16,
+        "hi": 0.52,
+        "n": 25
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 25
+      },
+      "numeric_exact": {
+        "mean": 0.2916666666666667,
+        "lo": 0.125,
+        "hi": 0.5,
+        "n": 24
+      },
+      "numeric_grounded": {
+        "mean": 0.4166666666666667,
+        "lo": 0.20833333333333334,
+        "hi": 0.625,
+        "n": 24
+      },
+      "refusal_correct": {
+        "mean": 0.96,
+        "lo": 0.88,
+        "hi": 1.0,
+        "n": 25
+      },
+      "token_f1": {
+        "mean": 0.12119638578665747,
+        "lo": 0.0527479674796748,
+        "hi": 0.21659100742518153,
+        "n": 25
+      },
+      "unsupported_number": {
+        "mean": 0.6666666666666666,
+        "lo": 0.4583333333333333,
+        "hi": 0.8333333333333334,
+        "n": 24
+      }
+    },
+    {
+      "group": "health",
+      "n": 15,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 15
+      },
+      "citation_count": {
+        "mean": 1.2666666666666666,
+        "lo": 1.0,
+        "hi": 1.5333333333333334,
+        "n": 15
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 14
+      },
+      "cites_chunk": {
+        "mean": 0.9333333333333333,
+        "lo": 0.8,
+        "hi": 1.0,
+        "n": 15
+      },
+      "contains_norm": {
+        "mean": 0.7333333333333333,
+        "lo": 0.4666666666666667,
+        "hi": 0.9333333333333333,
+        "n": 15
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 15
+      },
+      "numeric_exact": {
+        "mean": 0.7692307692307693,
+        "lo": 0.5384615384615384,
+        "hi": 1.0,
+        "n": 13
+      },
+      "numeric_grounded": {
+        "mean": 0.7692307692307693,
+        "lo": 0.5384615384615384,
+        "hi": 1.0,
+        "n": 13
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 15
+      },
+      "token_f1": {
+        "mean": 0.19484946901882017,
+        "lo": 0.11024456675400071,
+        "hi": 0.28456500139426966,
+        "n": 15
+      },
+      "unsupported_number": {
+        "mean": 0.5384615384615384,
+        "lo": 0.23076923076923078,
+        "hi": 0.7692307692307693,
+        "n": 13
+      }
+    },
+    {
+      "group": "hr",
+      "n": 1,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_count": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "contains_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "numeric_exact": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "numeric_grounded": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "token_f1": {
+        "mean": 0.5217391304347826,
+        "lo": 0.5217391304347826,
+        "hi": 0.5217391304347826,
+        "n": 1
+      },
+      "unsupported_number": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      }
+    },
+    {
+      "group": "procurement",
+      "n": 1,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_count": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "cites_chunk": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "contains_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "token_f1": {
+        "mean": 0.16091954022988506,
+        "lo": 0.16091954022988506,
+        "hi": 0.16091954022988506,
+        "n": 1
+      }
+    },
+    {
+      "group": "refusal",
+      "n": 40,
+      "citations_on_refusal": {
+        "mean": 0.95,
+        "lo": 0.7,
+        "hi": 1.25,
+        "n": 40
+      },
+      "refusal_correct": {
+        "mean": 0.275,
+        "lo": 0.15,
+        "hi": 0.425,
+        "n": 40
+      },
+      "refused": {
+        "mean": 0.275,
+        "lo": 0.15,
+        "hi": 0.425,
+        "n": 40
+      }
+    },
+    {
+      "group": "regulations",
+      "n": 8,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 8
+      },
+      "citation_count": {
+        "mean": 0.625,
+        "lo": 0.25,
+        "hi": 0.875,
+        "n": 8
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 5
+      },
+      "cites_chunk": {
+        "mean": 0.625,
+        "lo": 0.25,
+        "hi": 0.875,
+        "n": 8
+      },
+      "contains_norm": {
+        "mean": 0.25,
+        "lo": 0.0,
+        "hi": 0.625,
+        "n": 8
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 8
+      },
+      "numeric_exact": {
+        "mean": 0.3333333333333333,
+        "lo": 0.0,
+        "hi": 0.6666666666666666,
+        "n": 6
+      },
+      "numeric_grounded": {
+        "mean": 0.16666666666666666,
+        "lo": 0.0,
+        "hi": 0.5,
+        "n": 6
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 8
+      },
+      "token_f1": {
+        "mean": 0.2662861477699711,
+        "lo": 0.13931144044290597,
+        "hi": 0.395621144787895,
+        "n": 8
+      },
+      "unsupported_number": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 6
+      }
+    },
+    {
+      "group": "reports",
+      "n": 17,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 17
+      },
+      "citation_count": {
+        "mean": 1.0588235294117647,
+        "lo": 0.7647058823529411,
+        "hi": 1.3529411764705883,
+        "n": 17
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 15
+      },
+      "cites_chunk": {
+        "mean": 0.8823529411764706,
+        "lo": 0.7058823529411765,
+        "hi": 1.0,
+        "n": 17
+      },
+      "contains_norm": {
+        "mean": 0.4117647058823529,
+        "lo": 0.17647058823529413,
+        "hi": 0.6470588235294118,
+        "n": 17
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 17
+      },
+      "numeric_exact": {
+        "mean": 0.4117647058823529,
+        "lo": 0.17647058823529413,
+        "hi": 0.6470588235294118,
+        "n": 17
+      },
+      "numeric_grounded": {
+        "mean": 0.4117647058823529,
+        "lo": 0.17647058823529413,
+        "hi": 0.6470588235294118,
+        "n": 17
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 17
+      },
+      "token_f1": {
+        "mean": 0.08912930706566194,
+        "lo": 0.03683897801544861,
+        "hi": 0.14564286386851477,
+        "n": 17
+      },
+      "unsupported_number": {
+        "mean": 0.6470588235294118,
+        "lo": 0.4117647058823529,
+        "hi": 0.8823529411764706,
+        "n": 17
+      }
+    },
+    {
+      "group": "sport",
+      "n": 2,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "citation_count": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 2
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "contains_norm": {
+        "mean": 0.5,
+        "lo": 0.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 2
+      },
+      "numeric_exact": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "numeric_grounded": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "token_f1": {
+        "mean": 0.011494252873563218,
+        "lo": 0.0,
+        "hi": 0.022988505747126436,
+        "n": 2
+      },
+      "unsupported_number": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      }
+    }
+  ],
+  "by_category_type": [
+    {
+      "group": "ecology/table",
+      "n": 7,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      },
+      "citation_count": {
+        "mean": 0.8571428571428571,
+        "lo": 0.5714285714285714,
+        "hi": 1.0,
+        "n": 7
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 6
+      },
+      "cites_chunk": {
+        "mean": 0.8571428571428571,
+        "lo": 0.5714285714285714,
+        "hi": 1.0,
+        "n": 7
+      },
+      "contains_norm": {
+        "mean": 0.42857142857142855,
+        "lo": 0.14285714285714285,
+        "hi": 0.8571428571428571,
+        "n": 7
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 7
+      },
+      "numeric_exact": {
+        "mean": 0.42857142857142855,
+        "lo": 0.14285714285714285,
+        "hi": 0.8571428571428571,
+        "n": 7
+      },
+      "numeric_grounded": {
+        "mean": 0.5714285714285714,
+        "lo": 0.14285714285714285,
+        "hi": 0.8571428571428571,
+        "n": 7
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      },
+      "token_f1": {
+        "mean": 0.0487771152017976,
+        "lo": 0.010025062656641603,
+        "hi": 0.09689741595367729,
+        "n": 7
+      },
+      "unsupported_number": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      }
+    },
+    {
+      "group": "education/fact",
+      "n": 4,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "citation_count": {
+        "mean": 2.0,
+        "lo": 1.0,
+        "hi": 3.25,
+        "n": 4
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 4
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "contains_norm": {
+        "mean": 0.5,
+        "lo": 0.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 4
+      },
+      "numeric_exact": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 3
+      },
+      "numeric_grounded": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 3
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "token_f1": {
+        "mean": 0.42268772893772893,
+        "lo": 0.23846153846153847,
+        "hi": 0.5912087912087912,
+        "n": 4
+      },
+      "unsupported_number": {
+        "mean": 0.6666666666666666,
+        "lo": 0.0,
+        "hi": 1.0,
+        "n": 3
+      }
+    },
+    {
+      "group": "finance/fact",
+      "n": 7,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      },
+      "citation_count": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 7
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      },
+      "contains_norm": {
+        "mean": 0.7142857142857143,
+        "lo": 0.42857142857142855,
+        "hi": 1.0,
+        "n": 7
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 7
+      },
+      "numeric_exact": {
+        "mean": 0.6666666666666666,
+        "lo": 0.3333333333333333,
+        "hi": 1.0,
+        "n": 6
+      },
+      "numeric_grounded": {
+        "mean": 0.6666666666666666,
+        "lo": 0.3333333333333333,
+        "hi": 1.0,
+        "n": 6
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 7
+      },
+      "token_f1": {
+        "mean": 0.32528120974226404,
+        "lo": 0.17365029410662772,
+        "hi": 0.5573617439471098,
+        "n": 7
+      },
+      "unsupported_number": {
+        "mean": 0.5,
+        "lo": 0.16666666666666666,
+        "hi": 0.8333333333333334,
+        "n": 6
+      }
+    },
+    {
+      "group": "finance/table",
+      "n": 18,
+      "answered": {
+        "mean": 0.9444444444444444,
+        "lo": 0.8333333333333334,
+        "hi": 1.0,
+        "n": 18
+      },
+      "citation_count": {
+        "mean": 1.0,
+        "lo": 0.7777777777777778,
+        "hi": 1.2777777777777777,
+        "n": 18
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 16
+      },
+      "cites_chunk": {
+        "mean": 0.8888888888888888,
+        "lo": 0.7222222222222222,
+        "hi": 1.0,
+        "n": 18
+      },
+      "contains_norm": {
+        "mean": 0.16666666666666666,
+        "lo": 0.0,
+        "hi": 0.3333333333333333,
+        "n": 18
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 18
+      },
+      "numeric_exact": {
+        "mean": 0.16666666666666666,
+        "lo": 0.0,
+        "hi": 0.3333333333333333,
+        "n": 18
+      },
+      "numeric_grounded": {
+        "mean": 0.3333333333333333,
+        "lo": 0.1111111111111111,
+        "hi": 0.5555555555555556,
+        "n": 18
+      },
+      "refusal_correct": {
+        "mean": 0.9444444444444444,
+        "lo": 0.8333333333333334,
+        "hi": 1.0,
+        "n": 18
+      },
+      "token_f1": {
+        "mean": 0.04183006535947713,
+        "lo": 0.009025832555244322,
+        "hi": 0.08207282913165266,
+        "n": 18
+      },
+      "unsupported_number": {
+        "mean": 0.7222222222222222,
+        "lo": 0.5,
+        "hi": 0.8888888888888888,
+        "n": 18
+      }
+    },
+    {
+      "group": "health/fact",
+      "n": 6,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 6
+      },
+      "citation_count": {
+        "mean": 1.1666666666666667,
+        "lo": 0.6666666666666666,
+        "hi": 1.6666666666666667,
+        "n": 6
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 5
+      },
+      "cites_chunk": {
+        "mean": 0.8333333333333334,
+        "lo": 0.5,
+        "hi": 1.0,
+        "n": 6
+      },
+      "contains_norm": {
+        "mean": 0.6666666666666666,
+        "lo": 0.3333333333333333,
+        "hi": 1.0,
+        "n": 6
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 6
+      },
+      "numeric_exact": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "numeric_grounded": {
+        "mean": 0.5,
+        "lo": 0.0,
+        "hi": 1.0,
+        "n": 4
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 6
+      },
+      "token_f1": {
+        "mean": 0.3860014195380049,
+        "lo": 0.32142857142857145,
+        "hi": 0.4518970189701897,
+        "n": 6
+      },
+      "unsupported_number": {
+        "mean": 0.75,
+        "lo": 0.25,
+        "hi": 1.0,
+        "n": 4
+      }
+    },
+    {
+      "group": "health/table",
+      "n": 9,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 9
+      },
+      "citation_count": {
+        "mean": 1.3333333333333333,
+        "lo": 1.0,
+        "hi": 1.6666666666666667,
+        "n": 9
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 9
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 9
+      },
+      "contains_norm": {
+        "mean": 0.7777777777777778,
+        "lo": 0.4444444444444444,
+        "hi": 1.0,
+        "n": 9
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 9
+      },
+      "numeric_exact": {
+        "mean": 0.6666666666666666,
+        "lo": 0.3333333333333333,
+        "hi": 1.0,
+        "n": 9
+      },
+      "numeric_grounded": {
+        "mean": 0.8888888888888888,
+        "lo": 0.6666666666666666,
+        "hi": 1.0,
+        "n": 9
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 9
+      },
+      "token_f1": {
+        "mean": 0.06741483533936364,
+        "lo": 0.02869429661882492,
+        "hi": 0.1102664281909565,
+        "n": 9
+      },
+      "unsupported_number": {
+        "mean": 0.4444444444444444,
+        "lo": 0.1111111111111111,
+        "hi": 0.7777777777777778,
+        "n": 9
+      }
+    },
+    {
+      "group": "hr/fact",
+      "n": 1,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_count": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "contains_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "numeric_exact": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "numeric_grounded": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "token_f1": {
+        "mean": 0.5217391304347826,
+        "lo": 0.5217391304347826,
+        "hi": 0.5217391304347826,
+        "n": 1
+      },
+      "unsupported_number": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      }
+    },
+    {
+      "group": "procurement/fact",
+      "n": 1,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_count": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "cites_chunk": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "contains_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "token_f1": {
+        "mean": 0.16091954022988506,
+        "lo": 0.16091954022988506,
+        "hi": 0.16091954022988506,
+        "n": 1
+      }
+    },
+    {
+      "group": "refusal/refusal",
+      "n": 40,
+      "citations_on_refusal": {
+        "mean": 0.95,
+        "lo": 0.7,
+        "hi": 1.25,
+        "n": 40
+      },
+      "refusal_correct": {
+        "mean": 0.275,
+        "lo": 0.15,
+        "hi": 0.425,
+        "n": 40
+      },
+      "refused": {
+        "mean": 0.275,
+        "lo": 0.15,
+        "hi": 0.425,
+        "n": 40
+      }
+    },
+    {
+      "group": "regulations/fact",
+      "n": 8,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 8
+      },
+      "citation_count": {
+        "mean": 0.625,
+        "lo": 0.25,
+        "hi": 0.875,
+        "n": 8
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 5
+      },
+      "cites_chunk": {
+        "mean": 0.625,
+        "lo": 0.25,
+        "hi": 0.875,
+        "n": 8
+      },
+      "contains_norm": {
+        "mean": 0.25,
+        "lo": 0.0,
+        "hi": 0.625,
+        "n": 8
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 8
+      },
+      "numeric_exact": {
+        "mean": 0.3333333333333333,
+        "lo": 0.0,
+        "hi": 0.6666666666666666,
+        "n": 6
+      },
+      "numeric_grounded": {
+        "mean": 0.16666666666666666,
+        "lo": 0.0,
+        "hi": 0.5,
+        "n": 6
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 8
+      },
+      "token_f1": {
+        "mean": 0.2662861477699711,
+        "lo": 0.13931144044290597,
+        "hi": 0.395621144787895,
+        "n": 8
+      },
+      "unsupported_number": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 6
+      }
+    },
+    {
+      "group": "reports/fact",
+      "n": 2,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "citation_count": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 2
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "contains_norm": {
+        "mean": 0.5,
+        "lo": 0.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 2
+      },
+      "numeric_exact": {
+        "mean": 0.5,
+        "lo": 0.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "numeric_grounded": {
+        "mean": 0.5,
+        "lo": 0.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "token_f1": {
+        "mean": 0.18205128205128207,
+        "lo": 0.03076923076923077,
+        "hi": 0.33333333333333337,
+        "n": 2
+      },
+      "unsupported_number": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      }
+    },
+    {
+      "group": "reports/table",
+      "n": 15,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 15
+      },
+      "citation_count": {
+        "mean": 1.0666666666666667,
+        "lo": 0.7333333333333333,
+        "hi": 1.4,
+        "n": 15
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 13
+      },
+      "cites_chunk": {
+        "mean": 0.8666666666666667,
+        "lo": 0.6666666666666666,
+        "hi": 1.0,
+        "n": 15
+      },
+      "contains_norm": {
+        "mean": 0.4,
+        "lo": 0.2,
+        "hi": 0.6666666666666666,
+        "n": 15
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 15
+      },
+      "numeric_exact": {
+        "mean": 0.4,
+        "lo": 0.2,
+        "hi": 0.6666666666666666,
+        "n": 15
+      },
+      "numeric_grounded": {
+        "mean": 0.4,
+        "lo": 0.2,
+        "hi": 0.6666666666666666,
+        "n": 15
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 15
+      },
+      "token_f1": {
+        "mean": 0.0767397104009126,
+        "lo": 0.026936026936026935,
+        "hi": 0.13315964747658737,
+        "n": 15
+      },
+      "unsupported_number": {
+        "mean": 0.6,
+        "lo": 0.3333333333333333,
+        "hi": 0.8,
+        "n": 15
+      }
+    },
+    {
+      "group": "sport/fact",
+      "n": 1,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_count": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "contains_norm": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "token_f1": {
+        "mean": 0.022988505747126436,
+        "lo": 0.022988505747126436,
+        "hi": 0.022988505747126436,
+        "n": 1
+      }
+    },
+    {
+      "group": "sport/table",
+      "n": 1,
+      "answered": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_count": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "citation_precision": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "cites_chunk": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "contains_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "exact_norm": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "numeric_exact": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "numeric_grounded": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "refusal_correct": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "token_f1": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 1
+      },
+      "unsupported_number": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      }
+    }
+  ]
+}

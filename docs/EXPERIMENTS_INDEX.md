@@ -93,6 +93,8 @@
 - [2026-11-09-v2-hybrid-seam](experiments/2026-11-09-v2-hybrid-seam.md) — Стык в мире v2: отвечает ли plain по окну искателя, когда в корпусе есть клетки
 - [2026-11-10-plain-v9-audit](experiments/2026-11-10-plain-v9-audit.md) — plain v9 прочитан заново: три находки, ни одна не про метки (10 ноября)
 
+- [2026-11-13-reliability](experiments/2026-11-13-reliability/REPORT.md) — 2026-11-13 — надёжность на Colab: retrieval, ответы, отказы, stress, OOD, multi-hop, OCR, latency; вердикт not production-ready
+
 ## Как поддерживать
 
 При добавлении отчёта добавьте ссылку в одну из групп. `make docs-check` проверяет
