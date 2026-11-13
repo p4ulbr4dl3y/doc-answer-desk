@@ -48,7 +48,7 @@
 | Уровень | Где | Что проверяет | Скорость |
 |---|---|---|---|
 | conformance | `packages/core/src/ocrrag_core/conformance/` | каждый плагин соблюдает контракт порта | <5 s |
-| unit | `packages/*/tests/` | чистая логика, без I/O | <10 s весь набор |
+| unit | `packages/*/tests/` | чистая логика, без I/O | <2 min весь набор |
 | integration | `@pytest.mark.integration` | реальные sqlite-vec/pgvector/OCR-движок | минуты |
 | e2e | `tests/e2e/` | walking skeleton: pdf -> ответ с цитатой | минуты |
 | eval | `packages/eval` | recall@k, MRR, citation precision на golden-set | минуты |

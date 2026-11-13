@@ -250,11 +250,16 @@ def _wait_for_state(
     timeout: float = 10.0,
     *,
     current: str | None = None,
+    stage: str | None = None,
 ) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         status = client.get(f"/jobs/{job_id}").json()
-        if status["state"] == wanted and (current is None or status["current"] == current):
+        if (
+            status["state"] == wanted
+            and (current is None or status["current"] == current)
+            and (stage is None or status["stage"] == stage)
+        ):
             return status
         time.sleep(0.01)
     raise AssertionError(f"job {job_id} never reached {wanted}: {status}")
@@ -783,7 +788,7 @@ def test_a_job_names_its_goal_and_the_file_it_is_reading(tmp_path: Path) -> None
     with _client(tmp_path, ocr=_SlowOcr()) as client:
         accepted = client.post("/ingest", json={"sources": ["act.txt"]})
         job_id = accepted.json()["job_id"]
-        running = _wait_for_state(client, job_id, "running", current="act.txt")
+        running = _wait_for_state(client, job_id, "running", current="act.txt", stage="ocr")
         client.post(f"/jobs/{job_id}/cancel")
         final = _wait_for_job(client, job_id)
 

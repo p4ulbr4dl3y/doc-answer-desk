@@ -1,0 +1,20 @@
+[project]
+name = "ocrrag-plugin-rerank-colbert-http"
+version = "0.0.1"
+description = "Reranker plugin: ColBERT late interaction served over HTTP (torch stays out of the pipeline process)"
+requires-python = ">=3.12"
+dependencies = [
+    "ocrrag-core",
+    "httpx>=0.27,<1",
+    "pydantic>=2.9,<3",
+]
+
+[project.entry-points."ocrrag.reranker"]
+colberthttp = "ocrrag_plugin_rerank_colbert_http.reranker:ColbertHttpReranker"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ocrrag_plugin_rerank_colbert_http"]

@@ -12,7 +12,7 @@ from ocrrag_core import RawDoc
 from ocrrag_plugin_ocr_unlimited import UnlimitedOcr, UnlimitedSettings
 
 URL = os.environ.get("OCR_UNLIMITED_URL", "")
-CORPUS_PDF = Path("/Users/yegor/work/corpus/pdf/ecology__mnr-gov-ru__1-26-63c1f480.pdf")
+CORPUS_PDF = Path(os.environ.get("OCR_UNLIMITED_CORPUS", ""))
 
 pytestmark = [
     pytest.mark.integration,

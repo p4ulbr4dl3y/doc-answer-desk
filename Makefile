@@ -1,4 +1,4 @@
-.PHONY: check deps lint arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e ui-screens web-size web-size-baseline web-boundary
+.PHONY: check deps lint doctor coverage test-parallel arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e ui-screens web-size web-size-baseline web-boundary
 
 # ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
 BASE ?= main
@@ -9,6 +9,15 @@ UI := apps/web
 # import a plugin that the root project does not list as its own dependency.
 deps:
 	uv sync --all-packages --quiet
+
+doctor:
+	uv run python scripts/doctor.py
+
+coverage: deps
+	uv run pytest -q -m "not integration and not bench and not e2e" --cov=packages --cov=services --cov=apps --cov-report=term-missing --cov-report=html:.coverage-html
+
+test-parallel: deps
+	uv run pytest -q -m "not integration and not bench and not e2e" -n auto
 
 check: deps lint arch arch-scope size typecheck test docs-check
 	@echo "check: ok"
@@ -57,7 +66,11 @@ test-integration: deps
 	  export OCRAG_BLOBS_PG_DSN="$${OCRAG_BLOBS_PG_DSN:-postgresql://ocrrag_state:$${OCRAG_STATE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
 	  export OCRAG_PGVECTOR_DSN="$${OCRAG_PGVECTOR_DSN:-postgresql://ocrrag_store:$${OCRAG_STORE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
 	  export OCRAG_STORE_DSN="$$OCRAG_PGVECTOR_DSN"; \
-	  psql "$$OCRAG_DB_ADMIN_DSN" -v ON_ERROR_STOP=1 -f scripts/db_roles.sql; \
+	  export OCRAG_SESSION_PG_DSN="$${OCRAG_SESSION_PG_DSN:-postgresql://ocrrag_state:$${OCRAG_STATE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
+	  export OCRAG_TENANCY_PG_DSN="$${OCRAG_TENANCY_PG_DSN:-postgresql://ocrrag_store:$${OCRAG_STORE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
+	  export OCRAG_SESSION_PG_DSN="$${OCRAG_SESSION_PG_DSN:-postgresql://ocrrag_state:$${OCRAG_STATE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
+	  export OCRAG_TENANCY_PG_DSN="$${OCRAG_TENANCY_PG_DSN:-postgresql://ocrrag_store:$${OCRAG_STORE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
+	  uv run python scripts/db_bootstrap.py; \
 	  uv run pytest -q -m integration
 
 test-all:
@@ -111,6 +124,13 @@ web-size-baseline:
 ui-e2e: ui-deps ui-types
 	cd $(UI) && npx playwright test --project chromium
 	@echo "ui-e2e: ok"
+
+# Full-stack smoke (not a gate): real bundle against a live API. Start the stack first
+# (`make api` or `uv run ocrrag-api ...` plus `npm run preview`), then:
+#   OCRAG_FULLSTACK=1 make ui-e2e-fullstack
+ui-e2e-fullstack: ui-deps
+	cd $(UI) && OCRAG_FULLSTACK=1 npx playwright test --config playwright.fullstack.config.ts
+	@echo "ui-e2e-fullstack: ok"
 
 # The picture stand (ADR-0068): every screen in `e2e/screens/scenes.json`, across four
 # widths and both themes, photographed against the shared fixtures. The run is not a gate —

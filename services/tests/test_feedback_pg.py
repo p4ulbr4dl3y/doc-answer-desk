@@ -16,7 +16,9 @@ from ocrrag_session_jsonl import AssistantMessage, UserMessage
 from ocrrag_session_pg import PgSessionLog
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
-DSN = os.environ.get("OCRAG_SESSION_PG_DSN", "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag")
+DSN = os.environ.get(
+    "OCRAG_SESSION_PG_DSN", "postgresql://ocrrag_state:ocrrag@127.0.0.1:55432/ocrrag"
+)
 
 
 @pytest.fixture

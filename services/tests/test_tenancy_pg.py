@@ -22,7 +22,9 @@ from ocrrag_services import DocumentNotFound, PipelineService, Principal
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
-DSN = os.environ.get("OCRAG_TENANCY_PG_DSN", "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag")
+DSN = os.environ.get(
+    "OCRAG_TENANCY_PG_DSN", "postgresql://ocrrag_store:ocrrag@127.0.0.1:55432/ocrrag"
+)
 SKIP_REASON = (
     "postgres is not configured: set OCRAG_TENANCY_PG_DSN or run "
     "docker compose up -d db (the compose Postgres on 127.0.0.1:55432)"

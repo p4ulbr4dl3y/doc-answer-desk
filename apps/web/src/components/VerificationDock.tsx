@@ -115,6 +115,7 @@ export function VerificationDock({
       if (isTypingTarget(event.target)) return
       if (event.key === 'Enter') {
         event.preventDefault()
+        if (event.isComposing || event.keyCode === 229) return
         void navigate({
           to: '/corpus/$documentId',
           params: { documentId: citation.document_id },
