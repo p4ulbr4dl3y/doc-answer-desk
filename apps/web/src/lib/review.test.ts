@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import { DOUBT_REASONS } from './wire'
 
-import { DOUBT_NOTE, DOUBT_ORDER, DOUBT_WORD, doubtWord, doubtWords, type Doubt } from './review'
+import {
+  DOUBT_NOTE,
+  DOUBT_ORDER,
+  DOUBT_WORD,
+  doubtWord,
+  doubtWords,
+  nextDoubtful,
+  type Doubt,
+} from './review'
 
 /**
  * The rule lives on the server (`ocrrag_core.review`, tested there against the chunker).
@@ -36,5 +44,36 @@ describe('review words', () => {
 
   it('says nothing when there is nothing to say', () => {
     expect(doubtWords([])).toBe('')
+  })
+})
+
+describe('nextDoubtful', () => {
+  const report = [
+    { index: 2, reasons: ['empty'] as Doubt[] },
+    { index: 5, reasons: [] },
+    { index: 9, reasons: ['text'] as Doubt[] },
+  ]
+
+  it('starts at the first page the report asks for', () => {
+    expect(nextDoubtful(report)).toBe(2)
+  })
+
+  it('walks forward from the page on screen and wraps at the end', () => {
+    // Twenty doubtful pages are twenty steps forward, not twenty looks into a list.
+    expect(nextDoubtful(report, 2)).toBe(9)
+    expect(nextDoubtful(report, 9)).toBe(2)
+  })
+
+  it('skips the pages a person already corrected', () => {
+    // The server empties the reasons once a revision exists (ADR-0044).
+    expect(nextDoubtful([{ index: 1, reasons: [] }], 0)).toBeNull()
+  })
+
+  it('says nothing when the report asks for nothing', () => {
+    expect(nextDoubtful([])).toBeNull()
+  })
+
+  it('does not trust the order the rows arrived in', () => {
+    expect(nextDoubtful([...report].reverse(), 2)).toBe(9)
   })
 })

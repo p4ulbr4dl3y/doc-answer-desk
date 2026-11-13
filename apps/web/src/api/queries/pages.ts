@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import * as api from '@/api/client'
 import { documentKeys, searchKeys } from '@/api/keys'
+import { documentRaw } from '@/api/original'
 import { rereadDocument, rereadPage } from '@/api/reread'
 import type { PageLayoutBody, RereadEffort } from '@/api/types'
 import { ApiError } from '@/lib/errors'
@@ -184,4 +185,15 @@ export function usePageImage(
     staleTime: Infinity,
     gcTime: 10 * 60_000,
   })
+}
+
+/**
+ * The original file, by request only (ADR-0109).
+ *
+ * A mutation, not a query: nothing on the screen reads these bytes until a person asks for
+ * the file, and a document of forty megabytes must not arrive with the page. What the
+ * browser does with the blob is the caller's act, not the data layer's.
+ */
+export function useDocumentOriginal(documentId: string) {
+  return useMutation({ mutationFn: () => documentRaw(documentId) })
 }

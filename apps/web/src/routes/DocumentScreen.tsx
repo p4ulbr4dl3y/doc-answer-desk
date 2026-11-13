@@ -4,7 +4,8 @@ import { can, useMe } from '@/api/queries'
 import { Button, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { DocumentErrors, ReviewCard, ScanBar } from '@/features/document/components/DocumentNotices'
 import { DocumentHeader } from '@/features/document/components/DocumentHeader'
-import { FindBar, WindowNav } from '@/features/document/components/FindBar'
+import { DocumentFind } from '@/features/document/components/DocumentFind'
+import { WindowNav } from '@/features/document/components/FindBar'
 import { DocumentToolbar } from '@/features/document/components/DocumentToolbar'
 import { OutlineRail } from '@/features/document/components/Outline'
 import { ReadingList } from '@/features/document/components/ReadingList'
@@ -19,6 +20,7 @@ import { useOutlineItems, useOutlineReadingLine } from '@/features/document/hook
 import { usePageEditing } from '@/features/document/hooks/usePageEditing'
 import { usePageEditor } from '@/features/document/hooks/usePageEditor'
 import { usePageTitle } from '@/hooks/usePageTitle'
+import { nextDoubtful } from '@/lib/review'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
 /**
@@ -37,6 +39,7 @@ export function DocumentScreen() {
 
   const me = useMe()
   const allowed = can(me.data, 'ingest')
+  const canAsk = can(me.data, 'ask')
 
   const document = useDocumentPages({ documentId, from: search.page_from, to: search.page_to })
   const {
@@ -56,6 +59,7 @@ export function DocumentScreen() {
     rasterProbe,
     scanAvailable,
     rasterBroken,
+    originalAvailable,
   } = document
 
   const windowed = search.page_from !== undefined && search.page_to !== undefined
@@ -84,6 +88,7 @@ export function DocumentScreen() {
   const actions = useDocumentActions({
     documentId,
     title,
+    fileName: source,
     onDeleted: () => navigate({ to: '/corpus', search: { limit: CORPUS_PAGE_SIZE } }),
   })
   const outline = useOutlineItems(canonical, title)
@@ -97,6 +102,13 @@ export function DocumentScreen() {
   })
 
   const mode = panes.viewMode
+  // «Не найдено» is where the work stops: the same word over the corpus is the way out.
+  const findDeadEnd = find.query.trim().length >= 2 && find.hits === 0
+  // The report's next page — only for a token that may correct, and never over an open
+  // draft: the page a person is typing is worth more than the next one in the queue
+  // (ADR-0109).
+  const nextReview =
+    allowed && editor.editing === null ? nextDoubtful(corrections, rail.currentPage) : null
 
   usePageTitle(title || 'Документ')
 
@@ -196,23 +208,21 @@ export function DocumentScreen() {
         onRename={actions.startRename}
         onReread={() => actions.setConfirmReread(true)}
         onDelete={() => actions.setConfirmDelete(true)}
+        canAsk={canAsk}
+        onAsk={() => void navigate({ to: '/', search: { docs: [documentId] } })}
+        originalAvailable={originalAvailable}
+        downloading={actions.downloading}
+        onDownload={() => void actions.downloadOriginal()}
         editing={editing}
-        findBar={
-          find.searchOpen ? (
-            <FindBar
-              query={find.query}
-              hits={find.hits}
-              hit={find.hit}
-              windowed={find.windowed}
-              onQuery={(value) => {
-                find.setHit(0)
-                find.setQuery(value)
-              }}
-              onJump={find.jump}
-              onClose={find.close}
-            />
-          ) : null
+        findDeadEnd={
+          findDeadEnd
+            ? {
+                windowed,
+                onSearchAll: () => void navigate({ to: '/search', search: { q: find.query } }),
+              }
+            : undefined
         }
+        findBar={<DocumentFind find={find} deadEnd={findDeadEnd} />}
       />
 
       {/* The head sits on the sheet's axis, not on the column's: the title, the page count
@@ -235,6 +245,7 @@ export function DocumentScreen() {
           renameError={actions.renameError}
           deleteError={actions.deleteError}
           rereadError={actions.rereadError}
+          downloadError={actions.downloadError}
         />
         {editor.reindexError ? (
           <ErrorNotice
@@ -275,6 +286,11 @@ export function DocumentScreen() {
           pages={corrections}
           corrected={correctedCount}
           onGoToPage={nav.goToPage}
+          next={nextReview}
+          onReview={(index) => {
+            nav.goToPage(index)
+            editor.openEditor(index)
+          }}
           reindexed={editor.reindexed}
           reindexing={editor.reindexing}
         />

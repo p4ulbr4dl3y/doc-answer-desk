@@ -40,6 +40,8 @@ export function ReviewPanel({
   pages,
   corrected,
   onGoToPage,
+  next,
+  onReview,
   reindexed,
   reindexing,
 }: {
@@ -49,6 +51,13 @@ export function ReviewPanel({
   corrected: number
   /** A page is a place inside the document, so the list only moves the reader there. */
   onGoToPage: (index: number) => void
+  /**
+   * The page the report still asks for, next after the one on screen (ADR-0109). Absent
+   * while a draft is open: another page must not cost the reader the one they are typing.
+   */
+  next?: number | null
+  /** Go to that page and open it for correction: one step, not a hunt through the list. */
+  onReview?: (index: number) => void
   /** How many chunks the last rebuild wrote; absent until one ran. */
   reindexed?: number | null
   /** Rebuild is in flight: say what is happening without offering a second trigger. */
@@ -101,6 +110,11 @@ export function ReviewPanel({
             <span className="text-caption text-ink-faint" data-review-reindexed>
               фрагментов: <span className="numeric">{reindexed}</span>
             </span>
+          ) : null}
+          {next != null && onReview ? (
+            <Button variant="secondary" size="sm" onClick={() => onReview(next)} data-review-next>
+              Проверить страницу <span className="numeric">{next + 1}</span>
+            </Button>
           ) : null}
           {doubtful.length > 0 ? (
             <Button

@@ -12,7 +12,7 @@
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (32)
+## review (33)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -47,6 +47,7 @@
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 | [web-source-twins](tasks/web-source-twins.md) | arena |
 | [web-table-workbench](tasks/web-table-workbench.md) | session-web |
+| [web-useful-actions](tasks/web-useful-actions.md) | arena |
 | [web-wire-bounds](tasks/web-wire-bounds.md) | arena |
 
 ## planned (1)

@@ -132,3 +132,31 @@ describe('ReviewPanel', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+describe('ReviewPanel, the next page a person owes', () => {
+  it('opens that page for correction in one act', async () => {
+    const user = userEvent.setup()
+    const onGoToPage = vi.fn()
+    const onReview = vi.fn()
+    render(
+      <ReviewPanel
+        pages={[correction(4, ['text'])]}
+        corrected={0}
+        onGoToPage={onGoToPage}
+        next={4}
+        onReview={onReview}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Проверить страницу 5' }))
+    expect(onReview).toHaveBeenCalledWith(4)
+    // The report did not jump the reader anywhere by itself: the caller moves and opens.
+    expect(onGoToPage).not.toHaveBeenCalled()
+  })
+
+  it('shows no step while a draft is open, so it cannot cost the reader their page', () => {
+    render(<ReviewPanel pages={[correction(4, ['text'])]} corrected={0} onGoToPage={() => {}} />)
+    expect(screen.queryByRole('button', { name: /Проверить страницу/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Показать' })).toBeInTheDocument()
+  })
+})

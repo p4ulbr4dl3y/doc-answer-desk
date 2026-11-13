@@ -2,10 +2,12 @@ import { useState } from 'react'
 
 import {
   useDeleteDocument,
+  useDocumentOriginal,
   useRereadDocument,
   useThoroughReading,
   useUpdateDocumentMeta,
 } from '@/api/queries'
+import { saveAs } from '@/lib/download'
 
 /**
  * The document as a whole: its name, its deletion, and the one re-read that costs minutes.
@@ -18,15 +20,19 @@ import {
 export function useDocumentActions({
   documentId,
   title,
+  fileName,
   onDeleted,
 }: {
   documentId: string
   title: string
+  /** The stored file name: the original keeps the name it arrived with (ADR-0109). */
+  fileName: string
   onDeleted: () => Promise<void> | void
 }) {
   const rename = useUpdateDocumentMeta()
   const remove = useDeleteDocument()
   const rereadDocument = useRereadDocument(documentId)
+  const original = useDocumentOriginal(documentId)
 
   const [renaming, setRenaming] = useState(false)
   const [draft, setDraft] = useState('')
@@ -90,7 +96,24 @@ export function useDocumentActions({
     setRereadQueued(true)
   }
 
+  /**
+   * Hand the file itself back to the reader.
+   *
+   * The answer is a paraphrase; the contract behind it is what a colleague is sent. The
+   * name is the stored one, so the file that leaves is the file that arrived.
+   */
+  async function downloadOriginal() {
+    try {
+      saveAs(await original.mutateAsync(), fileName || title || documentId)
+    } catch {
+      // Rendered above the text: a download that did not happen must not look like one that did.
+    }
+  }
+
   return {
+    downloadOriginal,
+    downloading: original.isPending,
+    downloadError: original.error,
     renaming,
     setRenaming,
     draft,

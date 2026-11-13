@@ -11,10 +11,12 @@ export function DocumentErrors({
   renameError,
   deleteError,
   rereadError,
+  downloadError,
 }: {
   renameError: unknown
   deleteError: unknown
   rereadError: unknown
+  downloadError?: unknown
 }) {
   return (
     <>
@@ -23,6 +25,7 @@ export function DocumentErrors({
       {rereadError ? (
         <ErrorNotice error={rereadError} title="Документ не поставлен в очередь" />
       ) : null}
+      {downloadError ? <ErrorNotice error={downloadError} title="Оригинал не скачался" /> : null}
     </>
   )
 }
@@ -82,12 +85,16 @@ export function ReviewCard({
   pages,
   corrected,
   onGoToPage,
+  next,
+  onReview,
   reindexed,
   reindexing,
 }: {
   pages: CorrectionPage[]
   corrected: number
   onGoToPage: (index: number) => void
+  next?: number | null
+  onReview?: (index: number) => void
   reindexed: number | null
   reindexing?: boolean
 }) {
@@ -97,6 +104,8 @@ export function ReviewCard({
         pages={pages}
         corrected={corrected}
         onGoToPage={onGoToPage}
+        next={next}
+        onReview={onReview}
         reindexed={reindexed}
         reindexing={reindexing}
       />
