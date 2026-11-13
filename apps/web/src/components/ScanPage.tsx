@@ -7,7 +7,7 @@ import { useBlobUrl } from '@/hooks/useBlobUrl'
 import { ApiError } from '@/lib/errors'
 import { pageLabel } from '@/lib/format'
 import { BLOCK_TYPE_WORD, BLOCK_TYPES } from '@/lib/corrections'
-import { blockHead, blockReads } from '@/lib/document'
+import { blockReads } from '@/lib/document'
 import { regionBox, type RegionBox } from '@/lib/region'
 
 import { BlockTooltip } from './BlockTooltip'
@@ -474,12 +474,7 @@ export function ScanPage({
       !drag &&
       blockReads(hovered).trim().length > 0 &&
       typeof document !== 'undefined' ? (
-        <BlockTooltip
-          text={blockReads(hovered)}
-          type={hovered.type}
-          head={blockHead(hovered)}
-          at={cursor}
-        />
+        <BlockTooltip block={hovered} at={cursor} />
       ) : null}
     </div>
   )

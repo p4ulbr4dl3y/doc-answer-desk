@@ -10,7 +10,7 @@ scope:
   - apps/web/src/components/ScanPage.test.tsx
   - docs/tasks/web-table-preview-scan.md
 depends_on: [web-table-workbench]
-status: doing
+status: review
 dod:
   - tooltip-on-table-is-a-grid
   - unparsed-table-stays-text

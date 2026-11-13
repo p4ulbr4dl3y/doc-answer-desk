@@ -525,11 +525,11 @@ describe('ScanPage, the block a reader pinned for correction', () => {
     })
 
     const tooltip = screen.getByRole('tooltip')
-    const head = tooltip.querySelector('[data-block-head="true"]')
-    expect(head?.textContent).toBe('| № · Продукт')
-    // The labels stand once, above the rows they name.
-    expect(tooltip.textContent).toContain('| 1 · Сыр')
-    expect(head?.className).toContain('font-medium')
+    // A parsed table now reads as a grid, not as its plain text (ADR-0112).
+    expect(tooltip.querySelector('table')).not.toBeNull()
+    expect(tooltip).toHaveTextContent('№')
+    expect(tooltip).toHaveTextContent('Продукт')
+    expect(tooltip).toHaveTextContent('Сыр')
   })
 
   it('leaves a table whose first row is data without a head', () => {
