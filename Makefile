@@ -116,6 +116,13 @@ ui-e2e: ui-deps ui-types
 	cd $(UI) && npx playwright test --project chromium
 	@echo "ui-e2e: ok"
 
+# Full-stack smoke (not a gate): real bundle against a live API. Start the stack first
+# (`make api` or `uv run ocrrag-api ...` plus `npm run preview`), then:
+#   OCRAG_FULLSTACK=1 make ui-e2e-fullstack
+ui-e2e-fullstack: ui-deps
+	cd $(UI) && OCRAG_FULLSTACK=1 npx playwright test --config playwright.fullstack.config.ts
+	@echo "ui-e2e-fullstack: ok"
+
 # The picture stand (ADR-0068): every screen in `e2e/screens/scenes.json`, across four
 # widths and both themes, photographed against the shared fixtures. The run is not a gate —
 # a pixel diff belongs to a person, not to a threshold — so it is a separate target, and
