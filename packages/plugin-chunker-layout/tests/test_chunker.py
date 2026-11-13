@@ -843,3 +843,29 @@ async def test_a_page_a_person_reordered_is_not_sorted_again() -> None:
 
     assert machine_text.index("вторая") < machine_text.index("первая"), "geometry wins by default"
     assert human_text.index("первая") < human_text.index("вторая"), "a person's order stands"
+
+
+async def test_table_row_chunks_keep_one_row_and_expand_rowspan() -> None:
+    table = (
+        "<table><thead><tr><th>Показатель</th><th>Год</th><th>Сумма</th></tr></thead>"
+        "<tbody>"
+        '<tr><td rowspan="2">Ремонт</td><td>2023</td><td>10</td></tr>'
+        "<tr><td>2024</td><td>20</td></tr>"
+        "</tbody></table>"
+    )
+    doc = _synthetic([table], kind="table")
+    chunker = await _chunker(table_row_chunks=True)
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=100, overlap=20, min_tokens=0))
+
+    assert len(chunks) == 2
+    assert ["Ремонт" in chunk.text for chunk in chunks] == [True, True]
+    assert "2023" in chunks[0].text
+    assert "10" in chunks[0].text
+    assert "2024" in chunks[1].text
+    assert "20" in chunks[1].text
+    assert "2024" not in chunks[0].text
+    assert "2023" not in chunks[1].text
+    for chunk in chunks:
+        assert "<thead><tr><th>Показатель</th><th>Год</th><th>Сумма</th></tr></thead>" in chunk.text
+        assert chunk.text.count("<tr") == chunk.text.count("</tr>")
+        assert chunk.attrs["split"].startswith("p0-b0:")

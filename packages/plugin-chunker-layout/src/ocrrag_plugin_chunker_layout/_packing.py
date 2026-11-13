@@ -24,6 +24,7 @@ class _Unit:
     part: int = 0
     parts: int = 1
     deduped_rows: int = 0
+    standalone: bool = False
 
     @property
     def is_table(self) -> bool:
@@ -135,13 +136,26 @@ def _page_counts(doc: Document, blocked: set[str]) -> dict[str, int]:
 
 
 def _split_unit(
-    unit: _Unit, budget: int, counter: _Counter, chars_per_token: float, max_chars: int = 0
+    unit: _Unit,
+    budget: int,
+    counter: _Counter,
+    chars_per_token: float,
+    max_chars: int = 0,
+    *,
+    one_row: bool = False,
 ) -> list[_Unit]:
     """Parts of an over-budget block, or the unit itself when nothing had to be cut."""
     parts: list[str] = []
     if unit.is_table:
-        structural = _split_table(unit.text, budget, counter, chars_per_token, max_chars=max_chars)
-        if structural and len(structural) > 1:
+        structural = _split_table(
+            unit.text,
+            budget,
+            counter,
+            chars_per_token,
+            max_chars=max_chars,
+            one_row=one_row,
+        )
+        if structural and (one_row or len(structural) > 1):
             parts = structural
     if not parts and "<" in unit.text:
         markup = _split_markup(unit.text, budget, counter, chars_per_token, max_chars=max_chars)
@@ -154,7 +168,14 @@ def _split_unit(
     if not parts:
         return [unit]
     return [
-        replace(unit, text=part, tokens=counter.count(part), part=index + 1, parts=len(parts))
+        replace(
+            unit,
+            text=part,
+            tokens=counter.count(part),
+            part=index + 1,
+            parts=len(parts),
+            standalone=one_row,
+        )
         for index, part in enumerate(parts)
     ]
 
