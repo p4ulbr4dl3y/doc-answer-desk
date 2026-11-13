@@ -52,6 +52,7 @@ from ocrrag_lib_llm import ChatClient, Reply, accumulate_stream
 from pydantic import BaseModel
 
 from .settings import PlainSettings, append_trace, checked_trace_path, served_system_prompt
+from .steps import announce_steps
 
 log = logging.getLogger(__name__)
 
@@ -161,6 +162,7 @@ class PlainAnswerer:
 
         if self._settings.thinking == "auto":
             stats = _Stats()
+            announce_steps(opts.progress, query, hits)
             first = await self._generate_answer(
                 query, hits, opts, thinking=False, stats=stats, thinking_status="auto:direct"
             )
@@ -181,6 +183,7 @@ class PlainAnswerer:
             return first
 
         is_on = self._settings.thinking == "on"
+        announce_steps(opts.progress, query, hits)
         return await self._generate_answer(
             query, hits, opts, thinking=is_on, thinking_status="on" if is_on else "off"
         )

@@ -771,6 +771,38 @@ async def test_json_verdict_mode_does_not_stream_raw_json():
     assert [event for event in seen if isinstance(event, AnswerDelta)] == []
 
 
+async def test_json_verdict_mode_still_reports_its_steps():
+    """Structured replies cannot stream text, so the steps are the only sign of life.
+
+    A turn that announced nothing kept the stage list on its first row for the whole model
+    call, and a slow answer read as a dead one.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {"answer": "Штраф 500 [d:2]", "refusal": False}
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    seen: list[Any] = []
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        await plugin.answer(
+            "какой штраф",
+            [hit("d:2", "штраф 500", page=3)],
+            AnswerOptions(auto_citations=False, progress=seen.append),
+        )
+    finally:
+        await plugin.aclose()
+
+    kinds = [(type(event).__name__, getattr(event, "kind", None)) for event in seen]
+    assert kinds == [
+        ("StepStarted", "retrieve"),
+        ("HitsFound", "retrieve"),
+        ("StepStarted", "generate"),
+    ]
+    found = seen[1]
+    assert [citation.chunk_id for citation in found.hits] == ["d:2"]
+
+
 def test_text_mode_prompt_keeps_the_marker_and_json_mode_drops_it():
     """The prompt must match the mode that is served, not merely be a good prompt.
 
