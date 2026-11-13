@@ -12,6 +12,18 @@ scope:
   - apps/web/src/lib/wire.ts
   - apps/web/src/api/stream/**
   - apps/web/src/lib/access.ts
+  - apps/web/src/lib/citation.ts
+  - apps/web/src/lib/citation.test.ts
+  - apps/web/src/lib/jobs.ts
+  - apps/web/src/lib/jobs.test.ts
+  - apps/web/src/lib/search.ts
+  - apps/web/src/lib/search.test.ts
+  - apps/web/src/lib/format.ts
+  - apps/web/src/lib/format.test.ts
+  - apps/web/src/routes/DocumentScreen.tsx
+  - apps/web/src/features/document/components/**
+  - apps/web/src/components/VerificationDock.tsx
+  - scripts/web_size_baseline.json
   - apps/web/src/lib/access.test.ts
   - apps/web/src/lib/review.ts
   - apps/web/src/lib/review.test.ts
@@ -55,8 +67,18 @@ scopes, provenance-ключи, форматы загрузки — копиям�
 | Клиент берёт токены из словаря | `lib/{access,review,corpus,upload,corrections}.ts`, `api/stream/events.ts` |
 | Незнакомый токен деградирует, а не выбрасывается | `api/stream/events.ts`, `components/LiveSteps.tsx`, `lib/review.ts` |
 | Подписи для трёх забытых типов блока | `lib/corrections.ts` (`footnote`, `caption`, `other`) |
+| Пределы поиска и страницы — из словаря, не из своих чисел | `lib/search.ts` → `BOUNDS` |
+| Исчерпывающий `jobTone`: новый `JobState` — ошибка компиляции | `lib/jobs.ts`, `lib/jobs.test.ts` |
+| Цитата несёт `block_ids` до подсветки на странице | `lib/citation.ts`, `lib/search.ts` (`?blocks=`), `routes/DocumentScreen.tsx` → `PageEditing.citedBlocks` → `DocumentView` |
+| Мёртвый код удалён | `lib/steps.ts` (файл целиком), `matchKindLabel`, `jobGoalLabel` |
+| Форматирование не красное на `main` | `components/Answer.tsx`, `components/QuestionIndex.test.tsx` |
 
 ## Что осталось (вне этой задачи)
+
+Пункты 1, 2 и 4 из плана — серверные, и здесь они не проверяемы: в песочнице нет Python
+3.12 (`uv` ставится, а `python-build-standalone` с GitHub блокируется), поэтому
+`apps/api`, `services` и перегенерация `schema.d.ts` остаются на CI.
+
 
 - `capabilities` (`bbox`, `tables`, `layout`) не публикуются в `/info` — это новое поле
   контракта, отдельный ADR.

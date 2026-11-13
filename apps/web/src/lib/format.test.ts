@@ -21,7 +21,6 @@ import {
   formatMoment,
   formatTime,
   formatWhen,
-  jobGoalLabel,
   jobNameLabel,
   jobResultLabel,
   jobStageLabel,
@@ -276,41 +275,6 @@ describe('jobStageLabel', () => {
 
   it('does not leak a stage the screen does not know', () => {
     expect(jobStageLabel('transmogrify')).toBe('В работе')
-  })
-})
-
-describe('jobGoalLabel', () => {
-  it('names an upload by its file', () => {
-    expect(jobGoalLabel({ kind: 'upload', targets: ['scan.pdf'] })).toBe('scan.pdf')
-    expect(jobGoalLabel({ kind: 'upload', targets: [] })).toBe('Загрузка документа')
-  })
-
-  it('counts connector entries and files', () => {
-    expect(jobGoalLabel({ kind: 'sources', targets: ['docs/a.pdf'] })).toBe('Источник: a.pdf')
-    expect(jobGoalLabel({ kind: 'sources', targets: ['a.pdf', 'b.pdf', 'c.pdf'] })).toBe(
-      'Источник: 3 файла',
-    )
-    expect(jobGoalLabel({ kind: 'paths', targets: ['/tmp/a.pdf'] })).toBe('Файлы: a.pdf')
-  })
-
-  it('names the corpus when no entry was chosen', () => {
-    expect(jobGoalLabel({ kind: 'corpus', targets: [] })).toBe('Все документы')
-  })
-
-  it('shows a connector entry by its name, not by its address', () => {
-    expect(
-      jobGoalLabel({ kind: 'sources', targets: ['ecology__mnr-gov-ru__1-26-63c1f480.pdf'] }),
-    ).toBe('Источник: 1-26.pdf')
-  })
-
-  it('names a re-read by the document a person knows, never by its hash', () => {
-    expect(jobGoalLabel({ kind: 'reread', targets: ['Дивидендная политика'] })).toBe(
-      'Распознать заново: Дивидендная политика',
-    )
-  })
-
-  it('says a re-read is a re-read even when the name did not survive', () => {
-    expect(jobGoalLabel({ kind: 'reread', targets: [] })).toBe('Распознать заново документ')
   })
 })
 
