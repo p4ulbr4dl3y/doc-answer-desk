@@ -57,6 +57,10 @@ test-integration: deps
 	  export OCRAG_BLOBS_PG_DSN="$${OCRAG_BLOBS_PG_DSN:-postgresql://ocrrag_state:$${OCRAG_STATE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
 	  export OCRAG_PGVECTOR_DSN="$${OCRAG_PGVECTOR_DSN:-postgresql://ocrrag_store:$${OCRAG_STORE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
 	  export OCRAG_STORE_DSN="$$OCRAG_PGVECTOR_DSN"; \
+	  export OCRAG_SESSION_PG_DSN="$${OCRAG_SESSION_PG_DSN:-postgresql://ocrrag_state:$${OCRAG_STATE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
+	  export OCRAG_TENANCY_PG_DSN="$${OCRAG_TENANCY_PG_DSN:-postgresql://ocrrag_store:$${OCRAG_STORE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
+	  export OCRAG_SESSION_PG_DSN="$${OCRAG_SESSION_PG_DSN:-postgresql://ocrrag_state:$${OCRAG_STATE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
+	  export OCRAG_TENANCY_PG_DSN="$${OCRAG_TENANCY_PG_DSN:-postgresql://ocrrag_store:$${OCRAG_STORE_PASSWORD}@127.0.0.1:55432/ocrrag}"; \
 	  psql "$$OCRAG_DB_ADMIN_DSN" -v ON_ERROR_STOP=1 -f scripts/db_roles.sql; \
 	  uv run pytest -q -m integration
 

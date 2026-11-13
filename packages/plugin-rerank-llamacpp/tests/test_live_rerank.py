@@ -26,18 +26,8 @@ from ocrrag_plugin_rerank_llamacpp import LlamaCppReranker, LlamaCppRerankSettin
 
 pytestmark = pytest.mark.integration
 
-BINARY = Path(
-    os.environ.get(
-        "OCRRAG_LLAMA_SERVER",
-        shutil.which("llama-server") or "/usr/local/bin/llama-server",
-    )
-)
-MODEL = Path(
-    os.environ.get(
-        "OCRRAG_RERANK_GGUF",
-        "~/rrk-lab/edge150m-Q8_0.gguf",
-    )
-).expanduser()
+BINARY = Path(os.environ.get("OCRRAG_LLAMA_SERVER", "") or (shutil.which("llama-server") or ""))
+MODEL = Path(os.environ.get("OCRRAG_RERANK_GGUF", "")).expanduser()
 READY_TIMEOUT_S = 180.0
 
 DOCS = (

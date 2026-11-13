@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -26,18 +27,8 @@ from ocrrag_plugin_embed_llamacpp import GigaEmbedder, GigaSettings
 
 pytestmark = pytest.mark.integration
 
-BINARY = Path(
-    os.environ.get(
-        "OCRRAG_LLAMA_SERVER",
-        "/Users/yegor/work/llama.cpp-uocr2/build/bin/llama-server",
-    )
-)
-MODEL = Path(
-    os.environ.get(
-        "OCRRAG_GIGA_GGUF",
-        "/Users/yegor/.cache/doc2seek/gguf/giga-embeddings-480m-0826-q8_0.gguf",
-    )
-)
+BINARY = Path(os.environ.get("OCRRAG_LLAMA_SERVER", "") or (shutil.which("llama-server") or ""))
+MODEL = Path(os.environ.get("OCRRAG_GIGA_GGUF", ""))
 DIM = 1024
 READY_TIMEOUT_S = 180.0
 

@@ -512,9 +512,7 @@ def test_feedback_reviewer_access_and_session_deletion(tmp_path: Path, monkeypat
 
     import psycopg
 
-    dsn = os.environ.get("OCRAG_SESSION_PG_DSN")
-    if not dsn:
-        pytest.skip("set OCRAG_SESSION_PG_DSN to test Postgres feedback")
+    dsn = os.environ.get("OCRAG_SESSION_PG_DSN", "postgresql://ocrrag_state:ocrrag@127.0.0.1:55432/ocrrag")
     monkeypatch.setenv("OCRAG_SESSIONS_BACKEND", "pg")
     monkeypatch.setenv("OCRAG_SESSIONS_DSN", dsn)
     sid = "api-feedback-" + uuid.uuid4().hex
@@ -591,9 +589,7 @@ def test_feedback_is_unavailable_without_postgres_and_checks_scopes_first(tmp_pa
 def test_error_report_consent_access_and_deletion(tmp_path: Path, monkeypatch) -> None:
     import os
 
-    dsn = os.environ.get("OCRAG_SESSION_PG_DSN")
-    if not dsn:
-        pytest.skip("set OCRAG_SESSION_PG_DSN to test Postgres error reports")
+    dsn = os.environ.get("OCRAG_SESSION_PG_DSN", "postgresql://ocrrag_state:ocrrag@127.0.0.1:55432/ocrrag")
     monkeypatch.setenv("OCRAG_SESSIONS_BACKEND", "pg")
     monkeypatch.setenv("OCRAG_SESSIONS_DSN", dsn)
     tokens = (f"{ALICE} scopes=ask", f"{BOB} scopes=feedback:read")
