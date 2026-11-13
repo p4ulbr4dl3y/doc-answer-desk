@@ -336,6 +336,7 @@ answerable table 3.6%→4.35% — ещё проходит гейт ≤5%, но �
 | refusal correct, baseline | 0.633 | [0.517, 0.750] | FAIL (<0.95) |
 | refusal correct, coverage + no-data | **0.770** | [0.672, 0.869] | FAIL (<0.95) |
 | refusal correct, coverage + semantic `support` | **0.902** | [0.802, 0.954] | FAIL (<0.95) |
+| refusal correct, coverage + reverse `combined_mean` | **0.984** | [0.913, 0.997] | FAIL (dev false refusal 5.8%) |
 
 В baseline 22 из 60 — ложные ответы. Часть ловится entity-check (`Сидней`,
 `Франция`, `кислород`), часть проходит, потому что модель цитирует случайный
@@ -364,6 +365,25 @@ OOD 0.902 < 0.95, dev false refusal на answerable table становится 8
 5.8% (добавляются 2 отказа), near-miss ловится только 5/30 (0.75). Порог не
 подкручиваю. Следующий рычаг — NLI/entailment или композитный гейт поверх
 высокого coverage, а не ещё один rerank-порог.
+
+### Reverse entailment, probe (OOD)
+
+Проверено обратное направление того же reranker: `answer -> cited chunk`.
+Вопрос — поддерживает ли фрагмент именно утверждение ответа, а не только
+вопрос. Подробности — `reverse-entailment.md`.
+
+| Сигнал | OOD AUC | dev AUC | dev caught | dev FP | OOD caught | clean FP |
+|---|---:|---:|---:|---:|---:|---:|
+| `reverse_min` (primary) | 0.802 | 0.571 | 5/30 | 6 | 8/14 | 18/357 |
+| `combined_max` | 0.944 | 0.696 | 6/30 | 6 | 13/14 | 24/357 |
+| `combined_mean` | 0.941 | 0.697 | 7/30 | 2 | 13/14 | 11/357 |
+
+`reverse_min` проходит AUC 0.80 впритык, но на рабочем пороге даёт 12/138 =
+8.7% false refusal. `combined_mean` ловит 13/14 OOD (refusal 0.984), но
+добавляет 2 отказа: 8/138 = 5.8%, near-miss 77/100 = 0.77. При нуле
+дополнительных false refusal тот же сигнал ловит только 5/14 (OOD 0.852).
+Точки, где OOD ≥0.95 и false refusal ≤5%, нет. **Отклонено как отдельный
+прод-гейт.**
 
 ### Multi-hop (48; 47 в numeric)
 
@@ -481,6 +501,9 @@ Paddle на двух деградированных страницах (`rotated
 | OOD refusal | ≥0.95 | 0.633 | FAIL |
 | OOD refusal, coverage gate | ≥0.95 | 0.770 | FAIL |
 | OOD refusal, coverage + semantic support | ≥0.95 | 0.902 | FAIL |
+| OOD refusal, coverage + reverse combined_mean | ≥0.95 | 0.984 | FAIL (dev false refusal 0.058) |
+| dev false refusal answerable, coverage + reverse combined_mean | ≤0.05 | 0.058 | FAIL |
+| dev near-miss refusal, coverage + reverse combined_mean | ≥0.90 | 0.770 | FAIL |
 | dev false refusal answerable, coverage + semantic support | ≤0.05 | 0.058 | FAIL |
 | dev near-miss refusal, coverage + semantic support | ≥0.90 | 0.750 | FAIL |
 | false refusal answerable | ≤0.05 | 0.019 | PASS |
@@ -495,10 +518,10 @@ Paddle на двух деградированных страницах (`rotated
 
 **Вердикт: NOT PRODUCTION-READY.** Retrieval близок к порогу, OCR-движок
 силён, verifier резко улучшил заземление чисел: near-miss 0.640→0.700, OOD
-0.633→0.902 после semantic-пробы, false refusal на answerable table 4.35%
-(PASS), но semantic-слой поднимает его до 5.8% и не закрывает OOD. Answerer не
-выбирает нужную строку таблицы (table exact 0.543 после гейта), не решает
-multi-hop (0.170), не проходит near-miss/OOD (0.700/0.902 против 0.90/0.95), а
+0.633→0.902 (semantic) и 0.984 (reverse) ценой false refusal 5.8% на dev;
+admissible-точки нет. Answerer не выбирает нужную строку таблицы (table exact
+0.543 после гейта), не решает multi-hop (0.170), не проходит near-miss/OOD
+(0.700/0.902 против 0.90/0.95), а
 latency в 6 раз выше интерактивного порога. Это дефекты контракта ответа и
 retrieval-представления таблиц, а не повод ослабить пороги.
 
@@ -520,11 +543,11 @@ retrieval-представления таблиц, а не повод ослаб
    near-miss всё ещё 0.640, поэтому без semantic row/column selection контракт
    не годится для прода. Coverage-гейт поднял near-miss до 0.700 и overall refusal
    до 0.849, но table exact упал до 0.543, а OOD — только 0.770.
-3. **OOD fail-closed.** Coverage-гейт (0.25 + no-data) дал 0.633→0.770;
-   semantic reranker на цитатах — 0.902 (AUC 0.945), но добавляет false refusal
-   до 5.8% на dev и не ловит 6 OOD-ответов. Цель 0.95 не достигнута. Нужен
-   NLI/entailment вопрос↔ответ или композитный гейт поверх высокого coverage,
-   плюс проверка поддержки на уровне строки. Negative tests на
+3. **OOD fail-closed.** Coverage-гейт (0.25 + no-data) дал 0.633→0.770.
+   Semantic reranker — 0.902 (AUC 0.945), reverse entailment — 0.984, но только
+   ценой dev false refusal 5.8%; при 0 дополнительных отказов — 0.852. Ни одна
+   точка не проходит OOD 0.95 и false refusal 5% одновременно. Нужен
+   NLI/entailment вопрос↔ответ, а не ещё один reranker-порог. Negative tests на
    «Сидней/Франция/кислород/азот-47» остаются.
 4. **Multi-hop planner.** Декомпозиция на подвопросы (temp 0), отдельный
    retrieval на каждый, проверка покрытия обоих evidence; ответ только при
@@ -551,7 +574,7 @@ retrieval-представления таблиц, а не повод ослаб
 | fact numeric exact | 0.725 | 0.85 | 4B/8B или SFT на grounded ответах; citation-first промпт |
 | numeric grounded | 0.743 | 0.90 | verifier + row context; цитировать только подтверждающий чанк |
 | near-miss refusal | 0.700 | 0.90 | year/row/unit consistency 0.640 + coverage 0.700; нужен row selection и semantic fail-closed |
-| OOD refusal | 0.902 | 0.95 | coverage 0.770 + semantic reranker 0.902; false refusal dev 5.8%; нужен NLI/композитный гейт |
+| OOD refusal | 0.984 | 0.95 | reverse 0.984, но dev false refusal 5.8%; semantic 0.902; нужен NLI/entailment |
 | multi-hop facts | 0.170 | 0.75 | planner + per-subquestion retrieval + coverage gate |
 | Recall@10 lower CI | 0.875 | 0.90 | fusion и rerank на уровне колонки; row-index отклонён (recall@20 0.746) |
 | p95 c=4 | 47.2 s | ≤8 s | batch rerank, context/hits down, streaming, more slots |
@@ -582,6 +605,8 @@ retrieval-представления таблиц, а не повод ослаб
   row-level probe (138 table-вопросов), подробности в `row-retrieval.md`;
 - `runs/semantic-probe.*` — semantic verifier (OOD/dev/clean), подробности в
   `semantic-verifier.md`;
+- `runs/reverse-probe.*` — reverse entailment, подробности в
+  `reverse-entailment.md`;
 - `sets/dev-table-refusal.jsonl`, `sets/dev-table-refusal.noevidence.jsonl`,
   `specs/prod-bench-rowchunks-colab.yaml` — входные данные и спека P0/P1.
 
