@@ -1,0 +1,422 @@
+{
+  "questions": 138,
+  "rows": 22310,
+  "recall": {
+    "lexical": {
+      "1": 0.3478,
+      "5": 0.5362,
+      "20": 0.6884
+    },
+    "rrf": {
+      "1": 0.3768,
+      "5": 0.5725,
+      "20": 0.7319
+    }
+  },
+  "misses": {
+    "lexical": [
+      {
+        "id": "rv2-051",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-055",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-061",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-062",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-083",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-090",
+        "gold_rows": 2,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-106",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-108",
+        "gold_rows": 3,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-113",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-114",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-196",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-203",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-205",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-207",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-208",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-209",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-210",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-219",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-221",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-222",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-224",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-225",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-226",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-241",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-242",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-243",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-247",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-249",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-252",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-263",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-271",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-273",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-276",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-278",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-285",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-286",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-287",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-290",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-291",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-293",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-295",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-296",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-325",
+        "gold_rows": 1,
+        "found_rank": null
+      }
+    ],
+    "rrf": [
+      {
+        "id": "rv2-051",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-055",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-061",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-062",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-083",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-106",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-113",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-114",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-203",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-205",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-207",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-208",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-209",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-210",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-219",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-221",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-222",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-224",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-225",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-226",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-241",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-242",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-243",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-247",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-249",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-252",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-263",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-273",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-276",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-278",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-284",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-285",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-286",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-287",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-288",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-293",
+        "gold_rows": 1,
+        "found_rank": null
+      },
+      {
+        "id": "rv2-325",
+        "gold_rows": 1,
+        "found_rank": null
+      }
+    ]
+  }
+}

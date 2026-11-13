@@ -244,7 +244,7 @@ row chunks; только эта пара изолирует эффект chunkin
 **Решение:** `table_row_chunks` остаётся выключенным по умолчанию; в прод не
 включать. Evidence contract оставлен как экспериментальный слой: отказов на
 answerable table стало 3.6%, но near-miss просел, а суммарный отказ не
-улучшился. Включать в прод только после row-level выбора цитаты и отдельного
+улучшился. Включать в прод только после semantic row/column selection и отдельного
 гейта на пропущенные near-miss.
 
 **Разбор false refusal.** 10 потерь на original chunks проверены на тех же
@@ -272,6 +272,25 @@ payload, а не ослабление проверки. Полный прого�
 `sets/dev-table-refusal.jsonl`, `sets/dev-table-refusal.noevidence.jsonl`,
 `specs/prod-bench-rowchunks-colab.yaml`. Namespace row chunks:
 `ocrrag-plain-corpus-v2_uocr2-q4km-ru-v2-20261106_giga_1024_5a379824`.
+
+### Row-level retrieval, probe (dev 138)
+
+Проверен отдельный row-индекс: 3107 table-чанков, 22310 body-строк, текст
+`header + cells`, эмбеддинг giga 1024, gold-строка из `evidence.quote`.
+Предзарегистрированный критерий: **row recall@20 ≥ 0.85**.
+
+| Вариант | recall@5 | recall@20 | Вердикт |
+|---|---:|---:|---|
+| row-индекс + эмбеддинги | 0.5652 | 0.7464 | FAIL |
+| row-индекс + rerank top-100 | 0.5797 | 0.7609 | FAIL |
+| row-индекс + BM25 | 0.5362 | 0.6884 | FAIL |
+| row-индекс + RRF | 0.5725 | 0.7319 | FAIL |
+
+Потолок row-индекса recall@100 = 0.9348, то есть кандидаты есть, но
+ранжировщик не выбирает нужную строку/ячейку: вопрос «за 2024 год» требует
+конкретной колонки, а row-документ содержит все числа строки. Rerank дал
++1.45 пп, лексика хуже. **Row-level отклонён для прода**; подробности и
+артефакты — `row-retrieval.md`.
 
 ### Fail-closed по покрытию вопроса (dev + OOD)
 
@@ -463,19 +482,19 @@ retrieval-представления таблиц, а не повод ослаб
 
 Порядок — по ожидаемому эффекту на гейты, не по трудоёмкости.
 
-1. **Таблицы как строки — но с row-level retrieval.** Чанк = `header + row_label
-   + cells` (rowspan/colspan разворачивать), в payload хранить `row_key`,
-   `column_key`, `unit`, `period`. Важно: один row-aware chunking уже проверен и
-   **ухудшил** `table exact` на 16.7 пп (0.573→0.406), потому что top-40
-   забивается одинаковыми строками. Дробить имеет смысл только вместе с
-   row-level индексом/реранком и выбором строки, а не страницы.
+1. **Выбор строки и колонки после найденного чанка, не row-индекс.** Row-level
+   retrieval проверен отдельно: recall@20 0.746 (rerank 0.761) при цели 0.85 —
+   **отклонён**, см. `row-retrieval.md`. Row-aware chunking без row-level отбора
+   уже дал −16.7 пп (`table exact` 0.573→0.406). Нужен детерминированный выбор
+   ячейки по `period`/`column_key`/`unit` внутри чанка, а не ещё один глобальный
+   индекс строк.
 2. **Контракт ответа: сначала доказательство, потом текст.** Для числового
    вопроса разрешать ответ только если число стоит в той же строке, что
    `row_key`/год/единица из запроса; иначе отказ. Проверка года/периода и
    row-label — детерминированная, в `lib-answer`, не промптом. Проверено:
    `type=refusal` 0.580→0.640 (+6 пп), отказов на answerable table 2.9%→3.6%;
-   near-miss всё ещё 0.640, поэтому без row-level выбора цитаты контракт не
-   годится для прода. Coverage-гейт поднял near-miss до 0.700 и overall refusal
+   near-miss всё ещё 0.640, поэтому без semantic row/column selection контракт
+   не годится для прода. Coverage-гейт поднял near-miss до 0.700 и overall refusal
    до 0.849, но table exact упал до 0.543, а OOD — только 0.770.
 3. **OOD fail-closed.** Coverage-гейт (0.25 + no-data) уже проверен: 0.633→0.770,
    цель 0.95 не достигнута. Нужен semantic verifier: NLI или кросс-энкодер
@@ -502,17 +521,18 @@ retrieval-представления таблиц, а не повод ослаб
 
 | Метрика | Сейчас | Реалистичная цель | Рычаг |
 |---|---:|---:|---|
-| table numeric exact | 0.484 | 0.75–0.85 | row-level retrieval/rerank + evidence check (row chunks без этого дали −16.7 пп) |
+| table numeric exact | 0.484 | 0.75–0.85 | semantic row/column selection + evidence check; row-level индекс отклонён (recall@20 0.746) |
 | fact numeric exact | 0.725 | 0.85 | 4B/8B или SFT на grounded ответах; citation-first промпт |
 | numeric grounded | 0.743 | 0.90 | verifier + row context; цитировать только подтверждающий чанк |
 | near-miss refusal | 0.700 | 0.90 | year/row/unit consistency 0.640 + coverage 0.700; нужен row selection и semantic fail-closed |
 | OOD refusal | 0.770 | 0.95 | coverage 0.770; semantic verifier вопрос-ответ + поддержка на уровне строки |
 | multi-hop facts | 0.170 | 0.75 | planner + per-subquestion retrieval + coverage gate |
-| Recall@10 lower CI | 0.875 | 0.90 | row-index для таблиц, fusion, rerank на row-level |
+| Recall@10 lower CI | 0.875 | 0.90 | fusion и rerank на уровне колонки; row-index отклонён (recall@20 0.746) |
 | p95 c=4 | 47.2 s | ≤8 s | batch rerank, context/hits down, streaming, more slots |
 
-Порядок эффекта: row-level retrieval/rerank → контракт отказа → planner →
-модель → latency. Один row-aware chunking без row-level отбора — тупик. Менять пороги под текущие числа нельзя: это скрывает дефект, а не
+Порядок эффекта: semantic row/column selection → контракт отказа → planner →
+модель → latency. Row-level retrieval/rerank и row-aware chunking без отбора —
+измеренные тупики. Менять пороги под текущие числа нельзя: это скрывает дефект, а не
 лечит.
 
 ## Артефакты
@@ -532,6 +552,8 @@ retrieval-представления таблиц, а не повод ослаб
   `runs/dev-rowchunks.*` — dev-срез row chunks и evidence contract (238 вопросов);
 - `runs/dev-gate.*` — dev с coverage/no-data гейтом (238 вопросов);
 - `runs/ood.gate2.*` — OOD с coverage/no-data гейтом (61 вопрос);
+- `runs/row-recall.*`, `runs/row-rerank.*`, `runs/row-lexical.json` —
+  row-level probe (138 table-вопросов), подробности в `row-retrieval.md`;
 - `sets/dev-table-refusal.jsonl`, `sets/dev-table-refusal.noevidence.jsonl`,
   `specs/prod-bench-rowchunks-colab.yaml` — входные данные и спека P0/P1.
 

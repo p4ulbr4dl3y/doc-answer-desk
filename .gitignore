@@ -63,3 +63,6 @@ apps/web/playwright.sandbox.config.ts
 # Kaggle pilot artefacts (`labs/kaggle/run.sh` writes kernels, logs and outputs here)
 kaggle-out/
 data/corpora/
+
+# row-level probe: intermediate index, rebuild with row_probe.py --build
+docs/experiments/2026-11-13-reliability/runs/row-index.jsonl
