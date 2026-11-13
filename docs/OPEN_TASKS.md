@@ -5,13 +5,15 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (3)
+## doing (5)
 
 | Задача | Owner в карточке |
 |---|---|
+| [core-table-row-window](tasks/core-table-row-window.md) | session-core |
 | [s1-ocr-reliability](tasks/s1-ocr-reliability.md) | session-1 |
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
+| [web-table-preview-scan](tasks/web-table-preview-scan.md) | session-web |
 
 ## review (31)
 
@@ -49,11 +51,12 @@
 | [web-table-workbench](tasks/web-table-workbench.md) | session-web |
 | [web-useful-actions](tasks/web-useful-actions.md) | arena |
 
-## planned (1)
+## planned (2)
 
 | Задача | Owner в карточке |
 |---|---|
 | [sec8-injection-defense](tasks/sec8-injection-defense.md) | arena |
+| [web-table-row-wire](tasks/web-table-row-wire.md) | session-web |
 
 ## proposed (0)
 
