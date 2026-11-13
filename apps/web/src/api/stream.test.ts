@@ -56,6 +56,8 @@ describe('askStream', () => {
 
     expect(events).toEqual([
       { type: 'step', step: 1, kind: 'retrieve', query: 'оплата' },
+      // The keep-alive comment between the two: no data to read, but the turn is alive.
+      { type: 'tick' },
       { type: 'hits', step: 1, kind: 'retrieve', query: '', durationMs: 12, hits: [] },
       { type: 'delta', text: 'Оплата ' },
       { type: 'delta', text: '30 дней' },
@@ -68,6 +70,14 @@ describe('askStream', () => {
       '/v1/ask/stream',
       expect.objectContaining({ method: 'POST' }),
     )
+  })
+
+  it('reports a keep-alive comment as liveness, not as a frame to read', async () => {
+    stubFetch(responseOf(bodyOf([': keep-alive\r\n\r\n', ': keep-alive\r\n\r\n'])))
+
+    const events = await collect()
+
+    expect(events).toEqual([{ type: 'tick' }, { type: 'tick' }])
   })
 
   it('skips frames it cannot read instead of failing the turn', async () => {

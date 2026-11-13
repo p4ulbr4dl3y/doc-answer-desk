@@ -25,6 +25,12 @@ export type AskStreamEvent =
       hits: Citation[]
     }
   | { type: 'delta'; text: string }
+  /**
+   * The server is still there. It sends `: keep-alive` comments while a long model call
+   * runs, and a comment is a frame with no data - nothing a reader can show, but the proof
+   * that the turn is alive. Without this event a slow answer looked like a dead one.
+   */
+  | { type: 'tick' }
   | { type: 'answer'; response: AskResponse }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

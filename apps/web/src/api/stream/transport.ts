@@ -108,7 +108,13 @@ export async function* askStream(
             response.headers.get('x-request-id'),
           )
         }
-        const event = frame ? toEvent(frame) : null
+        // No frame is a comment, and the only comment the server sends is `keep-alive`:
+        // the turn is alive and has nothing to say yet.
+        if (!frame) {
+          yield { type: 'tick' }
+          continue
+        }
+        const event = toEvent(frame)
         if (event) yield event
       }
     }
@@ -119,8 +125,11 @@ export async function* askStream(
         const payload: unknown = JSON.parse(frame.data)
         throw toApiError(response.status, { error: payload }, response.headers.get('x-request-id'))
       }
-      const event = frame ? toEvent(frame) : null
-      if (event) yield event
+      if (!frame) yield { type: 'tick' }
+      else {
+        const event = toEvent(frame)
+        if (event) yield event
+      }
     }
   } catch (cause) {
     if (isAbort(cause)) throw new Cancelled()

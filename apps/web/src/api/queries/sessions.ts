@@ -203,6 +203,10 @@ export function useLiveAsk() {
           } else if (event.type === 'delta') {
             queued += event.text
             if (!frame) frame = requestAnimationFrame(flush)
+          } else if (event.type === 'tick') {
+            // A heartbeat proves the turn is alive. It says nothing to a reader, so it moves
+            // no text and no step - only the silence clock the progress list watches.
+            update((prev) => ({ ...prev, lastEventAt: Date.now() }))
           } else {
             answer = event.response
             update((prev) => ({
