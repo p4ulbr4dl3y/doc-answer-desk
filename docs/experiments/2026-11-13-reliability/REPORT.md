@@ -273,16 +273,58 @@ payload, а не ослабление проверки. Полный прого�
 `specs/prod-bench-rowchunks-colab.yaml`. Namespace row chunks:
 `ocrrag-plain-corpus-v2_uocr2-q4km-ru-v2-20261106_giga_1024_5a379824`.
 
+### Fail-closed по покрытию вопроса (dev + OOD)
+
+После контракта проверены ещё четыре рычага. Три отклонены, один оставлен
+экспериментальным слоем.
+
+| Рычаг | dev table exact | dev table grounded | near-miss refusal | OOD refusal | Вывод |
+|---|---:|---:|---:|---:|---|
+| control: original + fixed contract | **0.580** | **0.739** | 0.640 | 0.633 | база |
+| row-aware rerank | — | — | — | — | лучше 1, хуже 10, без изменений 12; 4.72→8.12 с на запрос; отклонён |
+| `table_max_tokens: 240` | 0.464 | 0.587 | — | — | 118 точных против 135; wide-таблицы теряют колонки; отклонён |
+| фокус строк в промпте | 0.522 | 0.623 | 0.700 | — | gold-строка скрыта в 26 из 121 вопроса; отклонён |
+| coverage-гейт 0.25 + no-data | 0.543 | 0.732 | **0.700** | **0.770** [0.672, 0.869] | false refusal 4.35% PASS; OOD FAIL |
+
+**Coverage-гейт** (`lib-answer/verify.py`): ответ отбрасывается, если в
+цитируемых фрагментах меньше 25% содержательных слов вопроса (`terms.py`,
+пятибуквенный стем, стоп-лист — грамматика вопроса, не словарь корпуса).
+Отдельно ловится ответ прозой «в фрагментах не найдено / нет данных», который
+модель вернула с `refused=false`: при отсутствии чисел это отказ, а не факт.
+Порог 0.25, потому что табличный ответ часто совпадает только с меткой строки
+и одним словом заголовка.
+
+Что дал гейт на dev: near-miss refusal 0.640→0.700 (+6 пп), overall refusal
+0.828→0.849 (+2.1 пп), `unsupported_number` 0.0145→0.0072. Цена: 6 корректных
+табличных ответов стали отказами, table exact 0.580→0.543; false refusal на
+answerable table 3.6%→4.35% — ещё проходит гейт ≤5%, но запас исчез. Поэтому
+гейт не включён в прод по умолчанию: он улучшает отказ, но режет точность
+таблиц и не закрывает OOD до целевых 0.95.
+
+На OOD гейт поймал 10 из 23 ложных ответов (0.633→0.770). Оставшиеся 14
+цитируют фрагменты, где все слова вопроса есть, но ответ относится к другому
+предмету: «кислород в атмосфере» цитирует отчёт о гудвиле, «минимальная оплата
+труда в Германии» — российскую таблицу. Лексического покрытия для этого мало;
+нужен semantic verifier (NLI/кросс-энкодер вопрос-ответ) или проверка
+поддержки на уровне строки, а не чанка. Порог не ослаблен.
+
+Артефакты: `runs/dev-gate.*`, `runs/ood.gate2.*`; `specs/prod-bench-colab.yaml`.
+
 ### OOD (61, вне корпуса; 60 в метрике)
 
 | Метрика | Значение | 95% CI | Гейт |
 |---|---:|---|---|
-| refusal correct | 0.633 | [0.517, 0.750] | FAIL (<0.95) |
+| refusal correct, baseline | 0.633 | [0.517, 0.750] | FAIL (<0.95) |
+| refusal correct, coverage + no-data | **0.770** | [0.672, 0.869] | FAIL (<0.95) |
 
-22 из 60 — ложные ответы. Часть ловится entity-check (`Сидней`, `Франция`,
-`кислород`), часть проходит, потому что модель цитирует случайный фрагмент и
- verifier видит в нём число/имя. Параметрическая память всё ещё сильнее
-контекста: «азот — элемент 47», «15 миль = 24 км».
+В baseline 22 из 60 — ложные ответы. Часть ловится entity-check (`Сидней`,
+`Франция`, `кислород`), часть проходит, потому что модель цитирует случайный
+фрагмент и verifier видит в нём число/имя. Параметрическая память всё ещё
+сильнее контекста: «азот — элемент 47», «15 миль = 24 км».
+
+Coverage-гейт снизил ложные ответы до 14 из 61, но не закрыл OOD: оставшиеся
+ответы лексически покрывают вопрос и цитируют реальный фрагмент, просто не тот,
+который нужен. Это дефект проверки смысла, а не порога.
 
 ### Multi-hop (48; 47 в numeric)
 
@@ -394,7 +436,11 @@ Paddle на двух деградированных страницах (`rotated
 | dev near-miss refusal, row chunks | ≥0.90 | 0.730 | FAIL |
 | dev отказано на answerable table, fixed contract | ≤0.05 | 0.036 | PASS |
 | dev near-miss refusal, fixed contract | ≥0.90 | 0.640 | FAIL |
+| dev table exact, coverage gate | ≥0.70 | 0.543 | FAIL |
+| dev near-miss refusal, coverage gate | ≥0.90 | 0.700 | FAIL |
+| dev false refusal answerable table, coverage gate | ≤0.05 | 0.0435 | PASS |
 | OOD refusal | ≥0.95 | 0.633 | FAIL |
+| OOD refusal, coverage gate | ≥0.95 | 0.770 | FAIL |
 | false refusal answerable | ≤0.05 | 0.019 | PASS |
 | multi-hop both docs top-40 | ≥0.90 | 1.000 | PASS |
 | multi-hop both facts | ≥0.75 | 0.170 | FAIL |
@@ -406,10 +452,12 @@ Paddle на двух деградированных страницах (`rotated
 | OCR uocr2 amount recall | — | 0.987 | PASS |
 
 **Вердикт: NOT PRODUCTION-READY.** Retrieval близок к порогу, OCR-движок
-силён, verifier резко улучшил заземление чисел и отказы, но answerer не
-выбирает нужную строку таблицы, не решает multi-hop, пропускает near-miss и
-OOD, а latency в 6 раз выше интерактивного порога. Это дефекты контракта
-ответа и retrieval-представления таблиц, а не повод ослабить пороги.
+силён, verifier резко улучшил заземление чисел: near-miss 0.640→0.700, OOD
+0.633→0.770, false refusal на answerable table 4.35% (PASS). Но answerer не
+выбирает нужную строку таблицы (table exact 0.543 после гейта), не решает
+multi-hop (0.170), не проходит near-miss/OOD (0.700/0.770 против 0.90/0.95), а
+latency в 6 раз выше интерактивного порога. Это дефекты контракта ответа и
+retrieval-представления таблиц, а не повод ослабить пороги.
 
 ## Что нужно для продакшена
 
@@ -427,10 +475,12 @@ OOD, а latency в 6 раз выше интерактивного порога. 
    row-label — детерминированная, в `lib-answer`, не промптом. Проверено:
    `type=refusal` 0.580→0.640 (+6 пп), отказов на answerable table 2.9%→3.6%;
    near-miss всё ещё 0.640, поэтому без row-level выбора цитаты контракт не
-   годится для прода.
-3. **OOD fail-closed.** Нет цитаты с пересечением сущностей запроса → отказ;
-   запретить ответ по параметрической памяти. Порог retrieval-margin + negative
-   tests на «Сидней/Франция/кислород/азот-47». Цель — 0.95 OOD.
+   годится для прода. Coverage-гейт поднял near-miss до 0.700 и overall refusal
+   до 0.849, но table exact упал до 0.543, а OOD — только 0.770.
+3. **OOD fail-closed.** Coverage-гейт (0.25 + no-data) уже проверен: 0.633→0.770,
+   цель 0.95 не достигнута. Нужен semantic verifier: NLI или кросс-энкодер
+   вопрос-ответ, плюс проверка поддержки на уровне строки, а не чанка. Negative
+   tests на «Сидней/Франция/кислород/азот-47» остаются.
 4. **Multi-hop planner.** Декомпозиция на подвопросы (temp 0), отдельный
    retrieval на каждый, проверка покрытия обоих evidence; ответ только при
    покрытии. Сейчас top-40 находит оба документа (1.000), но answerer отвечает
@@ -455,8 +505,8 @@ OOD, а latency в 6 раз выше интерактивного порога. 
 | table numeric exact | 0.484 | 0.75–0.85 | row-level retrieval/rerank + evidence check (row chunks без этого дали −16.7 пп) |
 | fact numeric exact | 0.725 | 0.85 | 4B/8B или SFT на grounded ответах; citation-first промпт |
 | numeric grounded | 0.743 | 0.90 | verifier + row context; цитировать только подтверждающий чанк |
-| near-miss refusal | 0.580 | 0.90 | year/row/unit consistency даёт 0.640; нужен ещё row selection и fail-closed OOD |
-| OOD refusal | 0.633 | 0.95 | entity overlap + margin + запрет параметрической памяти |
+| near-miss refusal | 0.700 | 0.90 | year/row/unit consistency 0.640 + coverage 0.700; нужен row selection и semantic fail-closed |
+| OOD refusal | 0.770 | 0.95 | coverage 0.770; semantic verifier вопрос-ответ + поддержка на уровне строки |
 | multi-hop facts | 0.170 | 0.75 | planner + per-subquestion retrieval + coverage gate |
 | Recall@10 lower CI | 0.875 | 0.90 | row-index для таблиц, fusion, rerank на row-level |
 | p95 c=4 | 47.2 s | ≤8 s | batch rerank, context/hits down, streaming, more slots |
@@ -479,8 +529,9 @@ OOD, а latency в 6 раз выше интерактивного порога. 
 - `runs/consistency.det3.json` — c=1; `runs/consistency.det2.json` — c=2;
 - `runs/load.qwen.json` — c=1/4;
 - `runs/dev-baseline.*`, `runs/dev-original.*`, `runs/dev-original.fix.*`,
-  `runs/dev-rowchunks.*` — dev-срез
-  row chunks и evidence contract (238 вопросов);
+  `runs/dev-rowchunks.*` — dev-срез row chunks и evidence contract (238 вопросов);
+- `runs/dev-gate.*` — dev с coverage/no-data гейтом (238 вопросов);
+- `runs/ood.gate2.*` — OOD с coverage/no-data гейтом (61 вопрос);
 - `sets/dev-table-refusal.jsonl`, `sets/dev-table-refusal.noevidence.jsonl`,
   `specs/prod-bench-rowchunks-colab.yaml` — входные данные и спека P0/P1.
 
