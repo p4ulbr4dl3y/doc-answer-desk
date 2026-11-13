@@ -1,0 +1,35 @@
+{
+  "version": "1",
+  "dataset": "multi-hop",
+  "queries_sha": "4c7c7beb1ab66628513f5a5784d7b1c4f3999e37613182d2de0c693f2a100fab",
+  "namespace": "ocrrag-plain-corpus-v2_uocr2-q4km-ru-v2-20261106_giga_1024_2b02488c",
+  "questions": 48,
+  "k": 40,
+  "scores": [
+    {
+      "name": "recall@10",
+      "version": 1,
+      "value": 0.7535
+    },
+    {
+      "name": "recall@40",
+      "version": 1,
+      "value": 0.8819
+    },
+    {
+      "name": "doc_recall@10",
+      "version": 1,
+      "value": 1.0
+    },
+    {
+      "name": "mrr@10",
+      "version": 1,
+      "value": 0.5838
+    },
+    {
+      "name": "ndcg@10",
+      "version": 1,
+      "value": 0.5517
+    }
+  ]
+}
