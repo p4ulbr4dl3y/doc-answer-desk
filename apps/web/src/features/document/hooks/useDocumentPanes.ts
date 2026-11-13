@@ -132,13 +132,12 @@ export function useDocumentPanes(
     }
   }, [comparing])
 
+  // Two ratios, one write: a preference is remembered the moment it is dragged, and writing
+  // both is cheaper than knowing which one moved.
   useEffect(() => {
     writeRatio(SPLIT_RATIO_KEY, splitRatio)
-  }, [splitRatio])
-
-  useEffect(() => {
     writeRatio(COLUMN_RATIO_KEY, columnRatio)
-  }, [columnRatio])
+  }, [splitRatio, columnRatio])
 
   useLayoutEffect(() => {
     if (decidedDocRef.current !== documentId) {

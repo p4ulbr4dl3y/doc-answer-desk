@@ -302,6 +302,17 @@
     outline-offset: 2px;
   }
 
+  /*
+   * A block on the scan is a control, so the keyboard must see where it stands. The ring is
+   * the box's own stroke rather than an outline: an outline around an SVG rectangle is drawn
+   * where the engine supports it and skipped where it does not, while a stroke is the shape.
+   */
+  [data-scan-block]:focus-visible {
+    outline: none;
+    stroke: var(--color-scan-edge);
+    stroke-width: 2.5;
+  }
+
   /* Numbers that sit in columns must not dance between rows. */
   .numeric {
     font-variant-numeric: tabular-nums;
