@@ -27,8 +27,12 @@ from ocrrag_plugin_embed_llamacpp import GigaEmbedder, GigaSettings
 
 pytestmark = pytest.mark.integration
 
-BINARY = Path(os.environ.get("OCRRAG_LLAMA_SERVER", "") or (shutil.which("llama-server") or ""))
-MODEL = Path(os.environ.get("OCRRAG_GIGA_GGUF", ""))
+BINARY = (
+    Path(os.environ.get("OCRRAG_LLAMA_SERVER"))
+    if os.environ.get("OCRRAG_LLAMA_SERVER")
+    else (Path(shutil.which("llama-server")) if shutil.which("llama-server") else None)
+)
+MODEL = Path(os.environ.get("OCRRAG_GIGA_GGUF")) if os.environ.get("OCRRAG_GIGA_GGUF") else None
 DIM = 1024
 READY_TIMEOUT_S = 180.0
 
@@ -74,7 +78,7 @@ def server_url() -> Iterator[str]:
         return
 
     for path in (BINARY, MODEL):
-        if not path.exists():
+        if path is None or not Path(path).exists():
             pytest.skip(f"missing {path}")
 
     port = _free_port()
