@@ -37,9 +37,9 @@ dod:
 - Регрессионные тесты: `packages/plugin-ocr-hybrid/tests/test_digital_trust.py`,
   `packages/lib-pdf/tests/test_completeness.py`, `test_completeness_routing.py`.
 - Отчёт: `docs/experiments/2026-11-12-ocr-reliability-digital-trust-and-coverage.md`,
-  ADR-0100.
+  ADR-0110.
 - `make check` зелёный.
 
 ## Вне scope
 Тёмная тема, крупный шрифт на растре, порядок ячеек цифровой таблицы, `paddlex[ocr]` в
-extra `paddle`, отсутствующий eval-харнесс корпуса — перечислены в ADR-0100 и отчёте.
+extra `paddle`, отсутствующий eval-харнесс корпуса — перечислены в ADR-0110 и отчёте.

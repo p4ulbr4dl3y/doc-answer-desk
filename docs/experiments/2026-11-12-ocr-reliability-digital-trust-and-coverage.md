@@ -2,7 +2,7 @@
 
 Проверка двух входов в гейт качества ADR-0093 на живом стеке и на корпусе
 `data/bench/ocr_corpus`. Изменения: `digital_page_defect` в
-`packages/plugin-ocr-hybrid` (ADR-0100) и `_stroke_foreground` в
+`packages/plugin-ocr-hybrid` (ADR-0110) и `_stroke_foreground` в
 `packages/lib-pdf/completeness.py`.
 
 **Окружение.** Mac, локальный стек MLX: VLM `Unlimited-OCR-2` на `127.0.0.1:8099`,
@@ -87,9 +87,9 @@ scan_noise_ru        route=fast    status=needs_review validation=numeric_confli
 
 ## Что осталось
 
-- Тёмная тема: разрез по яркости на тёмном фоне не даёт свидетельства (ADR-0100).
+- Тёмная тема: разрез по яркости на тёмном фоне не даёт свидетельства (ADR-0110).
 - Крупный шрифт на растре: штрих толще фильтра читается как плашка.
-- Порядок ячеек цифровой таблицы: XY-cut режет страницу по колонкам (ADR-0100).
+- Порядок ячеек цифровой таблицы: XY-cut режет страницу по колонкам (ADR-0110).
 - `paddlex[ocr]` не входит в extra `paddle`, поэтому `tables: true` тихо деградирует до
   «таблицы читаются как текст», когда fast-движок работает без VLM.
 - Регрессионный набор корпуса: `eval/`, `apps/ml` и `scripts/make_ocr_eval_docs.py`
