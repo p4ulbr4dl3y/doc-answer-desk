@@ -17,6 +17,7 @@ CELL_RE = re.compile(
 TR_OPEN_RE = re.compile(r"<tr\b[^>]*>", re.IGNORECASE)
 HEAD_RE = re.compile(r"<thead\b[^>]*>.*?</thead>", re.IGNORECASE | re.DOTALL)
 OPEN_TABLE_RE = re.compile(r"<table\b[^>]*>", re.IGNORECASE)
+TABLE_BLOCK_RE = re.compile(r"<table\b[^>]*>.*?</table\s*>", re.IGNORECASE | re.DOTALL)
 CAPTION_RE = re.compile(r"<caption\b[^>]*>.*?</caption>", re.IGNORECASE | re.DOTALL)
 
 TR_CLOSE = "</tr>"
@@ -281,9 +282,19 @@ def _table_parts(
 
 
 def _split_table(
-    text: str, budget: int, counter: _Counter, chars_per_token: float, max_chars: int = 0
+    text: str,
+    budget: int,
+    counter: _Counter,
+    chars_per_token: float,
+    max_chars: int = 0,
+    *,
+    one_row: bool = False,
 ) -> list[str] | None:
     """Rows stay whole; a declared header repeats in every part, captions preserved."""
+    if one_row:
+        from ._rows import _table_row_parts
+
+        return _table_row_parts(text, budget, counter, max_chars=max_chars)
     text = _close_dangling_row(text)
     rows = [match.group(0) for match in ROW_RE.finditer(text)]
     if len(rows) < 2:

@@ -86,6 +86,7 @@ class LayoutSettings(BaseModel):
     reading_order: Literal["geometry", "emission"] = "geometry"
     gap_ratio: float = Field(default=DEFAULT_GAP_RATIO, gt=0, lt=1)
     split_oversize: bool = True
+    table_row_chunks: bool = False
     dehyphenate: bool = False
     max_chars: int = Field(default=0, ge=0)
 
@@ -182,10 +183,13 @@ class LayoutChunker:
                     tokens=self._counter.count(text),
                     kind=kind,
                 )
+                row_table = self._settings.table_row_chunks and (
+                    kind == "table" or "<table" in text.lower()
+                )
                 oversize = (self._settings.split_oversize and unit.tokens > max_tokens) or (
                     max_chars > 0 and len(text) > max_chars
                 )
-                if oversize:
+                if oversize or row_table:
                     units.extend(
                         _split_unit(
                             unit,
@@ -193,6 +197,7 @@ class LayoutChunker:
                             self._counter,
                             self._settings.chars_per_token,
                             max_chars=max_chars,
+                            one_row=row_table,
                         )
                     )
                 else:
@@ -282,9 +287,10 @@ class LayoutChunker:
                 self._size([*current, unit]) > max_tokens
             )
 
-            if current and (overflow_chars or overflow_tokens):
+            boundary = current and (unit.standalone or current[-1].standalone)
+            if current and (overflow_chars or overflow_tokens or boundary):
                 groups.append(current)
-                current = _tail(current, overlap)
+                current = _tail(current, overlap) if not boundary else []
                 # Trim overlap from start if candidate still overflows
                 while current and (
                     (
