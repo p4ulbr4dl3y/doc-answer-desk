@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { can, useDocuments, useLiveAsk, useMe, usePipeline, useSession } from '@/api/queries'
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
@@ -95,8 +95,12 @@ export function SessionScreen() {
 
   // When opened with ?q=... (e.g. immediately from NewChatScreen), start asking right away.
   const [incomingQuery] = useState(() => params.q?.trim() || null)
+  // StrictMode mounts, unmounts and remounts in development: without this the
+  // handed-over question is asked twice, and the journal keeps both copies.
+  const incomingFired = useRef(false)
   useEffect(() => {
-    if (!incomingQuery || !allowed) return
+    if (!incomingQuery || !allowed || incomingFired.current) return
+    incomingFired.current = true
     // Clear q from URL search so reloads don't re-trigger the question
     void navigate({
       to: '/chat/$sessionId',
@@ -253,15 +257,20 @@ export function SessionScreen() {
               ref={messagesRef}
               className={`flex flex-col gap-6 [overflow-anchor:none] ${ask.live ? 'pb-6' : ''}`}
             >
-              <ChatMessages
-                messages={turns.shown}
-                feedback={feedback}
-                documents={sources.documents}
-                onSelect={tabs.openCitation}
-                activeKeys={tabs.openKeySet}
-                canEscalate={canEscalate}
-                onAsk={(question) => void again(question)}
-              />
+              {/* The live turn is the dialogue while it runs: an empty journal
+                  under it is not an empty dialogue, and «Диалог пуст» above the
+                  question would lie. */}
+              {turns.shown.length > 0 || !ask.live ? (
+                <ChatMessages
+                  messages={turns.shown}
+                  feedback={feedback}
+                  documents={sources.documents}
+                  onSelect={tabs.openCitation}
+                  activeKeys={tabs.openKeySet}
+                  canEscalate={canEscalate}
+                  onAsk={(question) => void again(question)}
+                />
+              ) : null}
               {ask.live ? (
                 <LiveAnswer
                   turn={ask.live}

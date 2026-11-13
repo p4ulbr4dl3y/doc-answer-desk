@@ -93,12 +93,39 @@ export function startSessionMonitor(): () => void {
   return () => window.clearInterval(timer)
 }
 
-/** Hide only the journal messages belonging to the completed live turn. */
+/** The question as the journal holds it: the live turn trims, the wire may not. */
+function sameQuestion(text: string, query: string): boolean {
+  const normalize = (value: string) => value.trim().replace(/\s+/g, ' ')
+  return normalize(text) === normalize(query)
+}
+
+/** Hide only the journal messages belonging to the live turn. */
 export function withoutLivePair(
   messages: SessionMessage[],
   live: LiveTurn | null,
 ): SessionMessage[] {
-  if (!live || live.phase !== 'done') return messages
+  if (!live) return messages
+  if (live.phase !== 'done') {
+    // The journal is written before the answer: `ChatService.ask` appends the
+    // question first, so a refetch mid-stream already carries the question the
+    // live turn is showing, and the screen would print it twice. Only an
+    // unanswered tail question can be this turn's: a question with an answer
+    // after it belongs to a finished turn, and a refetch that landed before the
+    // journal write must not hide it.
+    let questionAt = -1
+    let answerAt = -1
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index]
+      if (!message) continue
+      if (message.role === 'user' && questionAt < 0) questionAt = index
+      if (message.role === 'assistant' && answerAt < 0) answerAt = index
+      if (questionAt >= 0 && answerAt >= 0) break
+    }
+    if (questionAt < 0 || questionAt < answerAt) return messages
+    const question = messages[questionAt]
+    if (!question || !sameQuestion(question.text, live.query)) return messages
+    return messages.filter((_, index) => index !== questionAt)
+  }
   if (live.messageSeq > 0) {
     const index = messages.findIndex(
       (message) => message.seq === live.messageSeq && message.role === 'assistant',

@@ -182,6 +182,45 @@ test('a turn says it is looking while the answer is written', async ({ page }) =
   await expect(looking(page)).toHaveCount(0)
 })
 
+test('a streaming question is not printed twice when the journal already holds it', async ({
+  page,
+}) => {
+  // The journal is written before the answer, so a refetch mid-stream returns the
+  // question the live turn is already showing. The screen must keep one copy.
+  const QUESTION = 'сколько стоит килограмм сыра'
+  await page.route('**/me', (route) => route.fulfill({ json: ME }))
+  await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
+  await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
+  await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
+  await page.route('**/sessions/*', (route) =>
+    route.fulfill({
+      json: {
+        session: SESSION_DETAIL.session,
+        messages: [
+          {
+            seq: 1,
+            role: 'user',
+            text: QUESTION,
+            ts: '2026-11-01T08:00:00Z',
+            citations: [],
+          },
+        ],
+        next_before: null,
+      },
+    }),
+  )
+  await holdTheAnswer(page, 1500)
+  await page.goto('/chat/session-1')
+
+  await page.getByRole('textbox', { name: 'Вопрос' }).fill(QUESTION)
+  await page.getByRole('button', { name: 'Спросить', exact: true }).click()
+
+  await expect(looking(page)).toBeVisible()
+  await expect(page.getByText(QUESTION)).toHaveCount(1)
+  // A live turn is the dialogue: the empty state must not sit above it.
+  await expect(page.getByText('Диалог пуст')).toHaveCount(0)
+})
+
 test('stopping a turn clears the live steps and keeps the question', async ({ page }) => {
   await fixtures(page)
   await holdTheAnswer(page, 1500)
