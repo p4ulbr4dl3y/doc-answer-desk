@@ -637,9 +637,86 @@
 }
 
 /*
+ * Windows high contrast picks the colours, and the washes this interface carries meaning
+ * with are the first thing it throws away: a cited passage, the row under the pointer and
+ * the box a citation stands on are all backgrounds, and backgrounds there are the page's
+ * own. The meaning moves to the borders and to the one highlight colour the system keeps.
+ */
+@media (forced-colors: active) {
+  .marker,
+  .marker-soft[data-hit-current='true'] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  /* A wash that cannot be shown is not replaced by a solid block: the text stays text. */
+  .marker-soft {
+    background: none;
+    color: CanvasText;
+  }
+
+  .cited-block {
+    background: none;
+    box-shadow: none;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .row-track:focus-visible,
+  .row-lift[data-picked='true'] {
+    background: none;
+    outline: 2px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  /* A row is lit by its background on screen and by a border here. A pointer that can point
+     gets the same border; the media query is the one the rest of the sheet uses. */
+  @media (hover: hover) and (pointer: fine) {
+    .row-track:hover,
+    .row-lift:hover {
+      background: none;
+      outline: 2px solid Highlight;
+      outline-offset: -1px;
+    }
+  }
+
+  /* The gradient that says "scrolls sideways" is a colour, and this mode has its own idea of
+     which colours mean anything: the edge it drew became a band of the page's colour. */
+  .scroll-x {
+    background: none;
+  }
+
+  /*
+   * The scan's geometry is drawn by the app, not by the system. Left to itself this mode
+   * paints every transparent box, and the page disappears under a grid of empty rectangles;
+   * told to keep its colours, the app keeps its own fill and puts meaning on the stroke.
+   */
+  [data-scan-blocks] {
+    forced-color-adjust: none;
+  }
+
+  [data-scan-block][data-active='true'],
+  [data-scan-block]:focus-visible {
+    fill: none;
+    stroke: Highlight;
+    stroke-width: 2.5;
+  }
+
+  [data-region-drag],
+  [data-region-box] {
+    stroke: Highlight;
+  }
+}
+
+/*
  * Printing a document is a supported outcome: the page is the product. Drop the shell,
  * keep the sheet, and let the browser break between pages instead of inside a line.
  */
+/* The sheet's own margins: a browser's default leaves a table's last column at the edge. */
+@page {
+  margin: 18mm;
+}
+
 @media print {
   html {
     color-scheme: light;
@@ -669,6 +746,18 @@
   /* Ink on paper: the lamp is a screen, so it goes out before the page is printed. */
   [data-scan-image] {
     filter: none !important;
+  }
+
+  /*
+   * Paper has no rail to scroll. A table wider than the box on screen printed the columns
+   * that happened to fit and dropped the rest; on the sheet every column prints, and the
+   * table takes the width it needs.
+   */
+  .scroll-x {
+    overflow: visible !important;
+    max-height: none !important;
+    background: none !important;
+    mask-image: none !important;
   }
 
   a {
