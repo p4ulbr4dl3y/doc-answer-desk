@@ -35,6 +35,7 @@ from ocrrag_lib_answer import (
     answer_body,
     append_history,
     citation_markers,
+    ground_answer,
     has_denial,
     history_citations,
     normalize_citations_in_text,
@@ -227,7 +228,9 @@ class PlainAnswerer:
                 reply = repaired
 
         status = thinking_status or ("on" if thinking else "off")
-        answer = self._finish(reply, seen, earlier, opts, stats, hits=hits, thinking_status=status)
+        answer = self._finish(
+            reply, seen, earlier, opts, stats, hits=hits, thinking_status=status, query=query
+        )
         self._trace(query, messages, reply, answer, seen)
         return answer
 
@@ -355,6 +358,7 @@ class PlainAnswerer:
         stats: _Stats,
         hits: Sequence[Hit] = (),
         thinking_status: str = "off",
+        query: str = "",
     ) -> Answer:
         text, stripped_markup = strip_tool_markup(reply.content.strip())
         if stripped_markup:
@@ -401,11 +405,17 @@ class PlainAnswerer:
                 or REFUSAL_FALLBACK
             )
 
-        if not text:
-            text = EMPTY_ANSWER
+        verification = "ok"
+        if not refused:
+            grounded = ground_answer(
+                text, citations, seen, earlier, query=query, max_citations=opts.max_citations
+            )
+            text, citations, refused = grounded.text, list(grounded.citations), grounded.refused
+            verification = grounded.status
 
-        # The reader's copy is laid out where the markers were resolved (ADR-0078): a number
-        # instead of a hash, invented markers dropped. `text` stays the log.
+        text = text or EMPTY_ANSWER
+
+        # The reader's copy is laid out where markers resolved (ADR-0078); `text` stays the log.
         return Answer(
             text=text,
             citations=tuple(citations),
@@ -423,6 +433,7 @@ class PlainAnswerer:
                 "tool_markup": "stripped" if stripped_markup else "none",
                 "context_overflow": "true" if stats.context_overflow else "false",
                 "thinking": thinking_status,
+                "verification": verification,
                 "verdict": (
                     "text-fallback"
                     if stats.verdict_fallback

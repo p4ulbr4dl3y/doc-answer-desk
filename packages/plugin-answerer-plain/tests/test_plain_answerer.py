@@ -939,8 +939,8 @@ async def test_thinking_auto_escalates_on_refusal_and_recovers():
     assert answer.attrs["llm_calls"] == "2"
 
 
-async def test_thinking_auto_escalates_on_unquoted_answer():
-    from ocrrag_lib_answer import JSON_SCHEMA, JSON_SCHEMA_THINKING
+async def test_thinking_auto_repairs_an_unquoted_answer_without_a_second_pass():
+    from ocrrag_lib_answer import JSON_SCHEMA
 
     bodies: list[dict[str, Any]] = []
 
@@ -964,15 +964,14 @@ async def test_thinking_auto_escalates_on_unquoted_answer():
     finally:
         await plugin.aclose()
 
-    assert len(bodies) == 2
+    assert len(bodies) == 1
     assert bodies[0]["response_format"]["json_schema"]["schema"] == JSON_SCHEMA
-    assert bodies[1]["response_format"]["json_schema"]["schema"] == JSON_SCHEMA_THINKING
     assert answer.text == "Штраф 500 [d:1]"
     assert answer.refused is False
     assert [c.chunk_id for c in answer.citations] == ["d:1"]
-    assert answer.attrs["thinking"] == "auto:escalated"
-    assert answer.attrs["thinking_pass"] == "escalated"
-    assert answer.attrs["llm_calls"] == "2"
+    assert answer.attrs["thinking"] == "auto:direct"
+    assert answer.attrs["thinking_pass"] == "direct"
+    assert answer.attrs["llm_calls"] == "1"
 
 
 def test_json_thinking_legacy_flag_maps_to_thinking_on():
