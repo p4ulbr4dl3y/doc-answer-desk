@@ -134,6 +134,36 @@ def test_ground_answer_cites_a_shown_chunk_that_proves_the_number() -> None:
     assert out.repaired
 
 
+def test_ground_answer_refuses_an_answer_whose_cited_chunks_ignore_the_question() -> None:
+    seen = {"a": _hit("a", "выручка от продаж за 2026 год: 10 340")}
+    out = ground_answer(
+        "Генеральным секретарём ООН в 2026 году является Галактионова И. [a].",
+        [],
+        seen,
+        {},
+        query="Кто генеральный секретарь ООН в 2026 году?",
+        max_citations=4,
+    )
+    assert out.refused
+    assert "coverage:" in out.status
+    assert out.text == VERIFICATION_REFUSAL
+
+
+def test_ground_answer_turns_a_prose_no_data_sentence_into_a_refusal() -> None:
+    seen = {"a": _hit("a", "фрагмент о виде спорта")}
+    out = ground_answer(
+        "В фрагментах не найдено информации о виде спорта «игрой миллионов» [a].",
+        [],
+        seen,
+        {},
+        query="Какой вид спорта называется «игрой миллионов»?",
+        max_citations=4,
+    )
+    assert out.refused
+    assert out.status == "no_data"
+    assert out.text == VERIFICATION_REFUSAL
+
+
 def test_ground_answer_drops_an_invented_number_and_refuses_when_empty() -> None:
     seen = {"a": _hit("a", "расходы 17,64 тыс. руб.")}
     out = ground_answer(

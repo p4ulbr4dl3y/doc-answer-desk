@@ -226,10 +226,10 @@ async def test_rewrite_handles_rewrite_failure_gracefully():
 
     try:
         # Initial empty hits triggers rewrite -> rewrite fails -> falls back to original query
-        answer = await plugin.answer("вопрос без ответа", [], AnswerOptions())
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
         assert answer.text == "Ответ [fallback1]"
         assert len(answer.steps) == 1
-        assert answer.steps[0].query == "вопрос без ответа"
+        assert answer.steps[0].query == "вопрос"
     finally:
         await plugin.aclose()
 
