@@ -45,8 +45,8 @@ make eval     # качество на golden-set
 ```
 
 ## Mac MLX стек
-Модели и MLX-venv лежат вне репозитория: `MLX_PY` (default `/tmp/mlxrr/.venv/bin/python`),
-`MLX_MODELS` (default `/tmp/mlxrr`), `CHAT_MODEL` (default `models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf`).
+Модели и MLX-venv лежат вне репозитория: `MLX_PY` (default `/Users/yegor/.local/share/ocrrag-mlx/bin/python`),
+`MLX_MODELS` (default `/Users/yegor/.cache/ocrrag/mlx`), `CHAT_MODEL` (default `models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf`).
 `/tmp` чистится -> стенд падает. GGUF вернуть `bash labs/fetch_prod.sh`; MLX-модели и
 пути — `docs/artifacts.md`. OCR гибридный: Paddle на CPU + Unlimited-OCR-2 на MLX.
 

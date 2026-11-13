@@ -16,10 +16,10 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-MLX_PY=${MLX_PY:-/tmp/mlxrr/.venv/bin/python}
-MLX_MODELS=${MLX_MODELS:-/tmp/mlxrr}
-EMBED_MODEL=${EMBED_MODEL:-$MLX_MODELS/mlx-giga-bf16}
-RERANK_MODEL=${RERANK_MODEL:-$MLX_MODELS/mlx-rerank-fp16}
+MLX_PY=${MLX_PY:-/Users/yegor/.local/share/ocrrag-mlx/bin/python}
+MLX_MODELS=${MLX_MODELS:-/Users/yegor/.cache/ocrrag/mlx}
+EMBED_MODEL=${EMBED_MODEL:-$MLX_MODELS/giga-embeddings-480m-mlx-q8}
+RERANK_MODEL=${RERANK_MODEL:-$MLX_MODELS/ru-reranker-edge-150m-mlx}
 CHAT_MODEL=${CHAT_MODEL:-$HERE/models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf}
 OCR_MODEL=${OCR_MODEL:-mlx-community/Unlimited-OCR-2-4bit}
 EMBED_PORT=${EMBED_PORT:-8098}
