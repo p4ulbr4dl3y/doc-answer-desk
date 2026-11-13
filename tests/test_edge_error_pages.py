@@ -43,7 +43,7 @@ def test_edge_maps_its_own_failures_to_its_own_pages() -> None:
     # The API keeps answering in JSON: an XHR cannot render a page.
     api = api_location(conf)
     assert re.search(r"^\s*error_page 429 = @edge_busy;", api, re.M)
-    assert re.search(r"^\s*error_page 500 502 503 504 =503 @edge_down;", api, re.M)
+    assert re.search(r"^\s*error_page 500 502 503 504 = @edge_down;", api, re.M)
 
 
 def test_mapped_pages_are_internal_and_shipped_with_the_bundle() -> None:
