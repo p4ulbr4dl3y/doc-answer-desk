@@ -47,6 +47,12 @@ ignore = ["ANN401", "RUF001", "RUF002", "RUF003"]
 # labs/ is the experiment zone: console output and blocking report dumps are the point.
 "labs/**" = ["T20", "ASYNC240", "ANN001", "ANN201"]
 "**/conformance/**" = ["S101"]
+# docs/experiments/ is a report zone: console output, blocking IO in probes, and
+# research-grade annotations are the point, the same as labs/.
+"docs/experiments/**" = [
+  "T20", "ASYNC240", "ASYNC230", "ASYNC109", "ANN001", "ANN201",
+  "BLE001", "RUF100", "E501", "UP035", "RUF046", "I001", "F401",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

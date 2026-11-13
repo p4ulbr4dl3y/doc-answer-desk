@@ -29,6 +29,7 @@ from ocrrag_lib_answer import (
     append_history,
     citation_markers,
     escape_structure,
+    ground_answer,
     has_denial,
     history_citations,
     normalize_citations_in_text,
@@ -448,6 +449,14 @@ class RewriteAnswerer:
             body = strip_citation_markers(text)
             text = body.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
 
+        verification = "ok"
+        if not refused:
+            grounded = ground_answer(
+                text, citations, seen, history_cits, query=query, max_citations=opts.max_citations
+            )
+            text, citations, refused = grounded.text, list(grounded.citations), grounded.refused
+            verification = grounded.status
+
         if refused:
             text = text.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
 
@@ -468,6 +477,7 @@ class RewriteAnswerer:
                 "history_citations": str(len(history_cits)),
                 "citations": "model" if citations else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
+                "verification": verification,
                 "context_overflow": "true" if stats.context_overflow else "false",
                 "verdict": (
                     "text-fallback"

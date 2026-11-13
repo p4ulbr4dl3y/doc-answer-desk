@@ -49,6 +49,19 @@ from .verdict import (
     json_schema_body,
     parse_verdict,
 )
+from .verify import (
+    NUMBER_RE,
+    Grounding,
+    Verification,
+    citation_texts,
+    ground_answer,
+    number_set,
+    verify_entities,
+    verify_numbers,
+)
+from .verify import (
+    REFUSAL_TEXT as VERIFICATION_REFUSAL,
+)
 
 __all__ = [
     "CITATION_RE",
@@ -61,24 +74,31 @@ __all__ = [
     "JSON_SCHEMA_THINKING",
     "MISSING_INFO_RE",
     "NATIVE_THINKING_INSTRUCTION",
+    "NUMBER_RE",
     "QUOTED_PREFIX",
     "REFUSAL_RE",
     "SNIPPET_CHARS",
     "TRUNCATION_MARKER",
+    "VERIFICATION_REFUSAL",
+    "Grounding",
+    "Verification",
     "answer_body",
     "append_history",
     "citation",
     "citation_markers",
+    "citation_texts",
     "citing_sentence",
     "cut_at_boundary",
     "escape_structure",
     "estimate_messages",
     "format_hits",
     "format_tables_for_prompt",
+    "ground_answer",
     "has_denial",
     "history_citations",
     "json_schema_body",
     "normalize_citations_in_text",
+    "number_set",
     "opens_with_denial",
     "parse_verdict",
     "refusal",
@@ -88,4 +108,6 @@ __all__ = [
     "strip_tool_markup",
     "truncate_chars",
     "user_message",
+    "verify_entities",
+    "verify_numbers",
 ]
