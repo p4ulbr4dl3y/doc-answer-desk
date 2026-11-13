@@ -34,13 +34,29 @@ function wrapper(client: QueryClient) {
 }
 
 /** Let the generator produce the next event and React apply what it wrote. */
-async function next() {
+async function nextEvent() {
   await act(async () => {
     const resolve = stream.gate
     stream.gate = null
     resolve?.()
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve()
   })
+}
+
+/** Let one frame pass: answer text is committed once per frame, not once per chunk. */
+async function frame() {
+  await act(async () => {
+    await new Promise<void>((done) => requestAnimationFrame(() => done()))
+  })
+}
+
+/**
+ * The next event, and the frame it may have asked for: a chunk that arrived is a chunk on
+ * screen one frame later, so the state a reader sees is the state after that frame.
+ */
+async function next() {
+  await nextEvent()
+  await frame()
 }
 
 beforeEach(() => {
@@ -100,5 +116,36 @@ describe('a deep pass does not glue its answer to the refusal', () => {
     expect(result.current.live?.questionSeq).toBe(2)
     expect(result.current.live?.phase).toBe('done')
     expect(result.current.live?.text).toBe('Оплата двумя частями.')
+  })
+})
+
+describe('a stream draws once per frame', () => {
+  it('holds a burst of chunks until the frame turns over', async () => {
+    stream.events = [
+      { type: 'delta', text: 'Опла' },
+      { type: 'delta', text: 'та' },
+      {
+        type: 'answer',
+        response: {
+          answer: { text: 'Оплата', citations: [] },
+          session: 's1',
+          message_seq: 1,
+          question_seq: 1,
+        },
+      },
+    ]
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    await act(async () => {
+      void result.current.ask({ query: 'сроки', session: 's1', escalation: 'auto' })
+    })
+
+    // Two chunks arrive inside one frame. Neither is on screen: they are one commit waiting.
+    await nextEvent()
+    await nextEvent()
+    expect(result.current.live?.text).toBe('')
+
+    await frame()
+    expect(result.current.live?.text).toBe('Оплата')
   })
 })

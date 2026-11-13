@@ -185,6 +185,10 @@ export function Composer({
         rows={2}
         disabled={disabled || pending}
         aria-label="Вопрос"
+        /* Enter sends: a phone's return key should say so, and a question starts with a
+           capital letter. Shift+Enter still breaks the line where a keyboard has one. */
+        enterKeyHint="send"
+        autoCapitalize="sentences"
         className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]" // design-allow: R6 ADR-0038
       />
 

@@ -255,7 +255,13 @@ export function AccessScreen() {
               </fieldset>
             </div>
 
-            <fieldset className="space-y-2 md:col-start-2 md:row-span-2 md:row-start-1">
+            {/* The button that submits this form is disabled until one right is chosen,
+                and a disabled button that does not say why reads as a bug: the reason is
+                attached to the group it is about, not left standing beside it. */}
+            <fieldset
+              aria-describedby={scopes.length === 0 ? 'scopes-needed' : undefined}
+              className="space-y-2 md:col-start-2 md:row-span-2 md:row-start-1"
+            >
               <legend className="pb-1.5 text-small text-ink-soft">Права</legend>
               {/* One column, in the order the rights grow: what a key reads, what it
                   changes, and then the right that hands out other keys. */}
@@ -312,7 +318,9 @@ export function AccessScreen() {
               </Button>
               {/* A disabled button that does not say why reads as a bug. */}
               {scopes.length === 0 ? (
-                <span className="text-caption text-ink-faint">Отметьте хотя бы одно право.</span>
+                <span id="scopes-needed" className="text-caption text-ink-faint">
+                  Отметьте хотя бы одно право.
+                </span>
               ) : null}
             </div>
           </form>

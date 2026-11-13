@@ -63,6 +63,18 @@ export function PinnedBlock({
       : [...known, { value: block.type, label: word(block.type) }]
   }, [block.type])
 
+  // Where the keyboard was when the popover opened: the block on the scan. Closing the
+  // popover gives it back, so a reader who pinned a block with Enter does not have to walk
+  // the page from its first control to reach the next one.
+  const opener = useRef<Element | null>(null)
+  useEffect(() => {
+    opener.current = document.activeElement
+    return () => {
+      const back = opener.current
+      if (back && document.contains(back) && 'focus' in back) (back as HTMLElement).focus()
+    }
+  }, [])
+
   // A popover that opens off-screen, or that leaves the keyboard where it was, looks like a
   // click that did nothing.
   useEffect(() => {

@@ -77,6 +77,8 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
           const address = draft.kind === 'source' ? addressOf.get(draft.uri) : undefined
           // Two folder rows with one name are told apart aloud the way they are in ink.
           const spoken = address ? `${name}, ${address}` : name
+          // A draft the server refused keeps its row, so its field can still say why.
+          const errorId = draft.error ? `draft-error-${draft.id}` : undefined
           return (
             <li key={draft.id} className="space-y-1 px-4 py-2.5">
               <div className="flex items-center gap-2">
@@ -112,6 +114,8 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
                   type="text"
                   value={draft.title}
                   maxLength={BOUNDS.maxTitleLength}
+                  aria-invalid={draft.error ? true : undefined}
+                  aria-describedby={errorId}
                   disabled={uploads.busy}
                   title={uploads.busy ? 'Идёт отправка файлов' : undefined}
                   onChange={(event) => uploads.retitle(draft.id, event.target.value)}
@@ -120,7 +124,7 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
                 />
               </label>
               {draft.error ? (
-                <p role="alert" className="text-caption text-rust">
+                <p id={errorId} role="alert" className="text-caption text-rust">
                   {draft.error}
                 </p>
               ) : null}
