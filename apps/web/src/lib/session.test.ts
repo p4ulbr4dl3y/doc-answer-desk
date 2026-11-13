@@ -70,4 +70,41 @@ describe('live turn identity', () => {
     expect(withoutLivePair(messages, live)).toEqual([])
     expect(withoutLivePair(messages, { ...live, query: 'Другой' })).toEqual(messages)
   })
+
+  it('hides the journal copy of a streaming question, once', () => {
+    // The journal is written before the answer, so a refetch mid-stream already
+    // carries the question the live turn shows: without the hide it prints twice.
+    const messages = [
+      { seq: 1, role: 'user', text: 'сколько стоит килограмм сыра' },
+    ] as SessionMessage[]
+    const live = {
+      phase: 'streaming',
+      query: 'сколько стоит килограмм сыра',
+      messageSeq: 0,
+      questionSeq: 0,
+    } as LiveTurn
+    expect(withoutLivePair(messages, live)).toEqual([])
+    // Whitespace the wire may carry does not make it a different question.
+    expect(
+      withoutLivePair(messages, { ...live, query: '  сколько   стоит  килограмм сыра ' }),
+    ).toEqual([])
+    expect(withoutLivePair(messages, { ...live, query: 'другой вопрос' })).toEqual(messages)
+  })
+
+  it('keeps an answered identical question while hiding the streaming one', () => {
+    const messages = [
+      { seq: 1, role: 'user', text: 'сколько стоит килограмм сыра' },
+      { seq: 2, role: 'assistant', text: 'Дорого.' },
+      { seq: 3, role: 'user', text: 'сколько стоит килограмм сыра' },
+    ] as SessionMessage[]
+    const live = {
+      phase: 'streaming',
+      query: 'сколько стоит килограмм сыра',
+      messageSeq: 0,
+      questionSeq: 0,
+    } as LiveTurn
+    expect(withoutLivePair(messages, live)).toEqual(messages.slice(0, 2))
+    // A refetch that landed before the journal write must not hide the finished turn.
+    expect(withoutLivePair(messages.slice(0, 2), live)).toEqual(messages.slice(0, 2))
+  })
 })
