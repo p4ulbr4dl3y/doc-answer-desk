@@ -120,6 +120,92 @@ describe('describeError', () => {
 })
 
 /**
+ * Every refusal the adapter names is answered in the screen's own language.
+ *
+ * A code without a sentence falls back to the status and then to the generic line, which is
+ * how a duplicate key name used to be reported as "the action is out of date" — a true
+ * shape of a refusal and the wrong fact about it. The list is the adapter's published
+ * vocabulary (`apps/api/src/ocrrag_api/routes/errors.py`); a code added there without a
+ * word here keeps the generic sentence, and the PR that adds it belongs to this test.
+ */
+const REFUSALS: readonly (readonly [string, number])[] = [
+  ['Unauthenticated', 401],
+  ['Forbidden', 403],
+  ['NotFound', 404],
+  ['MethodNotAllowed', 405],
+  ['PayloadTooLarge', 413],
+  ['UnsupportedMediaType', 415],
+  ['PermanentError', 422],
+  ['Conflict', 409],
+  ['JobConflict', 409],
+  ['JobQueueFull', 429],
+  ['KeyConflict', 409],
+  ['KeyInvalid', 400],
+  ['LayoutConflict', 409],
+  ['LayoutInvalid', 400],
+  ['RateLimited', 429],
+  ['SourceGone', 410],
+  ['ConfigError', 400],
+  ['DeadlineExceeded', 503],
+  ['ServiceUnavailable', 503],
+  ['StreamEnded', 502],
+  ['ValidationError', 400],
+]
+
+describe('describeError answers every published refusal in Russian', () => {
+  it.each(REFUSALS)('%s has its own Russian sentence', (code, status) => {
+    const error = toApiError(status, { error: { code, message: 'Key name already exists' } }, null)
+    const sentence = describeError(error)
+    expect(sentence).not.toBe('Не удалось выполнить действие. Попробуйте ещё раз.')
+    expect(sentence).not.toMatch(/[A-Za-z]/)
+  })
+
+  it('tells a taken key name from a stale page, though both are 409', () => {
+    const taken = toApiError(409, { error: { code: 'KeyConflict', message: 'duplicate' } }, null)
+    const stale = toApiError(409, { error: { code: 'LayoutConflict', message: 'stale' } }, null)
+    expect(describeError(taken)).not.toBe(describeError(stale))
+    expect(describeError(taken)).toContain('имя ключа')
+  })
+})
+
+describe('describeError names the field of a refused form', () => {
+  const refused = (fields: readonly { key: string; message: string }[]) =>
+    toApiError(
+      400,
+      { error: { code: 'ValidationError', message: 'invalid request', fields } },
+      null,
+    )
+
+  it('translates the wire path and never quotes the server', () => {
+    const error = refused([
+      { key: 'body.name', message: 'String should have at most 64 characters' },
+    ])
+    expect(describeError(error)).toBe('Проверьте: «Имя».')
+    expect(describeError(error)).not.toContain('characters')
+  })
+
+  it('lists several refused fields once each, in the order the server named them', () => {
+    const error = refused([
+      { key: 'body.name', message: 'too short' },
+      { key: 'body.scopes', message: 'too short' },
+      { key: 'body.name', message: 'too short' },
+    ])
+    expect(describeError(error)).toBe('Проверьте: «Имя», «Права».')
+  })
+
+  it('reads a nested path to the field a form knows', () => {
+    const error = refused([{ key: 'body.page.blocks.0.text', message: 'blank block' }])
+    expect(describeError(error)).toBe('Проверьте: «Страница».')
+  })
+
+  it('keeps the general sentence for a field this build has no word for', () => {
+    const error = refused([{ key: 'body.password', message: 'wrong shape' }])
+    expect(describeError(error)).toBe('Проверьте введённые данные и повторите.')
+    expect(describeError(error)).not.toContain('shape')
+  })
+})
+
+/**
  * The fixture and the client read one envelope.
  *
  * Every imagined refusal in the picture stand and the flows travels through

@@ -178,10 +178,13 @@ describe('PageEditor', () => {
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
 
     // A button that does nothing when the server refuses is a button that does not work:
-    // every outcome has a sentence, and it is the app's own sentence for this kind of error.
+    // every outcome has a sentence, and it is the app's own sentence for this kind of error —
+    // `LayoutInvalid` says what the server refused, not "something did not work".
     expect(await screen.findByText('Не сохранено')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('Не сохранено')
-    expect(screen.getByText(/Не удалось выполнить действие/)).toBeInTheDocument()
+    expect(
+      screen.getByText('Правка не сохранена: сервер не принял разметку страницы.'),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled()
   })
 
