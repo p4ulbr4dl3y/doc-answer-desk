@@ -218,11 +218,11 @@ describe('Answer', () => {
     )
 
     expect(screen.getByText('Глубокий поиск · 61 с')).toBeInTheDocument()
-    // The first refusal is compressed, not deleted: it stays one click away.
-    const fold = screen.getByRole('button', { name: /Первый проход ответил отказом/ })
-    expect(screen.getByText('В документах нет сведений об этом.')).not.toBeVisible()
-    await userEvent.click(fold)
-    expect(screen.getByText('В документах нет сведений об этом.')).toBeVisible()
+    // The first refusal is not a second answer to expand: the deep verdict and its price
+    // are the facts the reader needs, and the retry stays beside them.
+    expect(
+      screen.queryByRole('button', { name: /Первый проход ответил отказом/ }),
+    ).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Повторить' }))
     expect(onRetry).toHaveBeenCalledTimes(1)

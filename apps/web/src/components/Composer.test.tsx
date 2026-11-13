@@ -16,10 +16,11 @@ describe('Composer', () => {
   it('puts the way out where the send button was while the answer runs', () => {
     render(<Composer {...idle} pending onCancel={vi.fn()} />)
 
-    // The visible word is the accessible name (WCAG 2.5.3); the tooltip carries the rest.
+    // The square is decorative; the action keeps its name and the tooltip explains it.
     const stop = screen.getByRole('button', { name: 'Стоп' })
-    expect(stop).toHaveTextContent('Стоп')
+    expect(stop.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     expect(stop).toHaveAttribute('title', 'Остановить ответ')
+    expect(stop).toHaveClass('w-11', 'md:w-9')
     // The wait has one action and no second progress line: the stage list above the answer
     // says what is happening, and a clock here counted the same seconds again.
     expect(screen.queryByText('Отвечаю…')).not.toBeInTheDocument()
@@ -45,6 +46,14 @@ describe('Composer', () => {
     expect(screen.getByRole('button', { name: 'Спросить' })).toBeInTheDocument()
   })
 
+  it('shows work, not a dead stop action, when no cancel handler exists', () => {
+    render(<Composer {...idle} pending />)
+    expect(screen.queryByRole('button', { name: 'Стоп', hidden: true })).toBeNull()
+    const waiting = screen.getByRole('button', { name: 'Отвечаю…' })
+    expect(waiting).toBeDisabled()
+    expect(waiting).toHaveAttribute('aria-busy', 'true')
+  })
+
   it('keeps the send control mounted while the answer runs', () => {
     const onSubmit = vi.fn()
     const onCancel = vi.fn()
@@ -53,7 +62,9 @@ describe('Composer', () => {
     // The two controls trade `hidden` instead of replacing each other: a submit button that
     // appears inside the stop button's own click is what Chromium treats as the click target
     // afterwards, and the form would send the question the reader just stopped.
-    expect(screen.getByText('Спросить')).toBeInTheDocument()
+    const send = screen.getByLabelText('Спросить')
+    expect(send).not.toBeVisible()
+    expect(send).toHaveClass('w-11', 'md:w-9')
 
     fireEvent.click(screen.getByRole('button', { name: 'Стоп' }))
     expect(onCancel).toHaveBeenCalledTimes(1)
@@ -72,101 +83,21 @@ describe('Composer', () => {
     expect(field).toHaveFocus()
   })
 
-  it('renders clean toolbar layout with attach and thinking mode toggle on the left, submit on the right', () => {
-    const docs = [{ id: 'doc-1', name: 'Устав' }]
-    render(<Composer {...idle} documents={docs} />)
-
-    // Left block items: Attach button and Thinking mode toggle
-    const attachButton = screen.getByRole('button', { name: 'Прикрепить' })
-    expect(attachButton).toBeInTheDocument()
-
-    const thinkingButton = screen.getByRole('button', { name: /Мышление:\s*авто/i })
-    expect(thinkingButton).toBeInTheDocument()
-    expect(thinkingButton).toHaveAttribute('aria-haspopup', 'menu')
-    expect(thinkingButton).toHaveAttribute('aria-expanded', 'false')
-
-    // Right block items: Submit only (no Settings button in input)
-    expect(screen.queryByRole('button', { name: 'Настройки' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Спросить' })).toBeInTheDocument()
-  })
-
-  it('toggles strict document filter inside attach popover when documents are selected', () => {
+  it('renders attach on the left and submit on the right, without mode or scope knobs', () => {
     const docs = [
       { id: 'doc-1', name: 'Устав' },
       { id: 'doc-2', name: 'Приказ' },
     ]
-    const onStrictChange = vi.fn()
-    renderWithQuery(
-      <Composer
-        {...idle}
-        documents={docs}
-        selected={[{ id: 'doc-1', name: 'Устав' }]}
-        strict={true}
-        onStrictChange={onStrictChange}
-      />,
-    )
+    renderWithQuery(<Composer {...idle} documents={docs} selected={[docs[0]!]} />)
 
-    // Open attach panel
-    const attachButton = screen.getByRole('button', { name: 'Прикрепить' })
-    fireEvent.click(attachButton)
+    expect(screen.getByRole('button', { name: 'Прикрепить' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Мышление/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Настройки' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Спросить' })).toBeInTheDocument()
 
-    const checkbox = screen.getByRole('checkbox', { name: 'Только по выбранным документам' })
-    expect(checkbox).toBeInTheDocument()
-    expect(checkbox).toBeChecked()
-
-    fireEvent.click(checkbox)
-    expect(onStrictChange).toHaveBeenCalledWith(false)
-  })
-
-  it('opens thinking mode popover and allows selecting a mode', () => {
-    const onThinkingChange = vi.fn()
-    render(<Composer {...idle} onThinkingChange={onThinkingChange} />)
-
-    const toggle = screen.getByRole('button', { name: /Мышление:\s*авто/i })
-    fireEvent.click(toggle)
-
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const menu = screen.getByRole('menu', { name: 'Режим мышления' })
-    expect(menu).toBeInTheDocument()
-
-    // 3 options with labels and descriptions
-    const radios = screen.getAllByRole('menuitemradio')
-    expect(radios).toHaveLength(3)
-
-    expect(radios[0]).toHaveTextContent('авто (рекомендуется)')
-    expect(radios[0]).toHaveTextContent('быстрый ответ, рассуждения при сомнениях')
-    expect(radios[0]).toHaveAttribute('aria-checked', 'true')
-
-    expect(radios[1]).toHaveTextContent('включено')
-    expect(radios[1]).toHaveTextContent('глубокий анализ каждого вопроса')
-    expect(radios[1]).toHaveAttribute('aria-checked', 'false')
-
-    expect(radios[2]).toHaveTextContent('выключено')
-    expect(radios[2]).toHaveTextContent('быстрый ответ без рассуждений')
-    expect(radios[2]).toHaveAttribute('aria-checked', 'false')
-
-    // Select "включено" ('on')
-    const onOption = radios[1]
-    if (!onOption) throw new Error('thinking option missing')
-    fireEvent.click(onOption)
-    expect(onThinkingChange).toHaveBeenCalledWith('on')
-    expect(screen.queryByRole('menu', { name: 'Режим мышления' })).not.toBeInTheDocument()
-  })
-
-  it('respects controlled thinking prop and closes popover on Escape', () => {
-    render(<Composer {...idle} thinking="off" />)
-
-    const toggle = screen.getByRole('button', { name: /Мышление:\s*выкл/i })
-    expect(toggle).toBeInTheDocument()
-
-    fireEvent.click(toggle)
-    const menu = screen.getByRole('menu', { name: 'Режим мышления' })
-    expect(menu).toBeInTheDocument()
-
-    const offRadio = screen.getByRole('menuitemradio', { name: /выключено/i })
-    expect(offRadio).toHaveAttribute('aria-checked', 'true')
-
-    fireEvent.keyDown(menu, { key: 'Escape' })
-    expect(screen.queryByRole('menu', { name: 'Режим мышления' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Прикрепить' }))
+    expect(
+      screen.queryByRole('checkbox', { name: 'Только по выбранным документам' }),
+    ).not.toBeInTheDocument()
   })
 })

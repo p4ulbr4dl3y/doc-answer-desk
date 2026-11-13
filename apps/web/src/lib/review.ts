@@ -58,3 +58,23 @@ export function doubtWords(reasons: readonly Doubt[]): string {
   const rest = reasons.filter((reason) => !DOUBT_ORDER.includes(reason))
   return [...known, ...rest].map(doubtWord).join(' · ')
 }
+
+/**
+ * The next page the report still asks a person for, or `null` when it asks for none.
+ *
+ * The rule stays the server's (ADR-0044): a page is doubtful when the report gave it
+ * reasons, and the server empties them once a person's revision exists. This only chooses
+ * among the rows that arrived — the first one after the page on screen, wrapping to the
+ * beginning, so twenty doubtful pages are twenty steps forward and not twenty searches
+ * through a list (ADR-0109).
+ */
+export function nextDoubtful(
+  pages: readonly { index: number; reasons: readonly Doubt[] }[],
+  after?: number,
+): number | null {
+  const owed = pages.filter((page) => page.reasons.length > 0).map((page) => page.index)
+  if (owed.length === 0) return null
+  const sorted = [...owed].sort((a, b) => a - b)
+  if (after === undefined) return sorted[0] ?? null
+  return sorted.find((index) => index > after) ?? sorted[0] ?? null
+}

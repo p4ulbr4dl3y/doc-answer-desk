@@ -324,10 +324,12 @@ test('the scan opens in a viewer that zooms and closes with Esc', async ({ page 
   const viewer = page.getByRole('dialog', { name: 'Просмотр скана' })
   await expect(viewer).toBeVisible()
   // A fitted A4 page is a thumbnail on a phone; the viewer starts fitted and zooms.
-  const zoom = viewer.getByRole('button', { name: 'Сбросить масштаб' })
-  await expect(zoom).toHaveText('100%')
+  // The percentage is not a button: plus/minus and the gestures own the scale.
+  await expect(viewer.getByRole('button', { name: 'Сбросить масштаб' })).toHaveCount(0)
+  const image = viewer.locator('[data-scan-image]')
+  await expect(image).toHaveAttribute('style', /scale\(1\)/)
   await viewer.getByRole('button', { name: 'Увеличить' }).click()
-  await expect(zoom).toHaveText('140%')
+  await expect(image).toHaveAttribute('style', /scale\(1\.4\)/)
 
   await page.keyboard.press('Escape')
   await expect(viewer).toHaveCount(0)

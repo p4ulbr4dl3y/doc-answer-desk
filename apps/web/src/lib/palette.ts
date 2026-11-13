@@ -146,10 +146,3 @@ export function groupItems(
     }))
     .filter((group) => group.items.length > 0)
 }
-
-export const PALETTE_EVENT = 'ocrrag:palette'
-
-/** Open the palette from anywhere: the header hint and the shortcut share one path. */
-export function openPalette(): void {
-  window.dispatchEvent(new Event(PALETTE_EVENT))
-}

@@ -6,7 +6,7 @@ import { describeError } from '@/lib/errors'
 import { BOUNDS } from '@/lib/wire'
 
 import { Select } from './select'
-import { Button } from './ui'
+import { Button, IconButton } from './ui'
 
 type Rating = FeedbackRequest['rating']
 type Reason = NonNullable<FeedbackRequest['reason']>
@@ -63,26 +63,26 @@ export function Feedback({
     <section className="mt-3 border-t border-rule pt-2" aria-label="Обратная связь об ответе">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-caption text-ink-soft">Ответ помог?</span>
-        <Button
-          size="sm"
-          variant="ghost"
+        <IconButton
+          icon="thumbUp"
+          label="Полезно"
+          variant={rating === 'helpful' ? 'secondary' : 'ghost'}
+          pressed={rating === 'helpful'}
           onClick={() => {
             setRating('helpful')
             setSent(false)
           }}
-        >
-          Полезно
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
+        />
+        <IconButton
+          icon="thumbDown"
+          label="Есть проблема"
+          variant={rating === 'problem' ? 'secondary' : 'ghost'}
+          pressed={rating === 'problem'}
           onClick={() => {
             setRating('problem')
             setSent(false)
           }}
-        >
-          Есть проблема
-        </Button>
+        />
         {sent ? (
           <span role="status" className="text-caption text-ink-soft">
             Отзыв отправлен

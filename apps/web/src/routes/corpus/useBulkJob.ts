@@ -9,8 +9,7 @@ import { BOUNDS } from '@/lib/wire'
  * One bulk act is one durable job over the selection.
  *
  * The queue shows what happened to each document, so the list only has to hand the work
- * over, go there, and say when it could not. Tagging, deleting and naming by heading differ
- * in the body they send and in nothing else, which is why the three share this.
+ * over, go there, and say when it could not. Deleting is the bulk act the list offers.
  */
 export function useBulkJob({ onQueued }: { onQueued: () => void }) {
   const batch = useBatchDocuments()

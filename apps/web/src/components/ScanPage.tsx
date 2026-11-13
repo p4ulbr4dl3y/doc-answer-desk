@@ -12,6 +12,7 @@ import { regionBox, type RegionBox } from '@/lib/region'
 
 import { BlockTooltip } from './BlockTooltip'
 import { PinnedBlock } from './PinnedBlock'
+import { ScanBlocks } from './ScanBlocks'
 import { ScanViewer } from './ScanViewer'
 import { boxBetween, capturePointer, point, regionErrorMessage } from './scanInteraction'
 import { Button, CloseButton, ErrorNotice, Spinner } from './ui'
@@ -149,6 +150,11 @@ export function ScanPage({
 
   const selected = region ? bboxFraction([region.x0, region.y0, region.x1, region.y1], page) : null
 
+  // The geometry arrives with the page and the raster arrives after it. The page's own shape
+  // therefore holds the space the scan will take, so the text beside it is not pushed down
+  // the moment the image lands — the box and the image are the same rectangle.
+  const pageShape = page.width > 0 && page.height > 0 ? `${page.width} / ${page.height}` : null
+
   // A drag that covers a few pixels is a click on the scan, not a region: reading a smudge
   // costs a model call and answers with nothing. The server refuses it too; refusing here
   // keeps a stray click from looking like a broken button.
@@ -156,7 +162,17 @@ export function ScanPage({
 
   return (
     <div className="space-y-2" data-scan-page={page.index}>
-      {image.isPending ? <Spinner label="Загружаю скан…" /> : null}
+      {image.isPending ? (
+        <div
+          data-scan-placeholder="true"
+          style={pageShape ? { aspectRatio: pageShape } : undefined}
+          className={`flex items-center justify-center bg-paper ${flat ? '' : 'border border-rule'} ${
+            pageShape ? '' : 'py-8'
+          }`}
+        >
+          <Spinner label="Загружаю скан…" />
+        </div>
+      ) : null}
 
       {image.isError ? (
         gone ? (
@@ -290,119 +306,37 @@ export function ScanPage({
               alt={`Скан, ${pageLabel(page.index, page.index)}`}
               className="block w-full"
               data-scan-image="true"
+              /* The raster is decoded off the main thread: the geometry drawn over it is
+                 ready first, and a page of text beside it stays scrollable while it decodes. */
+              decoding="async"
             />
             {boxes.length > 0 || onSelectRegion || selected ? (
-              <svg
-                viewBox="0 0 1 1"
-                preserveAspectRatio="none"
-                role="group"
-                aria-label="Распознанный текст на странице"
-                className="absolute inset-0 h-full w-full"
-              >
-                {boxes.map(({ block, rect }) => {
-                  const highlighted = active.has(block.block_id)
-                  const isPinned = pinned?.block.block_id === block.block_id
-                  // A stale hover survives the switch into selecting (the pointer is still
-                  // over the same line), so the guard is on the mode, not on the state.
-                  const underCursor = !drag && (hovered?.block_id === block.block_id || isPinned)
-                  return (
-                    <rect
-                      key={block.block_id}
-                      id={`block-${block.block_id}`}
-                      ref={block.block_id === firstActive ? activeRef : undefined}
-                      x={rect.x}
-                      y={rect.y}
-                      width={rect.width}
-                      height={rect.height}
-                      aria-label={blockReads(block)}
-                      data-block-id={block.block_id}
-                      data-active={highlighted ? 'true' : undefined}
-                      fill={
-                        highlighted || isPinned
-                          ? 'var(--color-scan-active)'
-                          : underCursor
-                            ? 'var(--color-scan-hover)'
-                            : 'transparent'
-                      }
-                      stroke={
-                        highlighted || isPinned
-                          ? 'var(--color-scan-edge)'
-                          : underCursor
-                            ? 'var(--color-scan-hint)'
-                            : 'transparent'
-                      }
-                      strokeWidth={highlighted || isPinned ? 2 : 1}
-                      vectorEffect="non-scaling-stroke"
-                      style={{ pointerEvents: 'all' }}
-                      className={drag ? undefined : 'cursor-pointer'}
-                      onClick={(event) => {
-                        if (drag || didDragRef.current) return
-                        event.stopPropagation()
-                        setHovered(null)
-                        setCursor(null)
-                        setPinned({ block, rect })
-                      }}
-                      /* When drawing a region or when popover is open, tooltips stay out of the way. */
-                      onPointerEnter={(event) => {
-                        if (drag || pinned || region) return
-                        setHovered(block)
-                        setCursor({ x: event.clientX, y: event.clientY })
-                      }}
-                      onPointerMove={(event) => {
-                        if (drag || pinned || region) return
-                        setCursor({ x: event.clientX, y: event.clientY })
-                      }}
-                      onPointerLeave={() => {
-                        setHovered(null)
-                        setCursor(null)
-                      }}
-                      onMouseEnter={(event) => {
-                        if (drag || pinned || region) return
-                        setHovered(block)
-                        setCursor({ x: event.clientX, y: event.clientY })
-                      }}
-                      onMouseMove={(event) => {
-                        if (drag || pinned || region) return
-                        setCursor({ x: event.clientX, y: event.clientY })
-                      }}
-                      onMouseLeave={() => {
-                        setHovered(null)
-                        setCursor(null)
-                      }}
-                    />
-                  )
-                })}
-                {dragged && dragged.width > 0 && dragged.height > 0 ? (
-                  <rect
-                    data-region-drag="true"
-                    x={dragged.x}
-                    y={dragged.y}
-                    width={dragged.width}
-                    height={dragged.height}
-                    fill="var(--color-scan-active)"
-                    stroke="var(--color-scan-edge)"
-                    strokeDasharray="4 3"
-                    strokeWidth={1}
-                    vectorEffect="non-scaling-stroke"
-                    className="pointer-events-none"
-                  />
-                ) : null}
-                {selected && !dragged ? (
-                  <rect
-                    data-region-box="true"
-                    x={selected.x}
-                    y={selected.y}
-                    width={selected.width}
-                    height={selected.height}
-                    fill="none"
-                    stroke="var(--color-scan-edge)"
-                    strokeDasharray="4 3"
-                    strokeWidth={1.5}
-                    vectorEffect="non-scaling-stroke"
-                    className="pointer-events-none"
-                  />
-                ) : null}
-              </svg>
+              <ScanBlocks
+                boxes={boxes}
+                active={active}
+                pinnedId={pinned?.block.block_id}
+                hoveredId={hovered?.block_id}
+                drag={Boolean(drag)}
+                dragged={dragged}
+                selected={selected}
+                firstActive={firstActive}
+                activeRef={activeRef}
+                didDragRef={didDragRef}
+                tooltips={!drag && !pinned && !region}
+                onPick={(box) => {
+                  setHovered(null)
+                  setCursor(null)
+                  setPinned(box)
+                }}
+                onHover={(block, at) => {
+                  setHovered(block)
+                  setCursor(at)
+                }}
+                onLeave={() => {
+                  setHovered(null)
+                  setCursor(null)
+                }}
+              />
             ) : null}
           </div>
           {pinned ? (

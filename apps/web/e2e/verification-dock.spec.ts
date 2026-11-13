@@ -5,7 +5,7 @@ import { routeInfo } from './fixtures/info'
 /**
  * Two sources stay open together: the answer, the panel, and both passages stay reachable.
  * The panel names one source at a time and walks them with «Предыдущий/Следующий источник»;
- * walking is not closing, so both stay open until «Закрыть все».
+ * walking is not closing, so both stay open until Escape or the sheet is dismissed.
  */
 const ME = { kind: 'local', scopes: ['*'] }
 const DOCUMENTS = {
@@ -134,7 +134,7 @@ test('two sources are open at once and the page does not lock', async ({ page })
   await dock.getByRole('button', { name: 'Предыдущий источник' }).click()
   await expect(dock.getByRole('heading', { name: 'Договор аренды' })).toBeVisible()
   await expect(dock.getByRole('blockquote')).toContainText('Оплата в течение 30 дней.')
-  await expect(dock.getByRole('button', { name: 'Закрыть все' })).toBeVisible()
+  await expect(dock.getByRole('button', { name: 'Закрыть все' })).toHaveCount(0)
 
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('')
 })

@@ -139,7 +139,13 @@ export function isConfigError(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'ConfigError'
 }
 
-/** The sentence a reader gets for a code the API puts on the wire. */
+/**
+ * The sentence a reader gets for a code the API puts on the wire.
+ *
+ * A code is the contract (`docs/API.md`), so every refusal the adapter names has a sentence
+ * here — an administrator told "the action is out of date" about a duplicate key name has
+ * been told nothing. What is missing falls back to the status, never to the server's text.
+ */
 const BY_CODE: Record<string, string> = {
   Unauthenticated: 'Нужен действующий ключ доступа.',
   Unauthorized: 'Нужен действующий ключ доступа.',
@@ -147,8 +153,72 @@ const BY_CODE: Record<string, string> = {
   NotFound: 'Не найдено: возможно, это уже удалили.',
   SourceGone: 'Изображение страницы больше недоступно.',
   JobConflict: 'Действие уже неактуально — обновите страницу.',
+  JobQueueFull: 'Очередь обработки заполнена. Повторите через полминуты.',
+  Conflict: 'Действие уже неактуально — обновите страницу.',
   ValidationError: 'Проверьте введённые данные и повторите.',
+  UnprocessableEntity: 'Сервер не принял эти данные. Проверьте их и повторите.',
   StreamEnded: 'Ответ не пришёл. Попробуйте ещё раз.',
+  KeyConflict: 'Такое имя ключа уже занято — выберите другое.',
+  KeyInvalid: 'Ключ не сохранён: проверьте имя, права и срок.',
+  LayoutConflict: 'Страницу уже изменили в другом месте — откройте её заново.',
+  LayoutInvalid: 'Правка не сохранена: сервер не принял разметку страницы.',
+  RateLimited: 'Слишком много запросов подряд. Подождите минуту и повторите.',
+  ServiceUnavailable: 'Приложение не отвечает. Попробуйте ещё раз через минуту.',
+  ConfigError: 'Эта возможность не подключена в этой сборке.',
+  DeadlineExceeded: 'Ответ не успел прийти. Попробуйте ещё раз.',
+  PermanentError: 'Этот файл не удалось прочитать — повтор не поможет.',
+  PayloadTooLarge: 'Файл слишком большой.',
+  UnsupportedMediaType: 'Этот формат не поддерживается.',
+  MethodNotAllowed: 'Это действие здесь недоступно.',
+}
+
+/**
+ * The names a form calls the fields the server refused.
+ *
+ * A refusal arrives as a path in the wire's own spelling (`body.name`,
+ * `body.page.blocks.0.text`) with a complaint beside it written for a log — pydantic's
+ * "String should have at most 64 characters". The path is translated here and only the
+ * names are printed: a path this build has no word for leaves the general sentence alone,
+ * because a guess about somebody else's vocabulary is worse than "check the input".
+ */
+const FIELD_WORDS: Record<string, string> = {
+  name: 'Имя',
+  title: 'Название',
+  scopes: 'Права',
+  expires_at: 'Срок действия',
+  attrs: 'Метки',
+  page: 'Страница',
+  blocks: 'Блоки',
+  tables: 'Таблицы',
+  expected_revision: 'Версия страницы',
+  document_ids: 'Документы',
+  paths: 'Пути',
+  sources: 'Источники',
+  comment: 'Комментарий',
+  rating: 'Оценка',
+  action: 'Действие',
+}
+
+/** The field a path points at, without the wire's prefix or an index: `blocks.0.text`. */
+function fieldPath(path: string): string {
+  const parts = path.split('.').filter((part) => part !== '' && !/^\d+$/.test(part))
+  const head = parts[0]
+  const rest = head === 'body' || head === 'query' || head === 'path' ? parts[1] : head
+  return rest ?? ''
+}
+
+/**
+ * The refused fields this build has a word for, in the order the server listed them.
+ *
+ * Duplicates collapse: two complaints about one box are one thing to check.
+ */
+export function fieldWords(fields: ApiErrorFields): string[] {
+  const words = new Set<string>()
+  for (const path of Object.keys(fields)) {
+    const word = FIELD_WORDS[fieldPath(path)]
+    if (word) words.add(word)
+  }
+  return [...words]
 }
 
 const GENERIC = 'Не удалось выполнить действие. Попробуйте ещё раз.'
@@ -160,6 +230,12 @@ const GENERIC = 'Не удалось выполнить действие. Поп
  */
 export function describeError(error: unknown): string {
   if (!(error instanceof ApiError)) return GENERIC
+  // A refused form names the box it refused when the screen has a word for it: "check the
+  // input" alone sends the reader hunting through a form for the one field that is wrong.
+  if (error.code === 'ValidationError') {
+    const named = fieldWords(error.fields)
+    if (named.length > 0) return `Проверьте: ${named.map((word) => `«${word}»`).join(', ')}.`
+  }
   const byCode = BY_CODE[error.code]
   if (byCode) return byCode
   // A transport failure already carries a sentence written for a person.
@@ -172,13 +248,15 @@ export function describeError(error: unknown): string {
     case 404:
       return BY_CODE.NotFound ?? GENERIC
     case 409:
-      return BY_CODE.JobConflict ?? GENERIC
+      return BY_CODE.Conflict ?? GENERIC
     case 410:
       return BY_CODE.SourceGone ?? GENERIC
     case 413:
-      return 'Файл слишком большой.'
+      return BY_CODE.PayloadTooLarge ?? GENERIC
     case 415:
-      return 'Этот формат не поддерживается.'
+      return BY_CODE.UnsupportedMediaType ?? GENERIC
+    case 429:
+      return BY_CODE.RateLimited ?? GENERIC
     default:
       return GENERIC
   }

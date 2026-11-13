@@ -40,7 +40,8 @@ export function ReviewPanel({
   pages,
   corrected,
   onGoToPage,
-  onReindex,
+  next,
+  onReview,
   reindexed,
   reindexing,
 }: {
@@ -50,11 +51,16 @@ export function ReviewPanel({
   corrected: number
   /** A page is a place inside the document, so the list only moves the reader there. */
   onGoToPage: (index: number) => void
-  /** Rebuild the chunks from the corrected pages: the half of a correction search needs. */
-  onReindex?: () => void
+  /**
+   * The page the report still asks for, next after the one on screen (ADR-0109). Absent
+   * while a draft is open: another page must not cost the reader the one they are typing.
+   */
+  next?: number | null
+  /** Go to that page and open it for correction: one step, not a hunt through the list. */
+  onReview?: (index: number) => void
   /** How many chunks the last rebuild wrote; absent until one ran. */
   reindexed?: number | null
-  /** Rebuild is in flight: disable the button and say what is happening. */
+  /** Rebuild is in flight: say what is happening without offering a second trigger. */
   reindexing?: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -95,24 +101,20 @@ export function ReviewPanel({
           )}
         </p>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          {/* A correction changes the page and its citations at once; the chunks stay behind
-              until they are written again, and this is the only place that says so — next to
-              the number of pages it would rebuild from. */}
-          {corrected > 0 && onReindex ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onReindex}
-              disabled={reindexing}
-              data-review-reindex
-            >
-              {reindexing ? 'Пересобираю…' : 'Пересобрать фрагменты'}
-            </Button>
+          {reindexing ? (
+            <span role="status" className="text-caption text-ink-faint">
+              Обновляю поиск…
+            </span>
           ) : null}
           {reindexed != null ? (
             <span className="text-caption text-ink-faint" data-review-reindexed>
               фрагментов: <span className="numeric">{reindexed}</span>
             </span>
+          ) : null}
+          {next != null && onReview ? (
+            <Button variant="secondary" size="sm" onClick={() => onReview(next)} data-review-next>
+              Проверить страницу <span className="numeric">{next + 1}</span>
+            </Button>
           ) : null}
           {doubtful.length > 0 ? (
             <Button

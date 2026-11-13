@@ -1,8 +1,8 @@
-import { ErrorReport } from './ErrorReport'
 import type { InputHTMLAttributes, ReactNode } from 'react'
 
-import { describeError } from '@/lib/errors'
+export { ErrorNotice } from './ErrorNotice'
 import { buttonClass, HOVER_STEP, type ButtonProps } from './button'
+import { Icon, type IconName } from './icons'
 
 /**
  * The close affordance of a floating panel. It is a square target on a phone and a
@@ -48,6 +48,44 @@ export function Button({
 }: ButtonProps) {
   return (
     <button ref={ref} type={type} className={buttonClass({ variant, size, className })} {...rest} />
+  )
+}
+
+/** One box for icon-only actions. The glyph is 16px; the touch target stays 44px. */
+export function IconButton({
+  icon,
+  label,
+  title,
+  pressed,
+  busy = false,
+  variant = 'ghost',
+  size = 'sm',
+  disabled,
+  className = '',
+  ...rest
+}: Omit<ButtonProps, 'children' | 'aria-label'> & {
+  icon: IconName
+  label: string
+  pressed?: boolean
+  busy?: boolean
+}) {
+  return (
+    <Button
+      {...rest}
+      variant={variant}
+      size={size}
+      disabled={disabled || busy}
+      aria-label={label}
+      aria-pressed={pressed}
+      aria-busy={busy || undefined}
+      title={title ?? label}
+      className={`shrink-0 px-0 ${size === 'md' ? 'w-11 md:w-9' : 'w-11 md:w-8'} ${className}`}
+    >
+      <Icon
+        name={busy ? 'loading' : icon}
+        className={busy ? 'size-4 motion-safe:animate-spin' : 'size-4'}
+      />
+    </Button>
   )
 }
 
@@ -318,36 +356,6 @@ export function EmptyState({
       {title ? <Title className="font-serif text-title-sm text-ink">{title}</Title> : null}
       {children ? <p className="max-w-sm text-small leading-5 text-ink-soft">{children}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
-    </div>
-  )
-}
-
-export function ErrorNotice({
-  error,
-  title = 'Не удалось загрузить',
-  onRetry,
-}: {
-  error: unknown
-  title?: string
-  onRetry?: () => void
-}) {
-  return (
-    <div
-      role="alert"
-      className="rounded-control border border-rust/30 bg-rust-soft px-4 py-3 text-small"
-    >
-      <p className="font-medium text-rust">{title}</p>
-      <p className="mt-1 break-words text-ink-soft">
-        {typeof error === 'string' ? error : describeError(error)}
-      </p>
-      <ErrorReport error={error} />
-      {onRetry ? (
-        <div className="mt-3">
-          <Button variant="secondary" size="sm" onClick={onRetry}>
-            Повторить
-          </Button>
-        </div>
-      ) : null}
     </div>
   )
 }

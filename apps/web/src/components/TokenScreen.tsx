@@ -7,7 +7,7 @@ import { refreshSession } from '@/lib/session'
 import { describeError, isUnauthorized } from '@/lib/errors'
 import { setToken } from '@/lib/token'
 
-import { Button, Card } from './ui'
+import { Button, Card, IconButton } from './ui'
 
 /**
  * The gate. It appears only when the service rejects the stored credential, so a reader
@@ -73,26 +73,24 @@ export function TokenScreen() {
               value={value}
               onChange={(event) => setValue(event.target.value)}
               aria-label="Ключ доступа"
-              className="field bg-paper pr-16 font-mono"
+              className="field bg-paper pr-11 font-mono"
               placeholder="ключ доступа"
               aria-describedby={failure ? 'key-error' : undefined}
               aria-invalid={failure ? true : undefined}
             />
             {/* Only once there is something to check: an empty field has no paste to doubt. */}
             {value.length > 0 ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-pressed={revealed}
+              <IconButton
+                icon={revealed ? 'eyeOff' : 'eye'}
+                label={revealed ? 'Скрыть' : 'Показать'}
+                title={revealed ? 'Скрыть ключ доступа' : 'Показать ключ доступа'}
+                pressed={revealed}
                 onClick={() => {
                   setRevealed((current) => !current)
                   field.current?.focus()
                 }}
-                className="absolute inset-y-1 right-1"
-              >
-                {revealed ? 'Скрыть' : 'Показать'}
-              </Button>
+                className="absolute right-0 top-1/2 -translate-y-1/2"
+              />
             ) : null}
           </div>
           {failure ? (

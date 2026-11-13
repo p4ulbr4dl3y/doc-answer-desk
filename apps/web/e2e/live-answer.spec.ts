@@ -191,7 +191,7 @@ test('stopping a turn clears the live steps and keeps the question', async ({ pa
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
   await expect(looking(page)).toBeVisible()
 
-  // The button says the act; the sentence it would spell out is its title.
+  // The square names the act through its accessible name; the tooltip spells it out.
   await page.getByRole('button', { name: 'Стоп' }).click()
 
   await expect(looking(page)).toHaveCount(0)

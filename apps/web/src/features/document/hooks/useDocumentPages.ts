@@ -119,5 +119,8 @@ export function useDocumentPages({
     rasterProbe,
     scanAvailable,
     rasterBroken,
+    // The original is served for a PDF or a raster and refused for anything else; the
+    // menu offers the file only where the server can actually give it (ADR-0109).
+    originalAvailable: canHoldScan,
   }
 }

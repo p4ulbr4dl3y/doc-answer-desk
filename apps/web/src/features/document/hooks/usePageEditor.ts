@@ -5,6 +5,7 @@ import {
   useDeletePageLayout,
   usePutPageLayout,
   useRecognizeRegion,
+  useReindexDocument,
   useRereadPage,
   useThoroughReading,
 } from '@/api/queries'
@@ -36,6 +37,7 @@ export function usePageEditor({
   const rereadPage = useRereadPage(documentId)
   const thorough = useThoroughReading()
   const restoreLayout = useDeletePageLayout(documentId)
+  const reindex = useReindexDocument(documentId)
 
   /** One page at a time: a page is the unit a person corrects (ADR-0044). */
   const [editing, setEditing] = useState<number | null>(null)
@@ -86,6 +88,15 @@ export function usePageEditor({
   async function savePage(index: number, body: PageLayoutBody) {
     try {
       const layout = await putLayout.mutateAsync({ index, body })
+      if (layout.reindex_required) {
+        // The page is saved even when the search rebuild refuses; the refusal is printed
+        // beside the document and can be retried without losing the correction.
+        try {
+          await reindex.mutateAsync()
+        } catch {
+          // Rendered by the document screen through `reindexError`.
+        }
+      }
       return { saved: true as const, revision: layout.revision }
     } catch (error) {
       return { saved: false as const, error }
@@ -96,7 +107,7 @@ export function usePageEditor({
    * Read a rectangle of a scan.
    *
    * One gesture is one act: drawing the box asks the question, so there is no second
-   * «прочитать» to press. Nothing is written — the answer waits in `RegionRead` until a
+   * «прочитать» to press. Nothing is written — the answer waits in the scan pane until a
    * person puts it into the editor.
    */
   function readRegion(index: number, box: RegionBox) {
@@ -174,7 +185,14 @@ export function usePageEditor({
     const revision = correctionsByPage.get(index)?.revision ?? 0
     if (revision === 0) return undefined
     return async () => {
-      await restoreLayout.mutateAsync({ index, expectedRevision: revision })
+      const layout = await restoreLayout.mutateAsync({ index, expectedRevision: revision })
+      if (layout.reindex_required) {
+        try {
+          await reindex.mutateAsync()
+        } catch {
+          // Rendered by the document screen through `reindexError`.
+        }
+      }
       setEditing(null)
     }
   }
@@ -198,11 +216,15 @@ export function usePageEditor({
     dismissRegion,
     readAgain,
     restorePage,
-    saving: putLayout.isPending,
+    saving: putLayout.isPending || reindex.isPending,
     restoring: restoreLayout.isPending,
     rereading: rereadPage.isPending,
     rereadLabel: rereadPageLabel(thorough),
     rereadTitle: rereadPageTitle(thorough),
+    reindexing: reindex.isPending,
+    reindexed: reindex.data?.chunks ?? null,
+    reindexError: reindex.error,
+    retryReindex: () => reindex.mutate(),
     recognizing: recognize.isPending,
     recognizeData: recognize.data,
     recognizeError: recognize.error,

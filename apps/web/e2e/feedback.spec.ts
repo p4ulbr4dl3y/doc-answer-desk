@@ -61,7 +61,13 @@ test('a user explicitly submits feedback for one saved answer', async ({ page })
     return route.fulfill({ json: { id: 1 } })
   })
   await page.goto('/chat/s1')
-  await page.getByRole('button', { name: 'Полезно' }).click()
+  const helpful = page.getByRole('button', { name: 'Полезно' })
+  await helpful.click()
+  await expect(helpful).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Есть проблема' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
   await expect(page.getByText(/проверяющий получит этот вопрос/)).toBeVisible()
   expect(body).toBeNull()
   await page.getByRole('button', { name: 'Отправить отзыв' }).click()

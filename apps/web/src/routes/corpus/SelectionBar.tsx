@@ -1,36 +1,24 @@
 import { ConfirmInline } from '@/components/ConfirmInline'
 import { Button } from '@/components/ui'
 import { documentsLabel } from '@/lib/format'
-import { BOUNDS } from '@/lib/wire'
 
 /**
  * The bar that appears when rows are selected: what is picked on the left, what can be
  * done with it on the right, one edge per question.
  *
  * It is its own surface because it is the one part of the list that is not the list: a
- * bulk act, its two-step confirmation and the tag form that belongs to it. The list stays
- * a list, and the bar grows here when a second bulk act appears.
+ * bulk act and its two-step confirmation. The list stays a list.
  */
 export function SelectionBar({
   count,
   inset,
   canEdit,
   busy,
-  tagsOpen,
-  onTagsOpen,
   confirm,
   onConfirmDelete,
   onDelete,
-  adoptable,
-  onAdopt,
   onAsk,
   onClear,
-  tagKey,
-  tagValue,
-  onTagKey,
-  onTagValue,
-  onAssignTag,
-  assignable,
   error,
 }: {
   count: number
@@ -38,27 +26,12 @@ export function SelectionBar({
   inset: number
   canEdit: boolean
   busy: boolean
-  tagsOpen: boolean
-  onTagsOpen: (open: boolean) => void
   confirm: boolean
   onConfirmDelete: (open: boolean) => void
   /** Enqueue the selected documents as one job. */
   onDelete: () => void
-  /**
-   * How many of the selected documents have a heading nobody adopted yet. The act is offered
-   * only then, and it says how many names it changes when that is not the whole selection.
-   */
-  adoptable: number
-  /** Name those documents by the heading the OCR read in each (ADR-0091). */
-  onAdopt: () => void
   onAsk: () => void
   onClear: () => void
-  tagKey: string
-  tagValue: string
-  onTagKey: (value: string) => void
-  onTagValue: (value: string) => void
-  onAssignTag: () => void
-  assignable: boolean
   error: string | null
 }) {
   return (
@@ -74,12 +47,7 @@ export function SelectionBar({
           edge per question. The destructive action is the second step of a two-step
           confirm, so it can stand next to the primary without a separator between them.
         */}
-      <div
-        className="flex flex-wrap items-center gap-x-2 gap-y-1.5"
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && tagsOpen) onTagsOpen(false)
-        }}
-      >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <p className="text-small font-medium text-ink">
           Выбрано: <span className="numeric">{documentsLabel(count)}</span>
         </p>
@@ -105,43 +73,10 @@ export function SelectionBar({
           <div className="ml-auto flex flex-wrap items-center gap-2 max-md:w-full">
             {canEdit ? (
               <Button
-                variant="ghost"
-                size="sm"
-                aria-expanded={tagsOpen}
-                onClick={() => {
-                  onTagsOpen(!tagsOpen)
-                  // Two intents never share the bar: a delete confirm is not a place
-                  // to type a tag.
-                  onConfirmDelete(false)
-                }}
-                disabled={busy}
-                // Open is the same step the rows take, not the page ground: a pressed
-                // control painted with `bg-paper` digs a hole in the card in the dark theme.
-                className={tagsOpen ? 'bg-rule/60 text-ink' : ''}
-              >
-                Теги
-              </Button>
-            ) : null}
-            {canEdit && adoptable > 0 ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={onAdopt}
-                disabled={busy}
-                title="Названием станет заголовок, распознанный в самом документе"
-              >
-                {adoptable === count
-                  ? 'Назвать по заголовку'
-                  : `Назвать по заголовку (${adoptable})`}
-              </Button>
-            ) : null}
-            {canEdit ? (
-              <Button
                 variant="quietDanger"
                 size="sm"
                 onClick={() => {
                   onConfirmDelete(true)
-                  onTagsOpen(false)
                 }}
                 disabled={busy}
               >
@@ -154,52 +89,6 @@ export function SelectionBar({
           </div>
         )}
       </div>
-
-      {/*
-          A form, not a caption: every field gets its label above it and its own line,
-          and the row is as wide as its controls — nothing stretches into the empty
-          half of the bar.
-        */}
-      {canEdit && tagsOpen ? (
-        <form
-          className="mt-2 flex flex-wrap items-end gap-2 border-t border-rule pt-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            onAssignTag()
-          }}
-        >
-          <label className="block w-full text-caption text-ink-soft md:w-40">
-            Тег
-            <input
-              autoFocus
-              value={tagKey}
-              onChange={(event) => onTagKey(event.target.value)}
-              placeholder="коллекция"
-              maxLength={BOUNDS.maxDocumentAttrChars}
-              className="field mt-1 block w-full"
-            />
-          </label>
-          <label className="block w-full text-caption text-ink-soft md:w-40">
-            Значение
-            <input
-              value={tagValue}
-              onChange={(event) => onTagValue(event.target.value)}
-              placeholder="2026"
-              maxLength={BOUNDS.maxDocumentAttrChars}
-              className="field mt-1 block w-full"
-            />
-          </label>
-          <Button
-            type="submit"
-            variant="secondary"
-            size="sm"
-            disabled={!assignable}
-            className="max-md:w-full"
-          >
-            Назначить
-          </Button>
-        </form>
-      ) : null}
 
       {error ? (
         <p role="alert" className="text-caption text-rust">
