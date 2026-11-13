@@ -21,8 +21,11 @@ options:
   ocr: {languages: [ru, en], bbox: true, tables: true}
   chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
   embed: {batch: 32}
-  retrieve: {k: 40, mode: dense}
-  rerank: {top_n: 8}
+  # hybrid retrieval (BM25 + Giga dense, RRF) won every retrieval eval: dev R@10
+  # 0.916 vs 0.760 dense. rerank top_n=15 is the measured sweet spot (R@10 0.923,
+  # ~1s); 40 is slower and worse. See docs/experiments/2026-11-09-*.md.
+  retrieve: {k: 40, mode: hybrid, rrf_k: 60}
+  rerank: {top_n: 15}
   answer:
     max_citations: 5
     prompt: cite_v1
