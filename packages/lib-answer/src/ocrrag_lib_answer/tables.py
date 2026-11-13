@@ -119,9 +119,10 @@ class _TableParser(HTMLParser):
         elif tag_lower == "br":
             if self._current_cell_chunks is not None:
                 self._current_cell_chunks.append("\n")
-        elif tag_lower == "p":
-            if self._current_cell_chunks is not None and self._current_cell_chunks:
-                self._current_cell_chunks.append("\n")
+        elif (
+            tag_lower == "p" and self._current_cell_chunks is not None and self._current_cell_chunks
+        ):
+            self._current_cell_chunks.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         tag_lower = tag.lower()

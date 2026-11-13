@@ -197,9 +197,12 @@ def _class_tokens(node: ast.ClassDef) -> list[str]:
             target = statement.targets[0]
             if isinstance(target, ast.Name) and isinstance(statement.value, ast.Constant):
                 tokens.append(str(statement.value.value))
-        elif isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
-            if isinstance(statement.value, ast.Constant):
-                tokens.append(str(statement.value.value))
+        elif (
+            isinstance(statement, ast.AnnAssign)
+            and isinstance(statement.target, ast.Name)
+            and isinstance(statement.value, ast.Constant)
+        ):
+            tokens.append(str(statement.value.value))
     if not tokens:
         raise Unreadable(f"{node.name}: a class with no string members is not a token set")
     return tokens
