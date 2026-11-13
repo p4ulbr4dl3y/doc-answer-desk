@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from ocrrag_core import Citation, Hit
 
 from .citations import CITATION_RE, citation_markers, resolve_citations
+from .terms import query_terms
 
 #: A number as a reader writes it: `30,29`, `1 234`, `2027`, `(1 367 565)`.
 NUMBER_RE = re.compile(r"(?<![\w/])\d[\d\s\u00a0\u202f.,]*\d?(?![\w/])")
@@ -121,6 +122,35 @@ class Grounding:
     repaired: bool = False
 
 
+#: One in four content words is the floor: a fragment that shares less is about another
+#: question, while a table answer often matches only the row label and one header word.
+MIN_QUERY_COVERAGE = 0.25
+#: The model sometimes writes a refusal in prose without setting the flag: "в фрагментах
+#: не найдено...". A factual answer with no numbers and this framing is a refusal, not a
+#: claim; the pattern is question-answer grammar, not corpus vocabulary.
+NO_DATA_RE = re.compile(
+    r"\b(?:не\s+найден[оаы]|нет\s+(?:информации|данных|сведений)|не\s+содержится|"
+    r"не\s+указан[оаы]|не\s+упоминается|отсутству(?:ет|ют)\s+(?:информация|сведения|данные))\b",
+    re.IGNORECASE,
+)
+
+
+def _query_coverage(query: str, cited_texts: Sequence[str]) -> float | None:
+    """Share of the question's content words that the cited fragments actually contain.
+
+    An answer can quote a real number from a real fragment and still be about another
+    question: a document may mention the asked entity in passing while the value comes
+    from a neighbouring row or an unrelated table. The check is the cheapest signal that
+    separates "the fragment answers this question" from "the fragment merely shares a
+    word with it"; the threshold is a policy constant, not a corpus list.
+    """
+    terms = tuple(dict.fromkeys(query_terms(query)))
+    if len(terms) < 2:
+        return None
+    joined = " ".join(cited_texts).casefold().replace("ё", "е")
+    return sum(1 for term in terms if term in joined) / len(terms)
+
+
 def ground_answer(
     text: str,
     citations: Sequence[Citation],
@@ -182,6 +212,15 @@ def ground_answer(
             return Grounding(text=REFUSAL_TEXT, citations=(), refused=True, status=status)
         cited = set(citation_markers(text))
         citations = [item for item in citations if item.chunk_id in cited]
+
+    if not number_set(text) and NO_DATA_RE.search(text):
+        return Grounding(text=REFUSAL_TEXT, citations=(), refused=True, status="no_data")
+
+    coverage = _query_coverage(query, citation_texts(citations, seen, earlier))
+    if coverage is not None and coverage < MIN_QUERY_COVERAGE:
+        step = f"coverage:{coverage:.2f}"
+        status = f"{status};{step}" if status != "ok" else step
+        return Grounding(text=REFUSAL_TEXT, citations=(), refused=True, status=status)
 
     names = verify_entities(text, citation_texts(citations, seen, earlier), query=query)
     if names.changed:
