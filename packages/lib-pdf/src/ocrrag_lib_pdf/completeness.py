@@ -126,6 +126,6 @@ def raster_coverage_reason(data: bytes, doc: Document, max_uncovered: float = 0.
             boxes += 1
     if not boxes:
         return "coverage_unavailable"
-    covered = list(mask.getdata())
+    covered = list(mask.get_flattened_data())
     missing = sum(foreground and not hit for foreground, hit in zip(ink, covered, strict=True))
     return "uncovered_foreground" if missing / count > max_uncovered else ""
