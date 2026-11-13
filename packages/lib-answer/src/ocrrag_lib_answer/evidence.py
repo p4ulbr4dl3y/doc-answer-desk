@@ -162,9 +162,7 @@ def constraints(query: str) -> Constraints:
     )
     lower = prose.casefold().replace("ё", "е")
     units = tuple(
-        names[0]
-        for names, _ in UNIT_FAMILIES
-        if any(_has_unit(lower, alias) for alias in names)
+        names[0] for names, _ in UNIT_FAMILIES if any(_has_unit(lower, alias) for alias in names)
     )
     terms = tuple(
         dict.fromkeys(
@@ -199,9 +197,7 @@ def _unit_ok(row: str, unit: str) -> bool:
 
 
 def _date_set(text: str) -> set[str]:
-    return {
-        f"{m.group(1)}.{m.group(2)}.{m.group(3)}" for m in DATE_RE.finditer(text or "")
-    }
+    return {f"{m.group(1)}.{m.group(2)}.{m.group(3)}" for m in DATE_RE.finditer(text or "")}
 
 
 def _plain_row(row: str) -> str:
@@ -210,11 +206,7 @@ def _plain_row(row: str) -> str:
 
 def _term_hits(row: str, terms: Sequence[str]) -> int:
     lower = _plain_row(row).casefold().replace("ё", "е")
-    return sum(
-        1
-        for term in terms
-        if re.sub(r"\s+", " ", term).strip() in lower
-    )
+    return sum(1 for term in terms if re.sub(r"\s+", " ", term).strip() in lower)
 
 
 def _required_terms(terms: Sequence[str]) -> int:
@@ -235,10 +227,7 @@ def _rows(texts: Sequence[str]) -> list[str]:
 
 def _candidate_rows(candidates: Mapping[str, str]) -> list[tuple[str, str]]:
     return [
-        (chunk_id, row)
-        for chunk_id, text in candidates.items()
-        if text
-        for row in _rows([text])
+        (chunk_id, row) for chunk_id, text in candidates.items() if text for row in _rows([text])
     ]
 
 
@@ -256,9 +245,7 @@ def _row_supports(row: str, numbers: set[str], query: Constraints) -> bool:
             return False
     if query.units and not all(_unit_ok(row, unit) for unit in query.units):
         return False
-    return not (
-        query.terms and _term_hits(row, query.terms) < _required_terms(query.terms)
-    )
+    return not (query.terms and _term_hits(row, query.terms) < _required_terms(query.terms))
 
 
 def _cells(row: str) -> list[tuple[str, str, str]]:
@@ -318,17 +305,14 @@ def _column_supports(number: str, query: Constraints, text: str) -> bool:
                     if query.dates and not (_date_set(label) & set(query.dates)):
                         continue
                     if query.years and not (
-                        {match.group(1) for match in YEAR_RE.finditer(label)}
-                        & set(query.years)
+                        {match.group(1) for match in YEAR_RE.finditer(label)} & set(query.years)
                     ):
                         continue
-                    if any(
-                        not _unit_ok(label + " " + row, unit) for unit in query.units
-                    ):
+                    if any(not _unit_ok(label + " " + row, unit) for unit in query.units):
                         continue
-                    if query.terms and _term_hits(
-                        label + " " + row, query.terms
-                    ) < len(query.terms):
+                    if query.terms and _term_hits(label + " " + row, query.terms) < len(
+                        query.terms
+                    ):
                         continue
                     return True
     return False
@@ -342,9 +326,7 @@ def _query_numbers(query: Constraints) -> set[str]:
     return out
 
 
-def _chunk_supports(
-    numbers: set[str], query: Constraints, rows: Sequence[str], text: str
-) -> bool:
+def _chunk_supports(numbers: set[str], query: Constraints, rows: Sequence[str], text: str) -> bool:
     """Every value needs a row of this chunk that also carries the query constraints.
 
     A period is often in a caption or a header row, not in the body row that holds the
@@ -358,16 +340,11 @@ def _chunk_supports(
     if query.dates and not all(date in _date_set(text) or date in text for date in query.dates):
         return False
     multi_period = len(set(YEAR_RE.findall(text))) > 1 or len(_date_set(text)) > 1
-    row_demand = (
-        query
-        if multi_period
-        else Constraints(units=query.units, terms=query.terms)
-    )
+    row_demand = query if multi_period else Constraints(units=query.units, terms=query.terms)
     required = numbers - _query_numbers(query)
     for number in required:
         if any(
-            number in number_set(row) and _row_supports(row, {number}, row_demand)
-            for row in rows
+            number in number_set(row) and _row_supports(row, {number}, row_demand) for row in rows
         ):
             continue
         if _column_supports(number, query, text):

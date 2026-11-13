@@ -42,9 +42,7 @@ def _expanded_rows(table: TableData) -> tuple[str, list[str]]:
         header_count += 1
     header_cells = []
     for values in grid[:header_count]:
-        cells = "".join(
-            f"<th>{html.escape(value, quote=False)}</th>" for value in values
-        )
+        cells = "".join(f"<th>{html.escape(value, quote=False)}</th>" for value in values)
         header_cells.append(f"<tr>{cells}</tr>")
     body = []
     for values in grid[header_count:]:
@@ -80,5 +78,3 @@ def _table_row_parts(
                 return None
             parts.append(part)
     return parts or None
-
-
