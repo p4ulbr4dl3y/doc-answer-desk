@@ -207,14 +207,15 @@ retrieval/answerer выбрал не ту строку таблицы, verifier 
 Все три прогона — Qwen3-1.7B-DPO, `temperature=0`, `seed=42`, `top_k=1`,
 `enable_thinking=false`, `escalation=off`.
 
-| Метрика | old baseline | original chunks + contract | row chunks + contract |
-|---|---:|---:|---:|
-| answered, table | 0.971 | 0.928 | 0.899 |
-| numeric exact, table | 0.565 [0.486, 0.645] | 0.573 [0.493, 0.652] | **0.406 [0.326, 0.486]** |
-| numeric grounded, table | 0.739 [0.667, 0.812] | 0.710 [0.630, 0.783] | **0.478 [0.399, 0.558]** |
-| unsupported number, table | 0.022 | 0.051 | 0.044 |
-| refusal correct, all | 0.807 | 0.828 | 0.828 |
-| refusal correct, `type=refusal` | 0.580 [0.480, 0.670] | 0.690 [0.600, 0.780] | **0.730 [0.640, 0.810]** |
+| Метрика | old baseline | original + contract | original + fixed contract | row chunks + contract |
+|---|---:|---:|---:|---:|
+| answered, table | 0.971 | 0.928 | **0.964** | 0.899 |
+| numeric exact, table | 0.565 [0.486, 0.645] | 0.573 [0.493, 0.652] | 0.580 [0.500, 0.659] | **0.406 [0.326, 0.486]** |
+| numeric grounded, table | 0.739 [0.667, 0.812] | 0.710 [0.630, 0.783] | 0.739 [0.667, 0.804] | **0.478 [0.399, 0.558]** |
+| unsupported number, table | 0.022 | 0.051 | **0.014** | 0.044 |
+| refusal correct, all | 0.807 | 0.828 | 0.828 | 0.828 |
+| refusal correct, `type=refusal` | 0.580 [0.480, 0.670] | 0.690 [0.600, 0.780] | 0.640 [0.550, 0.730] | **0.730 [0.640, 0.810]** |
+| false refusal, answerable table | 0.029 | 0.072 | **0.036** | 0.101 |
 
 `old baseline` — старые ответы по заранее retrieved чанкам (`clean.qwen`),
 `original chunks + contract` — тот же eval-пайплайн и тот же contract, но без
@@ -226,16 +227,25 @@ row chunks; только эта пара изолирует эффект chunkin
 размывает контекст wide-таблиц и забивает top-40 одинаковыми строками; reranker
 не поднимает нужную строку. Гейт `table exact ≥0.70` не пройден (0.406).
 
-**Что дал evidence contract:** `type=refusal` вырос с 0.580 до 0.690 на
-original chunks (+11 пп): контракт действительно режет ответы без года/строки.
-Но false refusal на answerable table вырос с 2.9% до 7.2%: 10 корректных
-ответов потеряны, потому что verifier не нашёл число/год в **выбранной**
-цитате. Гейт `near-miss refusal ≥0.90` не пройден (0.730).
+**Что дал evidence contract:** на original chunks `type=refusal` вырос с
+0.580 до 0.690 (+11 пп), но false refusal на answerable table вырос с 2.9% до
+7.2%: 10 корректных ответов потеряны, потому что verifier не нашёл число/год в
+**выбранной** цитате.
+
+**Что дал фикс contract:** отказов на answerable table стало **3.6%** (5 вместо
+10); вернулись 4 корректных точных ответа (`rv2-219`, `rv2-284`, `rv2-289`,
+`rv2-297`) и 1 неверный (`rv2-269`). `numeric grounded` вернулся к baseline
+0.739, `unsupported number` — 0.014. Но near-miss `type=refusal` просел с 0.690
+до 0.640: контракт пропустил 5 ответов, которые должен был отклонить. Итоговый
+`refusal correct` не изменился (0.828): 5 табличных вопросов перестали быть
+отказами, но 5 near-miss перестали быть отказами неправильно. Гейт
+`near-miss refusal ≥0.90` всё ещё не пройден.
 
 **Решение:** `table_row_chunks` остаётся выключенным по умолчанию; в прод не
-включать. Evidence contract оставлен как экспериментальный слой, но без
-отдельного флага он не должен считаться готовым к прод-конфигу: сначала нужно
-снизить false refusal, иначе answerable-таблица теряет 7% ответов.
+включать. Evidence contract оставлен как экспериментальный слой: отказов на
+answerable table стало 3.6%, но near-miss просел, а суммарный отказ не
+улучшился. Включать в прод только после row-level выбора цитаты и отдельного
+гейта на пропущенные near-miss.
 
 **Разбор false refusal.** 10 потерь на original chunks проверены на тех же
 чанках: 6 из 10 содержали правильное число в top-40, но contract его вырезал.
@@ -248,14 +258,17 @@ original chunks (+11 пп): контракт действительно реже
   теперь пробует и прямой индекс, и сдвиг, а не предполагает, где пропущены
   ячейки.
 
-Синтетическая проверка на реальных чанках: `rv2-219` и `rv2-297` теперь
-сохраняются. Остальные 4 — не баг contract: у `rv2-222`/`rv2-269` года запроса
-нет в top-40, у `rv2-289` числа `44` нет в чанке отдельным числом (совпадение
-подстроки с `144`/`348`). Им нужен caption/period в chunk payload, а не
-ослабление проверки. Метрики после фикса **не перемерялись**: стенд Colab
-завершил сессию (`assignments: []`), нужен новый claim и прогон 238 dev.
+Синтетическая проверка на реальных чанках предсказала сохранение
+`rv2-219`/`rv2-297`, но полный прогон дал другой расклад: из 10 потерь
+вернулись 5 (`rv2-219`, `rv2-269`, `rv2-284`, `rv2-289`, `rv2-297`), остались
+`rv2-222`, `rv2-240`, `rv2-248`, `rv2-329`, `rv2-332`. Для `rv2-222`/`rv2-240`
+года запроса нет в top-40; `rv2-248` — тот же случай; `rv2-289` подтвердил
+substring-проблему (`44` внутри `144`/`348`). Им нужен caption/period в chunk
+payload, а не ослабление проверки. Полный прогон 238 dev после фикса:
+`runs/dev-original.fix.*`.
 
-Артефакты: `runs/dev-baseline.*`, `runs/dev-original.*`, `runs/dev-rowchunks.*`,
+Артефакты: `runs/dev-baseline.*`, `runs/dev-original.*`,
+`runs/dev-original.fix.*`, `runs/dev-rowchunks.*`,
 `sets/dev-table-refusal.jsonl`, `sets/dev-table-refusal.noevidence.jsonl`,
 `specs/prod-bench-rowchunks-colab.yaml`. Namespace row chunks:
 `ocrrag-plain-corpus-v2_uocr2-q4km-ru-v2-20261106_giga_1024_5a379824`.
@@ -379,6 +392,8 @@ Paddle на двух деградированных страницах (`rotated
 | near-miss refusal | ≥0.90 | 0.580 (type refusal; all 0.894) | FAIL |
 | dev table exact, row chunks | ≥0.70 | 0.406 | FAIL |
 | dev near-miss refusal, row chunks | ≥0.90 | 0.730 | FAIL |
+| dev отказано на answerable table, fixed contract | ≤0.05 | 0.036 | PASS |
+| dev near-miss refusal, fixed contract | ≥0.90 | 0.640 | FAIL |
 | OOD refusal | ≥0.95 | 0.633 | FAIL |
 | false refusal answerable | ≤0.05 | 0.019 | PASS |
 | multi-hop both docs top-40 | ≥0.90 | 1.000 | PASS |
@@ -410,8 +425,9 @@ OOD, а latency в 6 раз выше интерактивного порога. 
    вопроса разрешать ответ только если число стоит в той же строке, что
    `row_key`/год/единица из запроса; иначе отказ. Проверка года/периода и
    row-label — детерминированная, в `lib-answer`, не промптом. Проверено:
-   `type=refusal` 0.580→0.690 (+11 пп), но false refusal 2.9%→7.2%; без
-   row-level выбора цитаты контракт режет корректные ответы.
+   `type=refusal` 0.580→0.640 (+6 пп), отказов на answerable table 2.9%→3.6%;
+   near-miss всё ещё 0.640, поэтому без row-level выбора цитаты контракт не
+   годится для прода.
 3. **OOD fail-closed.** Нет цитаты с пересечением сущностей запроса → отказ;
    запретить ответ по параметрической памяти. Порог retrieval-margin + negative
    tests на «Сидней/Франция/кислород/азот-47». Цель — 0.95 OOD.
@@ -439,7 +455,7 @@ OOD, а latency в 6 раз выше интерактивного порога. 
 | table numeric exact | 0.484 | 0.75–0.85 | row-level retrieval/rerank + evidence check (row chunks без этого дали −16.7 пп) |
 | fact numeric exact | 0.725 | 0.85 | 4B/8B или SFT на grounded ответах; citation-first промпт |
 | numeric grounded | 0.743 | 0.90 | verifier + row context; цитировать только подтверждающий чанк |
-| near-miss refusal | 0.580 | 0.90 | year/row/unit consistency даёт 0.730; нужен ещё row selection и fail-closed OOD |
+| near-miss refusal | 0.580 | 0.90 | year/row/unit consistency даёт 0.640; нужен ещё row selection и fail-closed OOD |
 | OOD refusal | 0.633 | 0.95 | entity overlap + margin + запрет параметрической памяти |
 | multi-hop facts | 0.170 | 0.75 | planner + per-subquestion retrieval + coverage gate |
 | Recall@10 lower CI | 0.875 | 0.90 | row-index для таблиц, fusion, rerank на row-level |
@@ -462,7 +478,8 @@ OOD, а latency в 6 раз выше интерактивного порога. 
 - `runs/stress-sample.qwen.*` — 120 ответов;
 - `runs/consistency.det3.json` — c=1; `runs/consistency.det2.json` — c=2;
 - `runs/load.qwen.json` — c=1/4;
-- `runs/dev-baseline.*`, `runs/dev-original.*`, `runs/dev-rowchunks.*` — dev-срез
+- `runs/dev-baseline.*`, `runs/dev-original.*`, `runs/dev-original.fix.*`,
+  `runs/dev-rowchunks.*` — dev-срез
   row chunks и evidence contract (238 вопросов);
 - `sets/dev-table-refusal.jsonl`, `sets/dev-table-refusal.noevidence.jsonl`,
   `specs/prod-bench-rowchunks-colab.yaml` — входные данные и спека P0/P1.
