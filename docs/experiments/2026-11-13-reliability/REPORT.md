@@ -335,6 +335,7 @@ answerable table 3.6%→4.35% — ещё проходит гейт ≤5%, но �
 |---|---:|---|---|
 | refusal correct, baseline | 0.633 | [0.517, 0.750] | FAIL (<0.95) |
 | refusal correct, coverage + no-data | **0.770** | [0.672, 0.869] | FAIL (<0.95) |
+| refusal correct, coverage + semantic `support` | **0.902** | [0.802, 0.954] | FAIL (<0.95) |
 
 В baseline 22 из 60 — ложные ответы. Часть ловится entity-check (`Сидней`,
 `Франция`, `кислород`), часть проходит, потому что модель цитирует случайный
@@ -344,6 +345,25 @@ answerable table 3.6%→4.35% — ещё проходит гейт ≤5%, но �
 Coverage-гейт снизил ложные ответы до 14 из 61, но не закрыл OOD: оставшиеся
 ответы лексически покрывают вопрос и цитируют реальный фрагмент, просто не тот,
 который нужен. Это дефект проверки смысла, а не порога.
+
+### Semantic verifier, probe (OOD)
+
+Отдельный offline probe: reranker `ru-reranker-edge-150m` на паре
+«вопрос ↔ цитируемый чанк», порог выбран только на dev (false refusal ≤5%),
+OOD в настройке не участвовал. Подробности — `semantic-verifier.md`.
+
+| Сигнал | OOD AUC (vs clean) | dev AUC |
+|---|---:|---:|
+| текст ответа | 0.699 | 0.813 |
+| `support = min(answer, cite_max)` | **0.945** | 0.704 |
+| `answer + cite_max` | 0.958 | 0.811 |
+
+Сигнал цитат реален: `support` ловит **8 из 14** OOD-ложных ответов, OOD
+refusal 0.902, clean false refusal 10/357 = 2.8%. Но этого мало для прода:
+OOD 0.902 < 0.95, dev false refusal на answerable table становится 8/138 =
+5.8% (добавляются 2 отказа), near-miss ловится только 5/30 (0.75). Порог не
+подкручиваю. Следующий рычаг — NLI/entailment или композитный гейт поверх
+высокого coverage, а не ещё один rerank-порог.
 
 ### Multi-hop (48; 47 в numeric)
 
@@ -460,6 +480,9 @@ Paddle на двух деградированных страницах (`rotated
 | dev false refusal answerable table, coverage gate | ≤0.05 | 0.0435 | PASS |
 | OOD refusal | ≥0.95 | 0.633 | FAIL |
 | OOD refusal, coverage gate | ≥0.95 | 0.770 | FAIL |
+| OOD refusal, coverage + semantic support | ≥0.95 | 0.902 | FAIL |
+| dev false refusal answerable, coverage + semantic support | ≤0.05 | 0.058 | FAIL |
+| dev near-miss refusal, coverage + semantic support | ≥0.90 | 0.750 | FAIL |
 | false refusal answerable | ≤0.05 | 0.019 | PASS |
 | multi-hop both docs top-40 | ≥0.90 | 1.000 | PASS |
 | multi-hop both facts | ≥0.75 | 0.170 | FAIL |
@@ -472,9 +495,10 @@ Paddle на двух деградированных страницах (`rotated
 
 **Вердикт: NOT PRODUCTION-READY.** Retrieval близок к порогу, OCR-движок
 силён, verifier резко улучшил заземление чисел: near-miss 0.640→0.700, OOD
-0.633→0.770, false refusal на answerable table 4.35% (PASS). Но answerer не
+0.633→0.902 после semantic-пробы, false refusal на answerable table 4.35%
+(PASS), но semantic-слой поднимает его до 5.8% и не закрывает OOD. Answerer не
 выбирает нужную строку таблицы (table exact 0.543 после гейта), не решает
-multi-hop (0.170), не проходит near-miss/OOD (0.700/0.770 против 0.90/0.95), а
+multi-hop (0.170), не проходит near-miss/OOD (0.700/0.902 против 0.90/0.95), а
 latency в 6 раз выше интерактивного порога. Это дефекты контракта ответа и
 retrieval-представления таблиц, а не повод ослабить пороги.
 
@@ -496,10 +520,12 @@ retrieval-представления таблиц, а не повод ослаб
    near-miss всё ещё 0.640, поэтому без semantic row/column selection контракт
    не годится для прода. Coverage-гейт поднял near-miss до 0.700 и overall refusal
    до 0.849, но table exact упал до 0.543, а OOD — только 0.770.
-3. **OOD fail-closed.** Coverage-гейт (0.25 + no-data) уже проверен: 0.633→0.770,
-   цель 0.95 не достигнута. Нужен semantic verifier: NLI или кросс-энкодер
-   вопрос-ответ, плюс проверка поддержки на уровне строки, а не чанка. Negative
-   tests на «Сидней/Франция/кислород/азот-47» остаются.
+3. **OOD fail-closed.** Coverage-гейт (0.25 + no-data) дал 0.633→0.770;
+   semantic reranker на цитатах — 0.902 (AUC 0.945), но добавляет false refusal
+   до 5.8% на dev и не ловит 6 OOD-ответов. Цель 0.95 не достигнута. Нужен
+   NLI/entailment вопрос↔ответ или композитный гейт поверх высокого coverage,
+   плюс проверка поддержки на уровне строки. Negative tests на
+   «Сидней/Франция/кислород/азот-47» остаются.
 4. **Multi-hop planner.** Декомпозиция на подвопросы (temp 0), отдельный
    retrieval на каждый, проверка покрытия обоих evidence; ответ только при
    покрытии. Сейчас top-40 находит оба документа (1.000), но answerer отвечает
@@ -525,7 +551,7 @@ retrieval-представления таблиц, а не повод ослаб
 | fact numeric exact | 0.725 | 0.85 | 4B/8B или SFT на grounded ответах; citation-first промпт |
 | numeric grounded | 0.743 | 0.90 | verifier + row context; цитировать только подтверждающий чанк |
 | near-miss refusal | 0.700 | 0.90 | year/row/unit consistency 0.640 + coverage 0.700; нужен row selection и semantic fail-closed |
-| OOD refusal | 0.770 | 0.95 | coverage 0.770; semantic verifier вопрос-ответ + поддержка на уровне строки |
+| OOD refusal | 0.902 | 0.95 | coverage 0.770 + semantic reranker 0.902; false refusal dev 5.8%; нужен NLI/композитный гейт |
 | multi-hop facts | 0.170 | 0.75 | planner + per-subquestion retrieval + coverage gate |
 | Recall@10 lower CI | 0.875 | 0.90 | fusion и rerank на уровне колонки; row-index отклонён (recall@20 0.746) |
 | p95 c=4 | 47.2 s | ≤8 s | batch rerank, context/hits down, streaming, more slots |
@@ -554,6 +580,8 @@ retrieval-представления таблиц, а не повод ослаб
 - `runs/ood.gate2.*` — OOD с coverage/no-data гейтом (61 вопрос);
 - `runs/row-recall.*`, `runs/row-rerank.*`, `runs/row-lexical.json` —
   row-level probe (138 table-вопросов), подробности в `row-retrieval.md`;
+- `runs/semantic-probe.*` — semantic verifier (OOD/dev/clean), подробности в
+  `semantic-verifier.md`;
 - `sets/dev-table-refusal.jsonl`, `sets/dev-table-refusal.noevidence.jsonl`,
   `specs/prod-bench-rowchunks-colab.yaml` — входные данные и спека P0/P1.
 
