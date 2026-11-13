@@ -66,3 +66,5 @@ data/corpora/
 
 # row-level probe: intermediate index, rebuild with row_probe.py --build
 docs/experiments/2026-11-13-reliability/runs/row-index.jsonl
+docs/experiments/2026-11-13-reliability/runs/nli-pairs.jsonl
+docs/experiments/2026-11-13-reliability/runs/nli-row-pairs.jsonl

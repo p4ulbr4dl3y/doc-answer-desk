@@ -337,6 +337,7 @@ answerable table 3.6%→4.35% — ещё проходит гейт ≤5%, но �
 | refusal correct, coverage + no-data | **0.770** | [0.672, 0.869] | FAIL (<0.95) |
 | refusal correct, coverage + semantic `support` | **0.902** | [0.802, 0.954] | FAIL (<0.95) |
 | refusal correct, coverage + reverse `combined_mean` | **0.984** | [0.913, 0.997] | FAIL (dev false refusal 5.8%) |
+| refusal correct, coverage + NLI `nli_max` | 0.787 | [0.669, 0.871] | FAIL (<0.95) |
 
 В baseline 22 из 60 — ложные ответы. Часть ловится entity-check (`Сидней`,
 `Франция`, `кислород`), часть проходит, потому что модель цитирует случайный
@@ -363,8 +364,9 @@ OOD в настройке не участвовал. Подробности — 
 refusal 0.902, clean false refusal 10/357 = 2.8%. Но этого мало для прода:
 OOD 0.902 < 0.95, dev false refusal на answerable table становится 8/138 =
 5.8% (добавляются 2 отказа), near-miss ловится только 5/30 (0.75). Порог не
-подкручиваю. Следующий рычаг — NLI/entailment или композитный гейт поверх
-высокого coverage, а не ещё один rerank-порог.
+подкручиваю. Zero-shot NLI проверен ниже и отклонён; следующий рычаг —
+обученный на evidence verifier или column selector, а не ещё один
+rerank-порог.
 
 ### Reverse entailment, probe (OOD)
 
@@ -384,6 +386,22 @@ OOD 0.902 < 0.95, dev false refusal на answerable table становится 8
 дополнительных false refusal тот же сигнал ловит только 5/14 (OOD 0.852).
 Точки, где OOD ≥0.95 и false refusal ≤5%, нет. **Отклонено как отдельный
 прод-гейт.**
+
+### NLI entailment, probe (OOD)
+
+Проверен zero-shot multilingual NLI (`mDeBERTa-v3-base-mnli-xnli`):
+`premise = цитата`, `hypothesis = ответ`. Два режима: целый чанк и
+row/sentence-сегменты (7052 пары). Подробности — `nli-entailment.md`.
+
+| Режим | сигнал | OOD AUC | dev AUC | dev caught | OOD refusal | dev false refusal | near-miss |
+|---|---|---|---:|---:|---:|---:|---:|
+| whole chunk | `nli_mean` | 0.634 | 0.634 | 1/30 | 0.803 | 0.080 | 0.710 |
+| row/sentence | `nli_max` | 0.675 | 0.545 | 1/30 | 0.787 | 0.065 | 0.710 |
+
+NLI ловит **1 из 14** OOD-ложных ответов и добавляет 3–4 ложных отказа.
+Row-level разбиение не помогает: модель считает entailment высоким для
+похожей, но неверной строки. **Отклонено.** Следующий шаг — структурный
+column selector, а не ещё один NLI.
 
 ### Multi-hop (48; 47 в numeric)
 
@@ -502,6 +520,9 @@ Paddle на двух деградированных страницах (`rotated
 | OOD refusal, coverage gate | ≥0.95 | 0.770 | FAIL |
 | OOD refusal, coverage + semantic support | ≥0.95 | 0.902 | FAIL |
 | OOD refusal, coverage + reverse combined_mean | ≥0.95 | 0.984 | FAIL (dev false refusal 0.058) |
+| OOD refusal, coverage + NLI | ≥0.95 | 0.787 | FAIL |
+| dev false refusal answerable, coverage + NLI | ≤0.05 | 0.065 | FAIL |
+| dev near-miss refusal, coverage + NLI | ≥0.90 | 0.710 | FAIL |
 | dev false refusal answerable, coverage + reverse combined_mean | ≤0.05 | 0.058 | FAIL |
 | dev near-miss refusal, coverage + reverse combined_mean | ≥0.90 | 0.770 | FAIL |
 | dev false refusal answerable, coverage + semantic support | ≤0.05 | 0.058 | FAIL |
@@ -519,9 +540,9 @@ Paddle на двух деградированных страницах (`rotated
 **Вердикт: NOT PRODUCTION-READY.** Retrieval близок к порогу, OCR-движок
 силён, verifier резко улучшил заземление чисел: near-miss 0.640→0.700, OOD
 0.633→0.902 (semantic) и 0.984 (reverse) ценой false refusal 5.8% на dev;
-admissible-точки нет. Answerer не выбирает нужную строку таблицы (table exact
-0.543 после гейта), не решает multi-hop (0.170), не проходит near-miss/OOD
-(0.700/0.902 против 0.90/0.95), а
+NLI — 0.787 и 1/14, отклонён. Admissible-точки нет. Answerer не выбирает нужную
+строку таблицы (table exact 0.543 после гейта), не решает multi-hop (0.170), не
+проходит near-miss/OOD (0.700/0.902 против 0.90/0.95), а
 latency в 6 раз выше интерактивного порога. Это дефекты контракта ответа и
 retrieval-представления таблиц, а не повод ослабить пороги.
 
@@ -545,10 +566,12 @@ retrieval-представления таблиц, а не повод ослаб
    до 0.849, но table exact упал до 0.543, а OOD — только 0.770.
 3. **OOD fail-closed.** Coverage-гейт (0.25 + no-data) дал 0.633→0.770.
    Semantic reranker — 0.902 (AUC 0.945), reverse entailment — 0.984, но только
-   ценой dev false refusal 5.8%; при 0 дополнительных отказов — 0.852. Ни одна
-   точка не проходит OOD 0.95 и false refusal 5% одновременно. Нужен
-   NLI/entailment вопрос↔ответ, а не ещё один reranker-порог. Negative tests на
-   «Сидней/Франция/кислород/азот-47» остаются.
+   ценой dev false refusal 5.8%; при 0 дополнительных отказов — 0.852. NLI
+   (zero-shot, whole chunk и row-level) дал OOD 0.787 и поймал 1/14; отклонён.
+   Ни одна точка не проходит OOD 0.95 и false refusal 5% одновременно. Нужен
+   обученный на evidence verifier или column selector, а не ещё один zero-shot
+   NLI/reranker-порог. Negative tests на «Сидней/Франция/кислород/азот-47»
+   остаются.
 4. **Multi-hop planner.** Декомпозиция на подвопросы (temp 0), отдельный
    retrieval на каждый, проверка покрытия обоих evidence; ответ только при
    покрытии. Сейчас top-40 находит оба документа (1.000), но answerer отвечает
@@ -574,7 +597,7 @@ retrieval-представления таблиц, а не повод ослаб
 | fact numeric exact | 0.725 | 0.85 | 4B/8B или SFT на grounded ответах; citation-first промпт |
 | numeric grounded | 0.743 | 0.90 | verifier + row context; цитировать только подтверждающий чанк |
 | near-miss refusal | 0.700 | 0.90 | year/row/unit consistency 0.640 + coverage 0.700; нужен row selection и semantic fail-closed |
-| OOD refusal | 0.984 | 0.95 | reverse 0.984, но dev false refusal 5.8%; semantic 0.902; нужен NLI/entailment |
+| OOD refusal | 0.984 | 0.95 | reverse 0.984, но dev false refusal 5.8%; semantic 0.902; NLI 0.787 отклонён |
 | multi-hop facts | 0.170 | 0.75 | planner + per-subquestion retrieval + coverage gate |
 | Recall@10 lower CI | 0.875 | 0.90 | fusion и rerank на уровне колонки; row-index отклонён (recall@20 0.746) |
 | p95 c=4 | 47.2 s | ≤8 s | batch rerank, context/hits down, streaming, more slots |
@@ -607,6 +630,8 @@ retrieval-представления таблиц, а не повод ослаб
   `semantic-verifier.md`;
 - `runs/reverse-probe.*` — reverse entailment, подробности в
   `reverse-entailment.md`;
+- `runs/nli-*` — NLI whole chunk/row-level, подробности в
+  `nli-entailment.md`;
 - `sets/dev-table-refusal.jsonl`, `sets/dev-table-refusal.noevidence.jsonl`,
   `specs/prod-bench-rowchunks-colab.yaml` — входные данные и спека P0/P1.
 
