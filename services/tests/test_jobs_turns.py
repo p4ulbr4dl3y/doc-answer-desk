@@ -594,3 +594,59 @@ async def test_a_running_turn_leaves_its_steps_in_the_journal(tmp_path: Path) ->
         "tool_result",
         "assistant",
     ], "a step is written once, and before the answer it explains"
+
+
+class _GatedPruneLedger(FileLedger):
+    """Admits, then refuses the housekeeping that follows the admission."""
+
+    def __init__(self, root: Path, failure: Exception) -> None:
+        super().__init__(root)
+        self.failure = failure
+        self.broken = False
+        self.admitted: list[str] = []
+
+    async def admit(self, job: Job, limit: int, local_pending: int) -> None:
+        await super().admit(job, limit, local_pending)
+        self.admitted.append(job.id)
+
+    async def forget_overflow(self, max_jobs: int, *, subject: str | None = None) -> list[str]:
+        if self.broken:
+            raise self.failure
+        return await super().forget_overflow(max_jobs, subject=subject)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [TransientError("the ledger cannot be pruned"), OSError("the journal disk is gone")],
+    ids=["transient", "oserror"],
+)
+async def test_a_turn_that_cannot_be_pruned_after_is_not_left_in_the_queue(
+    tmp_path: Path, failure: Exception
+) -> None:
+    """A 500 means the question was not taken: it must not sit in the queue unanswered.
+
+    The row is written before the housekeeping runs, so a failure there used to leave a
+    turn nobody heard of — a dialogue that looks busy forever, in a journal with no
+    question in it. The refusal has to be total or not happen at all.
+    """
+    sessions = tmp_path / "sessions"
+    ledger = _GatedPruneLedger(tmp_path / "jobs", failure)
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(FakeAnswerer()))
+        chat = ChatService.attach(pipeline, sessions)
+        registry = await JobRegistry.open(
+            pipeline, tasks, root=tmp_path / "jobs", ledger=ledger, chat=chat
+        )
+        ledger.broken = True
+        with pytest.raises(type(failure)):
+            await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="что в акте?")
+        assert ledger.admitted, "the turn never reached the ledger: there is nothing to undo"
+        assert await ledger.load_one(ledger.admitted[0]) is None, "the refused turn was kept"
+        assert await ledger.load() == [], "the refused turn is still queued somewhere"
+        assert await registry.get(ledger.admitted[0]) is None
+        assert await registry.turn_for_session(LOCAL_PRINCIPAL, "s1") is None
+        tasks.cancel_scope.cancel()
+
+    assert not sessions.exists() or not any(sessions.iterdir()), (
+        "a submission the caller was told failed wrote a question into the dialogue"
+    )

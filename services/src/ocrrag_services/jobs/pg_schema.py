@@ -45,6 +45,17 @@ _DDL: Final[tuple[LiteralString, ...]] = (
     # Claim and sweep both scan by state; the restart timestamp keeps FIFO order.
     "CREATE INDEX IF NOT EXISTS jobs_state_created ON jobs (state, created_at, id)",
     "CREATE INDEX IF NOT EXISTS jobs_retry_of ON jobs (retry_of) WHERE retry_of <> ''",
+    # One dialogue owes one answer at a time (ADR-0117 §5). In file mode the process-local
+    # lock in `TurnQueue` is the whole queue, so it can keep that promise; with a shared
+    # ledger two replicas would each be sure the dialogue is free, and a second question
+    # would land in the journal while the first answer is still being written. The
+    # partial index is the promise made where the rows are: "unfinished" is the
+    # predicate, so a turn leaves the index the moment it ends and the dialogue may ask
+    # again. `payload->'turn'` is JSON null (not SQL NULL) for an ingest job, which is why
+    # the predicate speaks of the text extraction instead.
+    "CREATE UNIQUE INDEX IF NOT EXISTS jobs_one_active_turn"
+    " ON jobs (subject, (payload->'turn'->>'session_id'))"
+    " WHERE state IN ('queued', 'running') AND payload->>'turn' IS NOT NULL",
 )
 
 SCHEMA_LOCK_SQL: Final[LiteralString] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:schema'))"

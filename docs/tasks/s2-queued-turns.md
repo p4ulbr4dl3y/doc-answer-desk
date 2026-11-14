@@ -91,8 +91,11 @@ dod:
 
 ## Что осталось
 
-- Таблица ходов в pg (`jobs/pg_schema.py`) и миграция alembic — отдельным ADR: леджер
-  задач уже живёт в двух бэкендах, ход просто переиспользует его.
+- Отдельной таблицы ходов нет и alembic в проекте нет: схема — `_DDL` в
+  `jobs/pg_schema.py`, применяется на старте под advisory-локом (`IF NOT EXISTS`).
+  Уникальность активного хода — там же (`jobs_one_active_turn`); если база уже
+  содержит два незавершённых хода одного диалога, индекс не создастся и бэкенд
+  честно откажется стартовать — такие строки надо закрыть руками.
 - Индикатор «в работе» в списке диалогов (`RecentDialogs`) — нужен `active_turn` в
   `SessionInfo`, сейчас экран узнаёт о ходе, только открыв диалог.
 - Старый встроенный поток для хода с диалогом удалён; `POST /ask` (без стрима) для
@@ -100,21 +103,29 @@ dod:
 
 ## Известные дефекты (разведка 2026-11-14)
 
-Найдены разведкой по коду, не исправлены — нужны отдельные задачи:
+Найдены разведкой по коду; все закрыты, каждая строка — свой тест:
 
-- **pg: один ход на диалог держится только на process-local lock** (`turns.py:244`):
-  `pg.admit` не проверяет `session_id`, две реплики API принимают два хода. Нужен
-  уникальный частичный индекс по активным `kind=ask`.
-- ~~**pg: sweeper не закрывает журнал хода** (`cluster.py:55`): после `reset_interrupted`
-  вопрос остаётся без окончания до рестарта процесса с `chat=`.~~ — исправлено,
-  `s2-turn-orphans`.
-- ~~**`_close_orphan_turns` читает не весь леджер** (`turns.py:335`, `MAX_JOBS=100`).~~ —
-  исправлено, `s2-turn-orphans`.
-- **Кросс-нодовый подписчик не видит шагов**: реплея из журнала нет, только `AnswerCompleted`.
-- **`admit` без компенсации**: отказ `forget_overflow` после вставки оставляет ход в очереди
-  при 500 у клиента.
-- **Frontend**: `'stopped'` кладётся поверх уже пришедшего ответа; «Повторить» у
-  присоединённого хода отправляет attach-body без `k`/документов/эскалации; после reload в
-  глубоком проходе теряется `firstRefusal`; реплей режет голову на 4000 символов (дырка в
-  середине превью); часы глубокого прохода после reload стартуют с нуля; `role="status"` не
-  объявляет смену стадии.
+- **pg: один ход на диалог** (было: держится только на process-local lock, две реплики
+  API принимали два хода) — частичный уникальный индекс `jobs_one_active_turn` по
+  незавершённым `kind=ask` (`subject`, `session_id`) плюс `INSERT ... ON CONFLICT DO
+  NOTHING` в `PgJobsLedger.admit`; второй ход получает `TurnRunning` (409) и с другой
+  реплики. `test_a_dialogue_takes_one_turn_even_from_two_replicas`,
+  `test_two_replicas_admitting_one_dialogue_at_once_let_one_turn_in`.
+- **pg: sweeper не закрывал журнал хода** после `reset_interrupted` — `sweep_once` теперь
+  зовёт `_close_orphan_turns` на каждом окне, конец пишет `settle_turn` (идемпотентно).
+  `test_the_sweep_closes_the_journal_turn_it_gave_up`.
+- **`_close_orphan_turns` читал не весь леджер** (`MAX_JOBS=100`) — новый
+  `JobLedger.unsettled_turns()` на обоих бэкендах.
+  `test_a_turn_owed_an_ending_is_found_below_the_history_cap`.
+- **Кросс-нодовый подписчик не видел шагов** — `_replay_until_settled`: журнал читается
+  курсором, шаги уходят теми же кадрами, что и живой поток.
+  `test_a_turn_on_another_node_replays_the_steps_it_already_took`,
+  `test_a_turn_on_another_node_reports_its_steps_while_it_runs` (`test_ask_stream.py`).
+- **`admit` без компенсации** — отказ `forget_overflow` после вставки снимает строку и
+  отдаёт клиенту исходную ошибку.
+  `test_a_turn_that_cannot_be_pruned_after_is_not_left_in_the_queue`.
+- **Frontend**: `'stopped'` поверх пришедшего ответа, retry присоединённого хода с
+  attach-body, потерянный `firstRefusal` после reload, реплей с дыркой в превью, часы
+  глубокого прохода с нуля, немой `role="status"` — всё закрыто в `fix/s2-webturn`
+  (`lib/session.ts::stoppedTurn`, `LiveTurn.request: null` для joined, `refusalFold`,
+  `_trim` с головы, `deep.startedAt` от вопроса, стадии в статус-регионе).

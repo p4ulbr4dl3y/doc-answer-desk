@@ -13,7 +13,10 @@ lease cannot overwrite the node that now owns the job. Cross-node cancel is a
 the owner on its next heartbeat (at most five seconds). Requests about one unit
 (`skip_requested`, `title_requested`, ADR-0092) travel the same way, and the owner's
 fenced write keeps all three as the row has them: its copy of the job is older than
-the request, so writing it back would erase what a peer just asked for.
+the request, so writing it back would erase what a peer just asked for. Admission is
+the insert itself: the queue budget is counted under a per-database lock, and a second
+turn for a dialogue that is still waiting for an answer is refused by a partial unique
+index, not by a lock a sibling replica never sees (ADR-0117 §5).
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from .model import (
     Job,
     JobQueueFull,
     JobState,
+    TurnRunning,
     _now,
     _refresh_progress,
 )
@@ -234,12 +238,22 @@ class PgJobsLedger:
         if not job_ids:
             return
         pool = await self._ready_pool()
-        async with pool.connection() as conn:
-            await conn.execute("DELETE FROM jobs WHERE id = ANY(%s)", (list(job_ids),))
+        try:
+            async with pool.connection() as conn:
+                await conn.execute("DELETE FROM jobs WHERE id = ANY(%s)", (list(job_ids),))
+        except Exception as exc:
+            raise TransientError(f"cannot remove jobs {list(job_ids)}: {exc}") from exc
 
     # --- admission -----------------------------------------------------------
 
     async def admit(self, job: Job, limit: int, local_pending: int) -> None:
+        """Accept one job, or refuse it by name: queue full, dialogue busy, id taken.
+
+        The insert is the decision, not a read before it: the partial unique index over
+        unfinished turns (`jobs_one_active_turn`) is what makes "one turn per dialogue"
+        true across replicas, and `ON CONFLICT DO NOTHING` turns that rule into a refusal
+        this caller can report instead of a second answer in the journal (ADR-0117 §5).
+        """
         pool = await self._ready_pool()
         async with pool.connection() as conn, conn.transaction():
             await conn.execute(_ADMIT_LOCK)
@@ -247,9 +261,9 @@ class PgJobsLedger:
             pending = (await cur.fetchone() or {"n": 0})["n"]
             if pending >= limit:
                 raise JobQueueFull(f"{limit} jobs are already unfinished; retry later")
-            await conn.execute(
+            cur = await conn.execute(
                 "INSERT INTO jobs (id, subject, state, retry_of, created_at, payload)"
-                " VALUES (%s, %s, %s, %s, %s, %s)",
+                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
                 (
                     job.id,
                     job.subject,
@@ -259,6 +273,23 @@ class PgJobsLedger:
                     jsonb(job),
                 ),
             )
+            if cur.rowcount != 1:
+                await self._refuse(conn, job)
+
+    async def _refuse(self, conn: AsyncConnection[Any], job: Job) -> None:
+        """Say why the row is not there: a busy dialogue is a rule, an id clash is a fault.
+
+        `ON CONFLICT DO NOTHING` absorbs every unique index `jobs` has, and only two can
+        fire: `jobs_one_active_turn` (the dialogue is still waiting for its answer) and the
+        primary key (an id already in the ledger, which the caller must hear as a failure,
+        not as a dialogue that is thinking).
+        """
+        cur = await conn.execute("SELECT 1 AS present FROM jobs WHERE id = %s", (job.id,))
+        if await cur.fetchone() is not None:
+            raise TransientError(f"job {job.id} is already in the ledger")
+        if job.turn is not None:
+            raise TurnRunning(f"session {job.turn.session_id!r} already has a turn in flight")
+        raise TransientError(f"job {job.id} was not admitted")
 
     async def pending_count(self, local_pending: int) -> int:
         pool = await self._ready_pool()
@@ -278,19 +309,22 @@ class PgJobsLedger:
 
     async def forget_overflow(self, max_jobs: int, *, subject: str | None = None) -> list[str]:
         pool = await self._ready_pool()
-        async with pool.connection() as conn:
-            cur = await conn.execute(
-                "DELETE FROM jobs WHERE id IN ("
-                "  SELECT id FROM ("
-                "    SELECT id, row_number() OVER ("
-                "      PARTITION BY subject ORDER BY created_at DESC, id DESC"
-                "    ) AS rn FROM jobs"
-                "    WHERE state = ANY(%s::text[]) AND (%s::text IS NULL OR subject = %s::text)"
-                "  ) ranked WHERE rn > %s"
-                ") RETURNING id",
-                ([s.value for s in TERMINAL_STATES], subject, subject, max_jobs),
-            )
-            rows = await cur.fetchall()
+        try:
+            async with pool.connection() as conn:
+                cur = await conn.execute(
+                    "DELETE FROM jobs WHERE id IN ("
+                    "  SELECT id FROM ("
+                    "    SELECT id, row_number() OVER ("
+                    "      PARTITION BY subject ORDER BY created_at DESC, id DESC"
+                    "    ) AS rn FROM jobs"
+                    "    WHERE state = ANY(%s::text[]) AND (%s::text IS NULL OR subject = %s::text)"
+                    "  ) ranked WHERE rn > %s"
+                    ") RETURNING id",
+                    ([s.value for s in TERMINAL_STATES], subject, subject, max_jobs),
+                )
+                rows = await cur.fetchall()
+        except Exception as exc:
+            raise TransientError(f"cannot prune the job ledger: {exc}") from exc
         return [row["id"] for row in rows]
 
     # --- the cluster ----------------------------------------------------------

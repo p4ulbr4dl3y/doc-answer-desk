@@ -190,13 +190,23 @@ class JobRegistry(TurnQueue):
         """Accept one unit of work, or refuse because the queue is already long.
 
         Admission is one decision against the durable store: file mode counts this
-        process, Postgres counts the cluster (advisory lock + count + insert). A turn gets
-        its own headroom on top of the ingest budget: a queue of documents must not
-        silence a person waiting for an answer, and vice versa.
+        process, Postgres counts the cluster and refuses a second turn for a dialogue
+        that is still waiting — the partial unique index is that promise, the local lock
+        only spares a round trip. A turn gets its own headroom on top of the ingest
+        budget: a queue of documents must not silence a person waiting for an answer.
+
+        Housekeeping comes after the row is in, and it can fail on its own. The caller is
+        then told the submission failed, so the row must not stay: an admitted job nobody
+        heard about is work with no follower — for a turn, a dialogue that stays busy and
+        a question no one will ever answer.
         """
         budget = MAX_PENDING_JOBS + (MAX_PENDING_TURNS if turn else 0)
         await self._ledger.admit(job, budget, _pending_count(self._jobs.values()))
-        await self._prune()
+        try:
+            await self._prune()
+        except (TransientError, OSError) as exc:
+            await self._withdraw(job, exc)
+            raise
         if turn and not self._leases:
             # Registered before the worker starts, but only where the turn will actually
             # run: a watch belongs to the node whose process emits the frames. On a
@@ -469,3 +479,17 @@ class JobRegistry(TurnQueue):
         stale = await self._ledger.forget_overflow(MAX_JOBS)
         for job_id in stale:
             self._jobs.pop(job_id, None)
+
+    async def _withdraw(self, job: Job, exc: BaseException) -> None:
+        """Undo an admission the caller is about to hear failed.
+
+        Best effort by necessity: a ledger that cannot be pruned may also not be writable,
+        and the request must still carry the error it came with, not the one the cleanup
+        ran into. A row that outlives its refusal is logged, never started here.
+        """
+        try:
+            await self._ledger.remove([job.id])
+        except (TransientError, OSError) as again:
+            log.exception("cannot withdraw job %s after a failed prune: %s", job.id, again)
+        else:
+            log.info("withdrew job %s: housekeeping after admission failed: %s", job.id, exc)

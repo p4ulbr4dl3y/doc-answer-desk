@@ -36,6 +36,7 @@ from ocrrag_services.jobs.model import (
     JobQueueFull,
     JobState,
     JobUnit,
+    TurnRunning,
     UnitState,
 )
 from ocrrag_services.jobs.pg import PgJobsLedger
@@ -522,3 +523,75 @@ async def test_a_peer_takes_files_back_and_names_one_while_another_node_reads(
     finally:
         await owner_ledger.aclose()
         await peer_ledger.aclose()
+
+
+# --- one turn per dialogue, across replicas (ADR-0117 §5) ----------------------
+
+
+def _turn(n: object, *, session: str, subject: str = ACTOR) -> Job:
+    """A queued question: the row that must not exist twice for one dialogue."""
+    return Job(
+        id=f"{ACTOR}-{n}",
+        principal=Principal(subject=subject, scopes=frozenset({"*"}), kind="token"),
+        turn=AskTurn(session_id=session, query="что в акте?"),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        units=[JobUnit(key=session, label="что в акте?")],
+    )
+
+
+async def test_a_dialogue_takes_one_turn_even_from_two_replicas(pg_available: bool) -> None:
+    """The second replica's lock is a different lock: only the ledger can refuse here."""
+    a = PgJobsLedger(DSN, node=f"{ACTOR}-a")
+    b = PgJobsLedger(DSN, node=f"{ACTOR}-b")
+    try:
+        first = _turn("turn-1", session="guard")
+        await a.admit(first, 10_000, 0)
+        with pytest.raises(TurnRunning, match="already has a turn in flight"):
+            await b.admit(_turn("turn-2", session="guard"), 10_000, 0)
+        assert await b.load_one(f"{ACTOR}-turn-2") is None, "the refused turn was not written"
+
+        # A different dialogue is different work, and so is the same id for another person.
+        await b.admit(_turn("turn-3", session="guard-2"), 10_000, 0)
+        await b.admit(_turn("turn-4", session="guard", subject=f"{ACTOR}-other"), 10_000, 0)
+
+        # The promise is about the answer still owed, not about history: once the first
+        # turn is closed the dialogue may ask again.
+        first.state = JobState.cancelled
+        first.finished_at = datetime(2026, 1, 1, tzinfo=UTC)
+        await a.save(first, strict=True)
+        await b.admit(_turn("turn-5", session="guard"), 10_000, 0)
+    finally:
+        await a.aclose()
+        await b.aclose()
+
+
+async def test_two_replicas_admitting_one_dialogue_at_once_let_one_turn_in(
+    pg_available: bool,
+) -> None:
+    """Simultaneous submissions, which is how the defect was observed: one wins, one 409."""
+    a = PgJobsLedger(DSN, node=f"{ACTOR}-race-a")
+    b = PgJobsLedger(DSN, node=f"{ACTOR}-race-b")
+    outcomes: list[str] = []
+
+    async def submit(ledger: PgJobsLedger, n: str) -> None:
+        try:
+            await ledger.admit(_turn(n, session="race"), 10_000, 0)
+        except TurnRunning:
+            outcomes.append("refused")
+        else:
+            outcomes.append("admitted")
+
+    try:
+        async with anyio.create_task_group() as group:
+            group.start_soon(submit, a, "race-a")
+            group.start_soon(submit, b, "race-b")
+        assert sorted(outcomes) == ["admitted", "refused"]
+        active = [
+            job
+            for job in (await a.load_one(f"{ACTOR}-race-a"), await b.load_one(f"{ACTOR}-race-b"))
+            if job is not None
+        ]
+        assert len(active) == 1, "one dialogue owes one answer"
+    finally:
+        await a.aclose()
+        await b.aclose()
