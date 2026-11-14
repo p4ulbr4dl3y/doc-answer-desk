@@ -35,6 +35,7 @@ status: done
 dod:
   - turn-survives-the-tab
   - reload-joins-a-running-turn
+  - reload-resumes-the-wait-where-it-was
   - stop-reaches-the-server
   - one-turn-per-dialogue
   - interrupted-turn-is-closed-not-replayed
@@ -61,9 +62,11 @@ dod:
 - **Вопрос раньше модели.** `ChatService.ask` получает `on_question`; `run_turn` пишет
   `turn_question_seq`, и оборванный ход закрывается (`Interrupted`/`Cancelled`) без
   повторного вопроса.
-- **Наблюдение не отменяет.** Обрыв потока — отписка. `GET /ask/stream?session=` (404, если
-  ничего не идёт) присоединяется к идущему ходу; экран после перезагрузки подписывается на
-  висящий вопрос вместо повторного вопроса.
+- **Наблюдение не отменяет и не начинает с нуля.** Обрыв потока — отписка.
+  `GET /ask/stream?session=` (404, если ничего не идёт) присоединяется к идущему ходу и
+  первым делом отдаёт то, что подписчик пропустил: пройденные шаги и написанный текст
+  (`TurnWatch.join`, снапшот и подписка без `await` между ними). Часы ожидания экран берёт
+  из `ts` вопроса в журнале: перезагрузка показывает реально прошедшее время, а не ноль.
 - **Стоп — отдельное действие.** `POST /ask/stop` → `{cancelled}`; право `ask`, владелец
   проверяется, чужой диалог — `false`/404 без 403-оракула.
 - **Один ход на диалог** (`TurnRunning` → 409) и отдельный бюджет `MAX_PENDING_TURNS = 16`.
@@ -73,7 +76,8 @@ dod:
 | Проверка | Где |
 | --- | --- |
 | `turn-survives-the-tab` | `test_a_question_asked_with_nobody_watching_gets_its_answer` |
-| `reload-joins-a-running-turn` | `liveAsk.test.tsx: a turn joined after a reload` |
+| `reload-joins-a-running-turn` | `liveAsk.test.tsx: a turn joined after a reload`, `test_ask_stream.py: test_a_reloaded_screen_hears_the_steps_it_missed` |
+| `reload-resumes-the-wait-where-it-was` | `liveAsk.test.tsx: counts the wait from the question, not from the reload`, `SessionScreen.test.tsx: joins a turn a reload finds still unanswered` |
 | `stop-reaches-the-server` | `liveAsk.test.tsx: a stop` |
 | `one-turn-per-dialogue` | `test_a_dialogue_asks_one_question_at_a_time` |
 | `interrupted-turn-is-closed-not-replayed` | `test_an_interrupted_turn_is_closed_and_not_asked_again` |

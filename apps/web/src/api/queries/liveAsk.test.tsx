@@ -250,6 +250,32 @@ describe('a turn joined after a reload', () => {
     expect(result.current.error).toBeNull()
   })
 
+  it('counts the wait from the question, not from the reload', async () => {
+    const askedAt = Date.now() - 42_000
+    stream.events = [
+      { type: 'delta', text: 'Ещё пишу.' },
+      {
+        type: 'answer',
+        response: {
+          answer: { text: 'Ещё пишу.', citations: [], escalation: null },
+          session: 's1',
+          message_seq: 7,
+          question_seq: 3,
+        },
+      },
+    ]
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    await act(async () => {
+      void result.current.attach('s1', 'сроки оплаты', askedAt)
+    })
+    await next()
+
+    // The screen was closed while this turn ran: the clock is the dialogue's, and a
+    // reload that restarted it would claim the answer had only just been started.
+    expect(result.current.live?.startedAt).toBe(askedAt)
+  })
+
   it('says nothing when no turn is in flight', async () => {
     stream.status = 404
 

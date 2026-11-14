@@ -5,10 +5,21 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
+import anyio
+import pytest
 from litestar.testing import TestClient
 from ocrrag_api import AuthSettings, create_app
-from ocrrag_core import Registry, TransientError
+from ocrrag_api.routes.ask import _follow
+from ocrrag_core import (
+    AnswerCompleted,
+    AnswerDelta,
+    HitsFound,
+    Registry,
+    StepStarted,
+    TransientError,
+)
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -17,6 +28,7 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
+from ocrrag_services import LOCAL_PRINCIPAL
 
 SPEC = """
 version: "2"
@@ -342,3 +354,63 @@ def test_the_answer_frame_names_its_sources(tmp_path: Path) -> None:
     assert citations, answer
     assert {citation["document_title"] for citation in citations} == {"act.txt"}
     assert {citation["page_count"] for citation in citations} == {1}
+
+
+class _WatchJobs:
+    """The registry as `_follow` uses it: the live edge, and the job behind it."""
+
+    def __init__(self, watch: object, job: object) -> None:
+        self._watch = watch
+        self._job = job
+
+    def watch(self, job_id: str) -> object:
+        return self._watch
+
+    async def get(self, job_id: str) -> object:
+        return self._job
+
+
+@pytest.mark.anyio
+async def test_a_reloaded_screen_hears_the_steps_it_missed() -> None:
+    """Attaching replays the part of the turn the reader was not there for (ADR-0117).
+
+    A reload during an answer finds a turn that has already searched and started writing.
+    Without the replay the screen says «Ищу в документах» from zero seconds, which is the
+    one thing it can say that is definitely false.
+    """
+    from ocrrag_services import AssistantMessage
+    from ocrrag_services.jobs import TurnWatch
+
+    watch = TurnWatch()
+    watch.publish(StepStarted(step=1, kind="retrieve", query="акт"))
+    watch.publish(HitsFound(step=1, kind="retrieve", query="акт"))
+    watch.publish(AnswerDelta(text="В акте "))
+    ending = AssistantMessage(text="В акте подписано.", attrs={"ocrrag.question_seq": "3"})
+    # The turn is over: the follower gets what it missed, then the stream ends.
+    watch.finish()
+    state = SimpleNamespace(
+        jobs=_WatchJobs(watch, SimpleNamespace(turn_question_seq=3, state=None, error=None)),
+        chat=SimpleNamespace(last_ending=_ending(ending)),
+    )
+
+    seen = []
+    with anyio.fail_after(5):
+        await _follow(state, LOCAL_PRINCIPAL, "s1", "job-1", seen.append)  # type: ignore[arg-type]
+
+    assert [type(event).__name__ for event in seen] == [
+        "StepStarted",
+        "HitsFound",
+        "AnswerDelta",
+        "AnswerCompleted",
+    ]
+    assert seen[2] == AnswerDelta(text="В акте ")
+    completed = seen[-1]
+    assert isinstance(completed, AnswerCompleted)
+    assert completed.answer.text == "В акте подписано."
+
+
+def _ending(message: object):  # type: ignore[no-untyped-def]
+    async def last_ending(principal: object, session: str) -> object:
+        return message
+
+    return last_ending

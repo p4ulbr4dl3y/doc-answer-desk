@@ -134,7 +134,10 @@ export function SessionScreen() {
     const tail = turns.messages.at(-1)
     if (!tail || tail.role !== 'user' || attachTried.current === tail.seq) return
     attachTried.current = tail.seq
-    void attach(sessionId, tail.text)
+    // The question's own timestamp is when the wait began: the clock is the turn's, not
+    // this screen's, so a reload resumes the wait where it was rather than at zero.
+    const startedAt = Date.parse(tail.ts)
+    void attach(sessionId, tail.text, Number.isNaN(startedAt) ? undefined : startedAt)
   }, [attach, ask.live, ask.pending, incomingQuery, sessionId, turns.messages])
 
   usePageTitle(turns.session?.title ?? ask.live?.query ?? incomingQuery ?? 'Диалог')

@@ -14,10 +14,13 @@ import anyio
 import pytest
 from ocrrag_core import (
     Answer,
+    AnswerDelta,
     AnswerOptions,
     Hit,
+    HitsFound,
     ProgressEvent,
     Registry,
+    StepStarted,
     TransientError,
 )
 from ocrrag_core.testing import (
@@ -29,6 +32,7 @@ from ocrrag_core.testing import (
 )
 from ocrrag_services import LOCAL_PRINCIPAL, ChatService, PipelineService, Principal
 from ocrrag_services.jobs import (
+    MAX_REPLAY_CHARS,
     TERMINAL_STATES,
     AskTurn,
     Job,
@@ -37,6 +41,7 @@ from ocrrag_services.jobs import (
     JobState,
     JobUnit,
     TurnRunning,
+    TurnWatch,
     UnitState,
 )
 from ocrrag_services.jobs.store import FileLedger
@@ -284,3 +289,33 @@ async def test_a_follower_sees_the_turn_and_its_stream_ends(tmp_path: Path) -> N
         tasks.cancel_scope.cancel()
 
     assert seen, "a follower of a running turn hears nothing"
+
+
+def test_a_follower_that_arrives_late_is_told_what_it_missed() -> None:
+    """A reload joins a turn mid-answer: the stages and the text so far are the report.
+
+    Without the replay a reloaded screen starts from «Ищу в документах» while the model is
+    already writing, and the clock restarts at zero — the reader is told the turn began
+    when they opened the tab.
+    """
+    watch = TurnWatch()
+    watch.publish(StepStarted(step=1, kind="retrieve", query="акт"))
+    watch.publish(HitsFound(step=1, kind="retrieve", query="акт"))
+    watch.publish(AnswerDelta(text="В акте "))
+    watch.publish(AnswerDelta(text="сказано"))
+
+    steps, text, live = watch.join()
+    assert [type(event) for event in steps] == [StepStarted, HitsFound]
+    assert text == "В акте сказано"
+    watch.publish(AnswerDelta(text=" это."))
+    assert live.receive_nowait() == AnswerDelta(text=" это.")
+
+
+def test_a_late_follower_does_not_get_a_second_copy_of_a_long_answer() -> None:
+    """The preview is cut, not kept twice: the journal's answer is the whole text anyway."""
+    watch = TurnWatch()
+    for _ in range(MAX_REPLAY_CHARS // 10 + 10):
+        watch.publish(AnswerDelta(text="0123456789"))
+
+    _, text, _ = watch.join()
+    assert len(text) == MAX_REPLAY_CHARS

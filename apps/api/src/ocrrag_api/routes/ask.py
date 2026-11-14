@@ -298,7 +298,15 @@ async def _follow(
     """
     watch = state.jobs.watch(job_id)
     if watch is not None:
-        async for event in watch.subscribe():
+        # A follower that arrives late — a reload, a second tab — is told what the stages
+        # it missed were, so the screen shows the work that is already done instead of
+        # starting the picture from «Ищу в документах».
+        steps, text, live = watch.join()
+        for event in steps:
+            sink(event)
+        if text:
+            sink(AnswerDelta(text=text))
+        async for event in live:
             # The model's last word is not the record: the journal write is.
             if not isinstance(event, AnswerCompleted):
                 sink(event)

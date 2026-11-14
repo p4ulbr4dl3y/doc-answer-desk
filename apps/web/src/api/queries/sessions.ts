@@ -170,7 +170,7 @@ export function useLiveAsk() {
     async (
       open: (signal: AbortSignal) => AsyncGenerator<AskStreamEvent>,
       body: AskStreamBody,
-      options: { quietNotFound?: boolean } = {},
+      options: { quietNotFound?: boolean; startedAt?: number } = {},
     ): Promise<AskResponse | null> => {
       inFlight.current?.abort()
       const controller = new AbortController()
@@ -190,7 +190,9 @@ export function useLiveAsk() {
         questionSeq: 0,
         answer: null,
         request: body,
-        startedAt: Date.now(),
+        // A turn joined late started before this screen did: the reader is waiting for
+        // however long it has already been thinking, not for the last second of it.
+        startedAt: options.startedAt ?? Date.now(),
       })
       // A superseded turn must not write into the turn that replaced it. The check runs
       // now, not inside the updater: React may defer updaters past `finally`.
@@ -337,11 +339,11 @@ export function useLiveAsk() {
    * finds the question in the journal and this stream watching it — nothing is asked twice.
    */
   const attach = useCallback(
-    (session: string, query: string) =>
+    (session: string, query: string, startedAt?: number) =>
       followTurn(
         (signal) => attachStream(session, signal),
         { query, session },
-        { quietNotFound: true },
+        { quietNotFound: true, startedAt },
       ),
     [followTurn],
   )

@@ -7,8 +7,8 @@ import { SessionScreen } from './SessionScreen'
 const state = vi.hoisted(() => ({
   live: null as unknown,
   shown: [] as unknown[],
-  /** The dialogues this screen asked to rejoin, and the question it joined them on. */
-  attached: [] as [string, string][],
+  /** The dialogues this screen asked to rejoin, the question, and when it was asked. */
+  attached: [] as [string, string, number | undefined][],
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -25,8 +25,8 @@ vi.mock('@/api/queries', () => ({
     pending: Boolean(state.live),
     error: null,
     ask: () => Promise.resolve(null),
-    attach: (session: string, query: string) => {
-      state.attached.push([session, query])
+    attach: (session: string, query: string, startedAt?: number) => {
+      state.attached.push([session, query, startedAt])
       return Promise.resolve(null)
     },
     cancel: () => undefined,
@@ -140,8 +140,13 @@ function streamingTurn() {
   }
 }
 
-function message(seq: number, role: 'user' | 'assistant', text: string) {
-  return { seq, role, text, citations: [], attrs: {} }
+function message(
+  seq: number,
+  role: 'user' | 'assistant',
+  text: string,
+  ts = '2026-11-14T09:00:00Z',
+) {
+  return { seq, role, text, ts, citations: [], attrs: {} }
 }
 
 beforeEach(() => {
@@ -167,7 +172,8 @@ describe('SessionScreen', () => {
 
     // The question is already in the journal and nothing follows it: the turn may still
     // be running on the server, so the screen watches it instead of asking it again.
-    expect(state.attached).toEqual([['session-1', QUESTION]])
+    // The journal's timestamp travels with it: the wait began then, not when the page did.
+    expect(state.attached).toEqual([['session-1', QUESTION, Date.parse('2026-11-14T09:00:00Z')]])
   })
 
   it('does not join a question the journal already answered', () => {

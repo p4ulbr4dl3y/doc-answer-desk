@@ -20,7 +20,14 @@ from typing import TYPE_CHECKING
 
 import anyio
 from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
-from ocrrag_core import ConfigError, ProgressEvent, StoreFilter, TransientError
+from ocrrag_core import (
+    AnswerCompleted,
+    AnswerDelta,
+    ConfigError,
+    ProgressEvent,
+    StoreFilter,
+    TransientError,
+)
 
 from ..journal import TITLE_CHARS
 from ..policy import MAX_FILTER_DOCUMENTS  # noqa: F401 - re-exported for callers of turns
@@ -47,6 +54,11 @@ log = logging.getLogger(__name__)
 
 # A follower that cannot keep up loses frames, never the answer: the journal is the record.
 WATCH_BUFFER = 256
+# What a follower that arrives late is told about the part it missed. Steps are few and
+# named by id, so they are kept whole; text is a preview that the journal's answer replaces,
+# so a long one is cut rather than kept twice.
+MAX_REPLAY_STEPS = 64
+MAX_REPLAY_CHARS = 4000
 # Turns get their own headroom on top of the ingest budget: a long ingest must not silence
 # the chat, and a person waiting for an answer is waiting for one thing, not for the index.
 MAX_PENDING_TURNS = 16
@@ -57,28 +69,65 @@ INTERRUPTED = "Interrupted"
 
 
 class TurnWatch:
-    """The events of one turn, fanned out to whoever is looking at it right now."""
+    """The events of one turn, fanned out to whoever is looking at it right now.
+
+    A follower is not always the caller who asked: a reload joins a turn that has been
+    running for half a minute, and the stages it missed are the only answer to "what is it
+    doing". The watch therefore remembers the steps and the text so far, and a joiner is
+    handed that before the live edge — otherwise a reloaded screen says «Ищу в документах»
+    while the model is already writing.
+    """
 
     def __init__(self) -> None:
         self._subscribers: set[MemoryObjectSendStream[ProgressEvent]] = set()
         self._finished = False
+        self._steps: list[ProgressEvent] = []
+        self._text: list[str] = []
+        self._chars = 0
 
-    def subscribe(self) -> MemoryObjectReceiveStream[ProgressEvent]:
-        """Join the turn: the caller reads until the stream closes."""
+    def join(
+        self,
+    ) -> tuple[Sequence[ProgressEvent], str, MemoryObjectReceiveStream[ProgressEvent]]:
+        """Join in one step: what was missed, and the live edge after it.
+
+        Snapshot and subscription happen without an await between them, so no event falls
+        into the seam and none is delivered twice.
+        """
         send, receive = anyio.create_memory_object_stream[ProgressEvent](WATCH_BUFFER)
+        replay: tuple[Sequence[ProgressEvent], str] = tuple(self._steps), "".join(self._text)
         if self._finished:
             send.close()
-            return receive
+            return replay[0], replay[1], receive
         self._subscribers.add(send)
-        return receive
+        return replay[0], replay[1], receive
+
+    def subscribe(self) -> MemoryObjectReceiveStream[ProgressEvent]:
+        """Join the live edge only: a caller that does not need the part it missed."""
+        return self.join()[2]
 
     def publish(self, event: ProgressEvent) -> None:
+        self._remember(event)
         for send in tuple(self._subscribers):
             try:
                 send.send_nowait(event)
             except (anyio.WouldBlock, anyio.ClosedResourceError, anyio.BrokenResourceError):
                 # Slow or gone: stop feeding this one instead of failing the turn.
                 self._subscribers.discard(send)
+
+    def _remember(self, event: ProgressEvent) -> None:
+        """Keep the part of the turn a late follower cannot get from anywhere else."""
+        if isinstance(event, AnswerCompleted):
+            # The answer is journaled, so it is the last thing a follower needs replayed.
+            return
+        if isinstance(event, AnswerDelta):
+            if self._chars >= MAX_REPLAY_CHARS:
+                return
+            text = event.text[: MAX_REPLAY_CHARS - self._chars]
+            self._text.append(text)
+            self._chars += len(text)
+            return
+        if len(self._steps) < MAX_REPLAY_STEPS:
+            self._steps.append(event)
 
     def finish(self) -> None:
         """The turn is over; every follower's stream ends after the frames it holds."""
@@ -298,4 +347,11 @@ class TurnQueue:
                 log.exception("cannot record the end of turn %s: %s", job.id, exc)
 
 
-__all__ = ["MAX_PENDING_TURNS", "WATCH_BUFFER", "TurnQueue", "TurnWatch", "run_turn"]
+__all__ = [
+    "MAX_PENDING_TURNS",
+    "MAX_REPLAY_CHARS",
+    "WATCH_BUFFER",
+    "TurnQueue",
+    "TurnWatch",
+    "run_turn",
+]

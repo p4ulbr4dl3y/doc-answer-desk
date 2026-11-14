@@ -36,6 +36,7 @@ from .registry import (
     JobRegistry,
 )
 from .store import DEFAULT_JOBS_ROOT, FileLedger, JobLedger, LeaseLost
+from .turns import MAX_REPLAY_CHARS, TurnWatch
 from .unit_ops import UnitView, unit_views
 
 __all__ = [
@@ -45,6 +46,7 @@ __all__ = [
     "MAX_JOBS",
     "MAX_PENDING_JOBS",
     "MAX_PENDING_TURNS",
+    "MAX_REPLAY_CHARS",
     "TERMINAL_STATES",
     "AskTurn",
     "FileLedger",
@@ -62,6 +64,7 @@ __all__ = [
     "JobUnitNotFound",
     "LeaseLost",
     "TurnRunning",
+    "TurnWatch",
     "UnitState",
     "UnitView",
     "open_jobs_ledger",
