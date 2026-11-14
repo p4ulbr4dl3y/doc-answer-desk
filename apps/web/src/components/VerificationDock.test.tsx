@@ -381,4 +381,37 @@ describe('VerificationDock with a fragment cut from plain text', () => {
     const copy = screen.getByRole('button', { name: /Скопировать фрагмент/ })
     expect(copy).toBeInTheDocument()
   })
+
+  it('copies a table fragment as columns, headings first', async () => {
+    // ADR-0118: what the reader takes away from a fragment of a table is TSV with the
+    // headings. `«| Период · Сумма» — Договор` lands in a spreadsheet as one cell of text.
+    const table = citation({
+      snippet: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
+      snippet_plain: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
+      table_row: {
+        header: ['Период', 'Сумма'],
+        rows: [['Январь 2026', '96 400']],
+        index: 0,
+        total: 12,
+      },
+    } as Partial<Citation>)
+    dock({ open: [table], activeKey: citationKey(table) })
+
+    await userEvent.click(screen.getByRole('button', { name: /Скопировать фрагмент/ }))
+
+    expect(copyText).toHaveBeenCalledWith('Период\tСумма\nЯнварь 2026\t96 400')
+  })
+
+  it('keeps the quote and its source for a fragment that is not a table', async () => {
+    // Every other citation still travels as a quotation with the document named: a reader
+    // pasting it into a note needs to know whose words those are.
+    const prose = citation()
+    dock({ open: [prose], activeKey: citationKey(prose) })
+
+    await userEvent.click(screen.getByRole('button', { name: /Скопировать фрагмент/ }))
+
+    expect(copyText).toHaveBeenCalledWith(
+      expect.stringMatching(/^«.*» — КОНСТИТУЦИЯ.*, стр\. 5–7$/),
+    )
+  })
 })

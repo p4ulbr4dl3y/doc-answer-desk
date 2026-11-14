@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 
 import type { Citation } from '@/api/types'
 import { snippetText, stripLeadingName, withoutTableRows } from '@/lib/snippet'
+import { windowSlice } from '@/lib/table-slice'
 import { windowRows } from '@/lib/page-table'
 import { citationKey } from '@/lib/citation'
 import { citationSearch } from '@/lib/sourceView'
@@ -109,17 +110,22 @@ export function VerificationDock({
   )
   // A citation whose window is a table is drawn as a grid, and its rows leave the quote:
   // the same numbers twice, the second time without headings, is what ADR-0118 removed.
-  // Copying is untouched — it copies the window as text, headings included, which is what
-  // ADR-0112 said it does.
   const window = active?.table_row
   const table = useMemo(() => (window ? windowRows(window) : []), [window])
-  // What the panel prints under the grid: the same window without its table rows. `quoted`
-  // stays whole for the copy button — copying is unchanged and still carries the headings
-  // (ADR-0112). When the window was nothing but rows this is empty, and no paragraph is
-  // printed at all rather than an empty one.
+  // What the panel prints under the grid: the same window without its table rows. When the
+  // window was nothing but rows this is empty, and no paragraph is printed at all rather
+  // than an empty one.
   const shown = useMemo(
     () => (table.length > 0 ? withoutTableRows(quoted) : quoted),
     [quoted, table.length],
+  )
+  // What the copy button takes. A fragment of a table copies as columns, headings first:
+  // `«| Период · Сумма» — Договор` lands in a spreadsheet as one cell of text (ADR-0118).
+  // Every other fragment keeps the quote and its source, which is what a reader citing an
+  // answer needs.
+  const copied = useMemo(
+    () => (window ? windowSlice(window) : gone ? quoted : `«${quoted}» — ${name}, ${pageRange}`),
+    [window, gone, quoted, name, pageRange],
   )
   useEffect(() => {
     if (open.length === 0 || !active) return
@@ -277,7 +283,7 @@ export function VerificationDock({
           footer by scrolling to it. */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-rule px-4 py-2">
         <CopyButton
-          text={gone ? quoted : `«${quoted}» — ${name}, ${pageRange}`}
+          text={copied}
           idle="Скопировать фрагмент с источником"
           done="Фрагмент с источником скопирован"
           shortcut="C"

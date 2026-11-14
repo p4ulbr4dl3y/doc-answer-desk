@@ -6,8 +6,10 @@ import type { SearchHit } from '@/api/types'
 import { highlight } from '@/lib/document'
 import { pageLabel } from '@/lib/format'
 import { windowRows } from '@/lib/page-table'
+import { windowSlice } from '@/lib/table-slice'
 import { tidyPassage, withoutTableRows } from '@/lib/snippet'
 
+import { CopyButton } from '@/components/CopyButton'
 import { TablePreview } from '@/components/TablePreview'
 
 /** The matched words, marked the way the product marks text: a highlighter sweep. */
@@ -132,8 +134,28 @@ export function SearchHitRow({
             either: «Наименование · Сумма · Арендная плата · 120 000» read as prose is four
             values in a row with nothing saying which column is which. The label says what
             the window is, and only when it is one (ADR-0098). */}
-        {hit.table ? (
-          <p className="mt-1 font-mono text-caption text-ink-faint">Строка таблицы</p>
+        {/* The label and the copy share a line: one says what the window is, the other takes
+            it away with the headings, the way the dock does for the same window (ADR-0118).
+            A copy beside a label and not on the row itself — the row is one link, and a
+            control inside it would have to fight the link's own hit area. */}
+        {hit.table || table.length > 0 ? (
+          <div className="mt-1 flex items-center justify-between gap-2">
+            {hit.table ? (
+              <p className="font-mono text-caption text-ink-faint">Строка таблицы</p>
+            ) : (
+              <span />
+            )}
+            {hit.table_row ? (
+              // Above the link's `::after` cover, or a press would open the document.
+              <span className="relative z-10">
+                <CopyButton
+                  text={windowSlice(hit.table_row)}
+                  idle="Скопировать строки таблицы"
+                  done="Строки таблицы скопированы"
+                />
+              </span>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </li>

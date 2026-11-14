@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SearchHit } from '@/api/types'
 
 import { SearchHitRow } from './SearchHitRow'
+
+const copyText = vi.hoisted(() => vi.fn(async () => true))
+vi.mock('@/lib/clipboard', () => ({ copyText }))
 
 const to = vi.hoisted(() => ({ search: undefined as Record<string, unknown> | undefined }))
 
@@ -192,5 +196,34 @@ describe('SearchHitRow, with a window of table rows on the wire', () => {
 
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.getByText(/Срок оплаты/u)).toBeInTheDocument()
+  })
+
+  it('offers one copy that gives the same TSV the dock gives', async () => {
+    // ADR-0118: one button, one format. The row and the dock show the same window, and a
+    // reader who copies it from either place must get columns in a spreadsheet.
+    copyText.mockClear()
+    render(
+      <SearchHitRow
+        hit={hit({ table: true, snippet_plain: ROWS_TEXT, table_row: WINDOW })}
+        document={DOC}
+        file={undefined}
+        query=""
+      />,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /Скопировать строки таблицы/ }))
+
+    expect(copyText).toHaveBeenCalledWith(
+      'Период\tСумма, руб.\tСрок оплаты\n' +
+        'Январь 2026\t96 400\t05.02.2026\n' +
+        'Февраль 2026\t96 400\t05.03.2026',
+    )
+  })
+
+  it('offers no copy for a window that has no rows to give', () => {
+    // Prose, an old server, a table the parser did not split: nothing to paste as columns.
+    render(<SearchHitRow hit={hit({ table_row: null })} document={DOC} file={undefined} query="" />)
+
+    expect(screen.queryByRole('button', { name: /Скопировать/ })).toBeNull()
   })
 })

@@ -49,6 +49,7 @@
 | [web-ru-refusals](tasks/web-ru-refusals.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 | [web-snippet-wire-plain](tasks/web-snippet-wire-plain.md) | session-core |
+| [web-table-copy-row](tasks/web-table-copy-row.md) | session-web |
 | [web-table-preview-fit](tasks/web-table-preview-fit.md) | session-web |
 | [web-table-preview-mode](tasks/web-table-preview-mode.md) | session-web |
 | [web-table-preview-scan](tasks/web-table-preview-scan.md) | session-web |
