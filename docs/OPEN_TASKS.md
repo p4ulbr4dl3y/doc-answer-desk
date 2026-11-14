@@ -45,11 +45,14 @@
 | [web-attach-panel](tasks/web-attach-panel.md) | arena |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
+| [web-hit-text-selectable](tasks/web-hit-text-selectable.md) | session-web |
 | [web-polish](tasks/web-polish.md) | arena |
 | [web-ru-refusals](tasks/web-ru-refusals.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 | [web-snippet-wire-plain](tasks/web-snippet-wire-plain.md) | session-core |
+| [web-table-copy-row](tasks/web-table-copy-row.md) | session-web |
 | [web-table-preview-fit](tasks/web-table-preview-fit.md) | session-web |
+| [web-table-preview-mode](tasks/web-table-preview-mode.md) | session-web |
 | [web-table-preview-scan](tasks/web-table-preview-scan.md) | session-web |
 | [web-table-workbench](tasks/web-table-workbench.md) | session-web |
 | [web-useful-actions](tasks/web-useful-actions.md) | arena |

@@ -198,3 +198,79 @@ export function previewColumns(
 export function previewTemplate(columns: readonly PreviewColumn[]): string {
   return columns.length > 0 ? columns.map((column) => column.width).join(' ') : 'minmax(0, 1fr)'
 }
+
+/**
+ * Whether a box is hiding content past its right edge.
+ *
+ * The shade that says "this table goes on" is a promise, and a promise on a table that fits
+ * is a lie: the prototype gave every box a shade at first, and an eight-column смета that
+ * landed in 576 of 576 got a grey smear over the `Всего` column. So the shade follows a
+ * measurement, not the presence of a table (ADR-0118, rejected option "тень у каждой
+ * таблицы на всякий случай").
+ *
+ * One pixel of slack: a fractional device pixel ratio rounds `scrollWidth` and `clientWidth`
+ * differently, and a box that fits exactly must not claim to be cut.
+ */
+export function overflows(box: { scrollWidth: number; clientWidth: number }, slack = 1): boolean {
+  return box.scrollWidth - box.clientWidth > slack
+}
+
+/**
+ * A row of a table as a reader reads it when the grid does not fit: one record, name above
+ * value.
+ *
+ * The pairs are not "the phone mode" — they are the answer to the same measurement the grid
+ * answers, and the measurement goes either way on the same four columns: a payment table is
+ * 322 px wide, which fits a phone's 324 and not a citation panel's 304 (ADR-0118). One card
+ * per *row*, never per cell: a card per cell would print the heading eight times and say
+ * nothing the grid did not.
+ */
+export type PreviewPair = { name: string; value: string; numeric: boolean }
+
+/**
+ * What a column with no heading is called.
+ *
+ * A pair without a name is the value without a heading this whole change exists to stop, so
+ * an unnamed column is numbered rather than left blank. `Колонка 2` is not a good name; it
+ * is an honest one, and it says the document does not have a better one.
+ */
+export function pairName(name: string, index: number): string {
+  const called = name.trim()
+  return called || `Колонка ${index + 1}`
+}
+
+/**
+ * The records a preview shows when it cannot show the grid.
+ *
+ * `starts` is `cellColumns(rows)` — the same grid geometry the grid mode aligns by — and
+ * `headerIndex` is the row the caller treats as the heading (`-1` when the table has none),
+ * because a table whose first row is not a heading has one more body row and one less name.
+ *
+ * A cell that spans columns is one value under the heading of the first column it covers:
+ * naming it once is honest, and repeating it for every covered column would invent values
+ * the row does not have.
+ */
+export function previewPairs(
+  rows: readonly TableRow[],
+  headerIndex: number,
+  starts: readonly (readonly number[])[],
+  width: number,
+): PreviewPair[][] {
+  const heading = headerIndex >= 0 ? rows[headerIndex] : undefined
+  const names = Array.from({ length: width }, (_, index) =>
+    pairName(heading?.cells[index]?.text ?? '', index),
+  )
+  return rows.flatMap((row, index) => {
+    if (index === headerIndex) return []
+    return [
+      row.cells.map((cell, at) => {
+        const column = starts[index]?.[at] ?? at
+        return {
+          name: names[column] ?? pairName('', column),
+          value: cell.text,
+          numeric: isNumericCell(cell.text),
+        }
+      }),
+    ]
+  })
+}

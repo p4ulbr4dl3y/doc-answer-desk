@@ -6,6 +6,7 @@ scope:
   - apps/web/src/features/search/components/SearchHitRow.test.tsx
   - apps/web/src/components/VerificationDock.tsx
   - apps/web/src/components/VerificationDock.test.tsx
+  - apps/web/src/components/CitationPanel.tsx
   - apps/web/src/lib/snippet.ts
   - apps/web/src/lib/snippet.test.ts
   - apps/web/src/lib/page-table.ts
@@ -16,8 +17,8 @@ scope:
   - apps/web/openapi.json
   - docs/DESIGN.md
   - docs/tasks/web-table-row-wire.md
-depends_on: [core-table-row-window, web-table-preview-scan]
-status: planned
+depends_on: [core-table-row-window, web-table-preview-scan, web-table-preview-mode]
+status: review
 dod:
   - search-row-shows-grid
   - citation-shows-grid
@@ -98,3 +99,42 @@ uv run python scripts/web_size_check.py
 - Окно цитаты с `table_row` рисует ту же сетку.
 - Без `table_row` обе поверхности выглядят ровно как до задачи (текст с `| ` и `·`).
 - `schema.d.ts` не устарел, новых ошибок и падений нет, `web-size` без новых записей.
+
+## Что вышло
+
+Сделано ровно по шагам карточки, с тремя уточнениями, которые выяснились по ходу.
+
+1. **`withoutTableRows` фильтрует по метке, а не по счёту разделителей.** Строка — это
+   строка таблицы, потому что начинается с `| ` (ADR-0098). Ячейка может содержать `·`
+   своего, и это ничего не меняет — тест на `| А·Б·В` это фиксирует.
+2. **Заголовок и проза вокруг таблицы остаются.** `withoutTableRows` возвращает их, а
+   `SearchHitRow` печатает абзац только если после фильтра что-то есть: пустой `<p>` под
+   сеткой — это отступ без содержания.
+3. **Док: текст для панели и текст для копирования — разные.** Панель печатает окно без
+   строк таблицы; кнопка `Скопировать` берёт `quoted` целиком, со шапкой и строками.
+   ADR-0112 говорит, что копирование не меняется, и оно не изменилось — тест на кнопку
+   есть, а поведение проверено тем, что строка `text={quoted}` в копировании не тронута.
+
+### `web_size_check` заставил разгрузить файл
+
+`VerificationDock.tsx` вырос до 428 строк при лимите 400. Поднимать baseline было бы
+неверно — гейт говорит «несколько причин меняться в одном файле», и это правда: док держит
+и оболочку панели, и разбор цитаты. `CitationPanel` вынесен в свой модуль (131 строка),
+док остался 304. Поведение не изменилось: 24 теста дока зелёные до и после.
+
+### Чего не сделал
+
+`hit.table` (булев флаг) продолжает печатать подпись «Строка таблицы» и когда нарисована
+сетка. Это правильно: подпись говорит, что фрагмент — это строка таблицы, и она осталась
+в карточке как требование. Но рядом с сеткой она теперь дублирует её заголовок — вопрос
+к `web-table-fragment-honest` (фаза 3), не к этой карточке.
+
+### Проверка
+
+- `SearchHitRow.test.tsx` 9 (было 6): сетка из `table_row`, ни одной строки `| `
+  рядом, проза вокруг сохранена, `table_row: null` — старый вид без изменений.
+- `VerificationDock.test.tsx` 24 (было 21): сетка в цитате, проза вокруг, копирование
+  доступно.
+- `snippet.test.ts` 20 (+3), `page-table.test.ts` 16 (+5).
+- Скриншотов нет по той же причине, что и в `web-table-preview-mode`: в sandbox нет
+  Chromium, а `/tmp` с харнессом стёрт.

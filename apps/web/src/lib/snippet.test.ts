@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { legacySnippet, snippetText, stripLeadingName, tidyPassage } from './snippet'
+import {
+  legacySnippet,
+  snippetText,
+  stripLeadingName,
+  tidyPassage,
+  withoutTableRows,
+} from './snippet'
 
 /** What the server sends for a fragment: plain text, a row per line, cells divided. */
 const ROW = 'Долг\u00a0·\u00a0307\u00a0·\u00a0269'
@@ -101,5 +107,28 @@ describe('stripLeadingName', () => {
 
   it('does not strip a passage down to nothing', () => {
     expect(stripLeadingName('КОНСТИТУЦИЯ', 'КОНСТИТУЦИЯ')).toBe('КОНСТИТУЦИЯ')
+  })
+})
+
+describe('withoutTableRows', () => {
+  it('takes the rows out and keeps what the text alone can say', () => {
+    const mixed =
+      'Арендная плата по договору\n' +
+      '| Период\u00a0·\u00a0Сумма\n' +
+      '| Январь\u00a0·\u00a096 400\n' +
+      'Оплата вносится до 5-го числа'
+    expect(withoutTableRows(mixed)).toBe(
+      'Арендная плата по договору\nОплата вносится до 5-го числа',
+    )
+  })
+
+  it('finds the row by its mark, not by counting dividers', () => {
+    // A cell may contain `·` of its own; a line is a row because it opens with the mark
+    // (ADR-0098), and nothing else in it can change that.
+    expect(withoutTableRows('| А\u00a0·\u00a0Б\u00a0·\u00a0В')).toBe('')
+  })
+
+  it('returns the prose unchanged when there is no table in it', () => {
+    expect(withoutTableRows('Просто абзац')).toBe('Просто абзац')
   })
 })

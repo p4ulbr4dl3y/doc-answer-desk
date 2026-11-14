@@ -5,7 +5,13 @@ import type { DocumentRef } from '@/api/queries'
 import type { SearchHit } from '@/api/types'
 import { highlight } from '@/lib/document'
 import { pageLabel } from '@/lib/format'
-import { tidyPassage } from '@/lib/snippet'
+import { windowRows } from '@/lib/page-table'
+import { windowSlice } from '@/lib/table-slice'
+import { hasSelection } from '@/lib/selection'
+import { tidyPassage, withoutTableRows } from '@/lib/snippet'
+
+import { CopyButton } from '@/components/CopyButton'
+import { TablePreview } from '@/components/TablePreview'
 
 /** The matched words, marked the way the product marks text: a highlighter sweep. */
 function Snippet({ text, query }: { text: string; query: string }) {
@@ -63,8 +69,19 @@ export function SearchHitRow({
   const page = document ? document.pages > 1 || hit.page_to > hit.page_from : false
   // The server cut the window from plain text; a hit recorded before it did carries the
   // markup in `snippet`, and `tidyPassage` only repairs the column wrap either way.
-  const window = hit.snippet_plain || hit.snippet || hit.text_plain || hit.text
-  const text = useMemo(() => tidyPassage(window), [window])
+  // `passage`, not `window`: a local `window` hides the global object, and the click
+  // handler below reads `window.getSelection()` (a type error, and a trap for the next edit).
+  const passage = hit.snippet_plain || hit.snippet || hit.text_plain || hit.text
+  // A window that is a table is drawn as the grid it is, and its rows leave the paragraph:
+  // printing both says the same numbers twice, the second time without their headings. The
+  // heading and the prose around the table stay — they are what the text alone can say.
+  // `table_row` is null on an old server, prose, and a table the parser did not split; all
+  // three take the old path unchanged (ADR-0118).
+  const table = useMemo(() => (hit.table_row ? windowRows(hit.table_row) : []), [hit.table_row])
+  const text = useMemo(
+    () => tidyPassage(table.length > 0 ? withoutTableRows(passage) : passage),
+    [passage, table.length],
+  )
 
   return (
     <li className="row-lift group relative px-4 py-4">
@@ -86,6 +103,13 @@ export function SearchHitRow({
               ...(hit.block_ids.length > 0 ? { blocks: hit.block_ids } : {}),
             }}
             title={name}
+            // A click that ends a selection belongs to the selection: the reader has just
+            // dragged across the fragment to copy it, and taking them to the document would
+            // throw the selection away (ADR-0118, prototype). A click with nothing selected
+            // is still the row's own action.
+            onClick={(event) => {
+              if (hasSelection(window.getSelection())) event.preventDefault()
+            }}
             className="line-clamp-3 min-w-0 break-words font-medium text-ink underline-offset-4 after:absolute after:inset-0 after:content-[''] can-hover:underline can-hover:decoration-marker can-hover:decoration-2 focus-visible:underline focus-visible:decoration-marker focus-visible:decoration-2"
           >
             {name}
@@ -101,18 +125,50 @@ export function SearchHitRow({
             {file}
           </p>
         ) : null}
+        {table.length > 0 ? (
+          // The grid is the fragment. A row that prints `| 1 · Сыр · 228` beside it would be
+          // the same evidence in the shape this change removed.
+          <div className="relative z-[1] mt-2">
+            <TablePreview rows={table} query={marking} />
+          </div>
+        ) : null}
         {/* `pre-line`, not `normal`: the cleaned fragment keeps a line per table row, and
             that line is the only thing that says where one row of numbers ends. A wrapped
             sentence is one line of text and flows as one. */}
-        <p className="prose-text mt-2 whitespace-pre-line break-words">
-          <Snippet text={text} query={marking} />
-        </p>
+        {text ? (
+          // `relative z-[1]`: the row's link covers the whole row through `::after`, and a
+          // cover takes the pointer before the text under it does. Lifting the paragraph is
+          // what lets a drag select the words instead of starting the document.
+          <p className="prose-text relative z-[1] mt-2 whitespace-pre-line break-words">
+            <Snippet text={text} query={marking} />
+          </p>
+        ) : null}
         {/* A row of a table is not a sentence, and the divider between its cells is not one
             either: «Наименование · Сумма · Арендная плата · 120 000» read as prose is four
             values in a row with nothing saying which column is which. The label says what
             the window is, and only when it is one (ADR-0098). */}
-        {hit.table ? (
-          <p className="mt-1 font-mono text-caption text-ink-faint">Строка таблицы</p>
+        {/* The label and the copy share a line: one says what the window is, the other takes
+            it away with the headings, the way the dock does for the same window (ADR-0118).
+            A copy beside a label and not on the row itself — the row is one link, and a
+            control inside it would have to fight the link's own hit area. */}
+        {hit.table || table.length > 0 ? (
+          <div className="mt-1 flex items-center justify-between gap-2">
+            {hit.table ? (
+              <p className="font-mono text-caption text-ink-faint">Строка таблицы</p>
+            ) : (
+              <span />
+            )}
+            {hit.table_row ? (
+              // Above the link's `::after` cover, or a press would open the document.
+              <span className="relative z-10">
+                <CopyButton
+                  text={windowSlice(hit.table_row)}
+                  idle="Скопировать строки таблицы"
+                  done="Строки таблицы скопированы"
+                />
+              </span>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </li>

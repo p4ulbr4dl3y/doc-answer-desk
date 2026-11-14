@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { hasHeaderRow, isNumericCell, pageTable, scopeOf, splitHeader } from './page-table'
+import {
+  hasHeaderRow,
+  isNumericCell,
+  pageTable,
+  scopeOf,
+  splitHeader,
+  windowRows,
+} from './page-table'
 
 const cell = (text: string, header = false) => ({ text, colspan: 1, rowspan: 1, header })
 
@@ -131,5 +138,38 @@ describe('pageTable', () => {
     })
 
     expect(splitHeader(rows).header).toBeDefined()
+  })
+})
+
+describe('windowRows', () => {
+  it('makes the heading the first row and flags it as one', () => {
+    // A grid without the flag prints numbers under nothing: `hasHeaderRow` reads it.
+    const rows = windowRows({ header: ['Период', 'Сумма'], rows: [['Январь', '96 400']] })
+    expect(rows).toHaveLength(2)
+    expect(rows[0]?.header).toBe(true)
+    expect(rows[0]?.cells.map((cell) => cell.text)).toEqual(['Период', 'Сумма'])
+    expect(rows[1]?.header).toBe(false)
+  })
+
+  it('draws no heading when the window came from the tail of a table', () => {
+    const rows = windowRows({ header: [], rows: [['Январь', '96 400']] })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.header).toBe(false)
+  })
+
+  it('keeps an empty cell in the middle of a row', () => {
+    // Dropping it would move `228` under `Кол-во` (И3 of the audit).
+    const rows = windowRows({ header: ['Товар', '', 'Сумма'], rows: [['Сыр', '', '228']] })
+    expect(rows[1]?.cells.map((cell) => cell.text)).toEqual(['Сыр', '', '228'])
+  })
+
+  it('drops a row that says nothing at all', () => {
+    const rows = windowRows({ header: ['Товар'], rows: [['Сыр'], ['', '  ']] })
+    expect(rows).toHaveLength(2)
+  })
+
+  it('is not a table when the window has no rows', () => {
+    expect(windowRows({ header: ['Период'], rows: [] })).toHaveLength(1)
+    expect(windowRows({ header: [], rows: [] })).toHaveLength(0)
   })
 })
