@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (5)
+## doing (4)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -13,7 +13,6 @@
 | [s1-ocr-reliability](tasks/s1-ocr-reliability.md) | session-1 |
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
-| [s2-turn-orphans](tasks/s2-turn-orphans.md) | session-2 |
 
 ## review (32)
 

@@ -14,7 +14,6 @@ ADR — исторические решения с контекстом, а не
 - [ADR-0005](adr/0005-model-baseline.md) — baseline моделей — локальный стек, RU-first
 - [ADR-0015](adr/0015-llm-transport-lib.md) — LLM-транспорт - общая библиотека, а не плагин и не базовый класс
 - [ADR-0035](adr/0035-contract-versions.md) — аддитивное поле не бампает порт, новый метод - бампает
-- [ADR-0114](adr/0114-the-contextualizer-port-is-gone.md) — порт `contextualizer` удалён: ingest-путь стал `connector -> ocr -> chunker -> embedder -> store`
 - [ADR-0053](adr/0053-one-engine-one-thread.md) — один движок — один поток: скан не роняет сервер
 - [ADR-0055](adr/0055-typed-plugin-deps.md) — типизированный `PluginDeps` вместо bag из всех стадий
 - [ADR-0056](adr/0056-mechanism-not-policy.md) — core - механизм, адаптеры - политика и презентация
@@ -94,8 +93,6 @@ ADR — исторические решения с контекстом, а не
 - [ADR-0017](adr/0017-agent-turn-budget.md) — бюджет хода, честный учёт токенов и неразрушающее сжатие
 - [ADR-0058](adr/0058-answerer-escalation.md) — вторая ступень ответчика по требованию
 - [ADR-0061](adr/0061-grammar-as-serving-guarantee.md) — грамматика как гарантия сервинга, а не замена обучению
-- [ADR-0113](adr/0113-a-refusal-is-a-field.md) — отказ приходит полем модели, а не разбором текста: пост-генерационные проверки и флаг обрезки убраны
-- [ADR-0115](adr/0115-one-answerer-in-production.md) — в проде один ответчик: agent вынесен в labs, colbert, препроцессинг сканов и VLM-кэш удалены
 - [ADR-0117](adr/0117-a-turn-is-a-job.md) — ход диалога — задача очереди: ответ принадлежит диалогу, а не вкладке, наблюдение отдельно от исполнения
 
 ## Веб-интерфейс и дизайн

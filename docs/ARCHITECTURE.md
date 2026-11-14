@@ -34,7 +34,9 @@ old dialogue instead of orphaning the index (ADR-0020).
 `apps/cli` and `apps/api` are peers: both build one `PipelineService` per process, ask
 through `services` and know nothing about plugins. The HTTP adapter (`apps/api`,
 ADR-0018) is Litestar; ingest there is a `202` plus an in-process job, because OCR costs
-seconds per page.
+seconds per page. A dialogue turn goes further: `POST /ask/stream` with a session writes a
+`kind: ask` job before the first frame and streams a *follower* of it (ADR-0117), so the
+answer outlives the tab and the worker that started it.
 
 Identity is not a stage (ADR-0021). `apps/api` authenticates (tokens, secrets, HTTP
 status codes stay there) and produces a `Principal`; `services` authorizes: every use

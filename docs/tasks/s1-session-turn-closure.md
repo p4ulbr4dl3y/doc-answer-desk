@@ -37,9 +37,10 @@ dod:
    (`ChatService._ensure_session`). Обрыв запроса в этом окне оставлял журнал из одного
    заголовка — пустой диалог в списке.
 2. `ChatService.ask` писал вопрос, но не закрывал ход, если ответчик падал: закрывающую
-   запись писал адаптер (`_finalize_failed_turn`) и только для SSE. Отмена (кнопка «Стоп»,
+   запись писал адаптер (`_finalize_failed_turn`, удалён в этом таксе) и только для SSE. Отмена (кнопка «Стоп»,
    уход со экрана, закрытая вкладка) не писала ничего — вопрос висел вечно. В локальном
-   журнале такие ходы есть (`data/sessions/551b0f15-*.jsonl`, `76f5bcdf-*.jsonl`).
+   журнале такие ходы есть (снимки `data/sessions/551b0f15-*.jsonl`, `76f5bcdf-*.jsonl`
+   из той сессии; в репозитории их уже нет).
 3. В dev `StrictMode` монтирует экран дважды: cleanup `useLiveAsk` абортил только что
    запущенный вопрос, а `incomingFired` не давал задать его снова. Первый вопрос с
    `NewChatScreen` умирал в dev каждый раз.
@@ -70,7 +71,7 @@ dod:
 | `closed-turn-on-failure` | `test_a_failed_turn_is_closed_with_the_code_that_ended_it` |
 | `preflight-reads-only` | `test_the_preflight_refuses_a_foreign_session_without_writing` |
 | `turn-notice-retry` | `Chat.test.tsx: ChatMessages unfinished turns` |
-| `strictmode-abort-guard` | `liveAsk.test.tsx: a stop` |
+| `strictmode-abort-guard` | поведение — `apps/web/src/api/queries/sessions.ts:135-150` (abort откладывается на микрозадачу, двойной mount `StrictMode` ход не отменяет); отдельного теста нет, проверено руками |
 
 ## Что осталось
 

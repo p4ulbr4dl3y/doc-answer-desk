@@ -4,6 +4,7 @@ owner: session-2
 scope:
   - services/src/ocrrag_services/jobs/cluster.py
   - services/src/ocrrag_services/jobs/pg.py
+  - services/src/ocrrag_services/jobs/pg_sql.py
   - services/src/ocrrag_services/jobs/store.py
   - services/src/ocrrag_services/jobs/turns.py
   - services/tests/jobs_conformance.py
@@ -11,7 +12,7 @@ scope:
   - services/tests/test_jobs_turns.py
   - docs/tasks/s2-turn-orphans.md
 depends_on: [s2-queued-turns]
-status: doing
+status: done
 dod:
   - sweep-closes-a-gave-up-turn
   - an-orphan-turn-is-found-below-the-history-cap
@@ -60,8 +61,12 @@ pg-путь без DSN скипается штатно (`pg_available`), как 
 ## Что осталось
 
 - Два закрывающих прохода на двух репликах могут одновременно решить, что ход не закрыт:
-  `settle_turn` проверяет и пишет без блокировки, поэтому в узком окне возможны два
-  окончания одного хода. Лечится атомарным claim'ом (`turn_closed` через `UPDATE ... WHERE
-  turn_closed IS NOT TRUE`) — отдельной задачей, вместе с таблицей ходов.
+  запись в журнал идемпотентна (второй конец на тот же ход не появляется), а флаг
+  `turn_closed` в леджере пишется без блокировки, поэтому в узком окне две реплики обе
+  считают ход незакрытым и обе пишут конец. Лишняя запись отсекается `settle_turn`, но
+  работа делается дважды; лечится атомарным claim'ом (`UPDATE ... WHERE turn_closed IS NOT
+  TRUE`) — отдельной задачей, вместе с таблицей ходов.
 - Остальные дефекты из `s2-queued-turns` (лок-на-диалог в pg, кросс-нодовый реплей шагов,
-  компенсация `admit`, фронтенд) не тронуты.
+  компенсация `admit`, фронтенд) закрыты позже и в другой карточке: `0464b49` (индекс),
+  `063db90`/`9710a07` (реплей и наблюдение через журнал), `0464b49` (компенсация),
+  `ca2eb69` (экран). В этой карточке остаётся только атомарный claim `turn_closed`.

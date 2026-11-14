@@ -9,6 +9,11 @@ scope:
   - services/src/ocrrag_services/jobs/registry.py
   - services/src/ocrrag_services/jobs/turns.py
   - services/src/ocrrag_services/jobs/__init__.py
+  - services/src/ocrrag_services/jobs/pg.py
+  - services/src/ocrrag_services/jobs/pg_schema.py
+  - services/src/ocrrag_services/jobs/pg_sql.py
+  - services/src/ocrrag_services/turn_endings.py
+  - services/src/ocrrag_services/turn_steps.py
   - services/src/ocrrag_services/sessions.py
   - services/tests/test_jobs_turns.py
   - services/tests/test_jobs_journal.py
@@ -17,14 +22,20 @@ scope:
   - apps/api/src/ocrrag_api/routes/common.py
   - apps/api/src/ocrrag_api/routes/errors.py
   - apps/api/src/ocrrag_api/schemas.py
+  - apps/api/src/ocrrag_api/ask_schemas.py
+  - apps/api/src/ocrrag_api/audit.py
   - apps/api/src/ocrrag_api/wiring.py
   - apps/api/src/ocrrag_api/app.py
   - apps/api/tests/test_ask_stream.py
   - apps/worker/src/ocrrag_worker/__main__.py
   - apps/web/src/api/client.ts
+  - apps/web/src/api/http.ts
   - apps/web/src/api/stream.ts
   - apps/web/src/api/stream/transport.ts
   - apps/web/src/api/queries/sessions.ts
+  - apps/web/src/lib/session.ts
+  - apps/web/src/lib/escalation.ts
+  - apps/web/src/lib/errors.ts
   - apps/web/src/api/queries/liveAsk.test.tsx
   - apps/web/src/routes/SessionScreen.tsx
   - apps/web/src/routes/SessionScreen.test.tsx
@@ -70,6 +81,11 @@ dod:
 - **Стоп — отдельное действие.** `POST /ask/stop` → `{cancelled}`; право `ask`, владелец
   проверяется, чужой диалог — `false`/404 без 403-оракула.
 - **Один ход на диалог** (`TurnRunning` → 409) и отдельный бюджет `MAX_PENDING_TURNS = 16`.
+  Буферизованный `POST /ask` (без стрима) отвечает внутри запроса и строки в леджере не
+  пишет, поэтому диалог на время ответа держит процесс (`TurnQueue.inline_turn`, тот же
+  `_turn_lock`, что у `submit_turn`): второй вопрос с любого транспорта этой реплики
+  получает 409. С другой реплики буферизованный ход не виден — кому нужен наблюдаемый и
+  останавливаемый ход, тот спрашивает через `POST /ask/stream`.
 
 ## DoD
 
@@ -80,7 +96,7 @@ dod:
 | `reload-resumes-the-wait-where-it-was` | `liveAsk.test.tsx: counts the wait from the question, not from the reload`, `SessionScreen.test.tsx: joins a turn a reload finds still unanswered` |
 | `stop-reaches-the-server` | `liveAsk.test.tsx: a stop` |
 | `one-turn-per-dialogue` | `test_a_dialogue_asks_one_question_at_a_time` |
-| `interrupted-turn-is-closed-not-replayed` | `test_an_interrupted_turn_is_closed_and_not_asked_again` |
+| `interrupted-turn-is-closed-not-replayed` | `test_an_interrupted_turn_is_closed_and_never_asked_again` |
 | `foreign-turn-is-not-stoppable` | `test_a_foreign_dialogue_cannot_be_stopped_or_watched` |
 | `a-follower-survives-a-missing-watch` | `test_a_turn_running_on_another_node_is_followed_through_the_ledger`, `test_a_follower_whose_frames_stopped_waits_for_the_ledger` |
 | `a-slow-follower-is-told-its-stream-ended` | `test_a_follower_that_cannot_keep_up_learns_that_its_stream_ended` |
@@ -99,11 +115,14 @@ dod:
 - Индикатор «в работе» в списке диалогов (`RecentDialogs`) — нужен `active_turn` в
   `SessionInfo`, сейчас экран узнаёт о ходе, только открыв диалог.
 - Старый встроенный поток для хода с диалогом удалён; `POST /ask` (без стрима) для
-  сессионного вопроса теперь буферизует тот же ход.
+  сессионного вопроса исполняет ход инлайн, без строки в леджере, и уважает чужой идущий
+  ход через `inline_turn`. Убрать буферизованный путь совсем или завести ему строку в
+  леджере — отдельная задача: пока ход невидим с другой реплики.
 
 ## Известные дефекты (разведка 2026-11-14)
 
-Найдены разведкой по коду; все закрыты, каждая строка — свой тест:
+Найдены разведкой по коду; все закрыты, у каждой строки есть тест (у фронтенд-пункта —
+`liveAsk.test.tsx` и `SessionScreen.test.tsx`, имена в тексте пункта):
 
 - **pg: один ход на диалог** (было: держится только на process-local lock, две реплики
   API принимали два хода) — частичный уникальный индекс `jobs_one_active_turn` по
@@ -126,6 +145,9 @@ dod:
   `test_a_turn_that_cannot_be_pruned_after_is_not_left_in_the_queue`.
 - **Frontend**: `'stopped'` поверх пришедшего ответа, retry присоединённого хода с
   attach-body, потерянный `firstRefusal` после reload, реплей с дыркой в превью, часы
-  глубокого прохода с нуля, немой `role="status"` — всё закрыто в `fix/s2-webturn`
-  (`lib/session.ts::stoppedTurn`, `LiveTurn.request: null` для joined, `refusalFold`,
-  `_trim` с головы, `deep.startedAt` от вопроса, стадии в статус-регионе).
+  глубокого прохода с нуля, немой `role="status"` — всё закрыто коммитами `ca2eb69`,
+  `82208c8` (`lib/session.ts::stoppedTurn`, `LiveTurn.request: null` для joined,
+  `refusalFold`, `_trim` с головы, `deep.startedAt` от вопроса, стадии в статус-регионе);
+  тесты `liveAsk.test.tsx` (a turn joined after a reload, counts the wait from the
+  question, a stop) и `SessionScreen.test.tsx` (joins a turn a reload finds still
+  unanswered, joins the next dialogue…).
