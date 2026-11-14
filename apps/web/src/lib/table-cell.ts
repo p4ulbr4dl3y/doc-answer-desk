@@ -53,8 +53,12 @@ export function cellText(text: string, hug: boolean): string {
  * Its edge comes from the column, not from the words of the heading: "Стоимость 1 кг" is not
  * a number, it is the name of a column of numbers (`columnAligns`).
  */
-export function headerClass(right = false): string {
-  const base = 'border-b border-rule px-3 py-2 align-bottom font-sans font-medium'
+export function headerClass(right = false, compact = false): string {
+  const base = compact
+    ? // A fragment's step is 6 px on the right, like its cells (ADR-0118): a heading that
+      // keeps the page's 12 px each side pushes the table past the box it has to fit in.
+      'border-b border-rule py-1 pr-1.5 align-bottom font-sans font-medium'
+    : 'border-b border-rule px-3 py-2 align-bottom font-sans font-medium'
   return right ? `${base} text-right tabular-nums` : base
 }
 
@@ -94,6 +98,39 @@ export function captionOf(
     .map((cell) => cell.text.trim())
     .filter(Boolean)
   return labels.length > 0 ? labels.join(', ') : 'без заголовков'
+}
+
+/** The separator between parts of the note: the same one the fragment text uses. */
+const NOTE_DIVIDER = ' · '
+
+/**
+ * What to print under a table window so it does not pass itself off as the whole table.
+ *
+ * `index` is the number of the window's first row in the table (0 — the window starts at the
+ * beginning), `total` is how many rows the table has, `headed` — whether the table printed a
+ * heading. An empty string means there is nothing to say: a window from the start, with its
+ * heading, is not a fragment, and a note under it would be noise.
+ *
+ * "Без заголовков" is printed for a sighted reader, not only in `aria-label`: four unnamed
+ * values with no explanation read as a breakage rather than as a table without a heading.
+ */
+export function fragmentNote({
+  index,
+  total,
+  headed,
+}: {
+  index: number
+  total?: number
+  headed: boolean
+}): string {
+  const parts: string[] = []
+  if (index > 0) {
+    // `index` counts from zero, a reader counts from one. Without `total` the number is still
+    // worth printing: it says there was something above.
+    parts.push(total && total > 0 ? `строка ${index + 1} из ${total}` : `строка ${index + 1}`)
+  }
+  if (!headed) parts.push('без заголовков')
+  return parts.join(NOTE_DIVIDER)
 }
 
 /** Right-aligned and tabular for a value, plain for prose. */

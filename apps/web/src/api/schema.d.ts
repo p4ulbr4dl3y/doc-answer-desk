@@ -1345,7 +1345,10 @@ export interface components {
             page_to: number;
             snippet: string;
             /** @default  */
+            snippet_plain: string;
+            /** @default  */
             source: string;
+            table_row?: components["schemas"]["TableRowWindow"] | null;
         };
         /** CreateKeyRequest */
         CreateKeyRequest: {
@@ -1935,6 +1938,7 @@ export interface components {
             source: string;
             /** @default false */
             table: boolean;
+            table_row?: components["schemas"]["TableRowWindow"] | null;
             text: string;
             /** @default  */
             text_plain: string;
@@ -2068,6 +2072,17 @@ export interface components {
         TableRow: {
             /** @default [] */
             cells: components["schemas"]["TableCell"][];
+        };
+        /** TableRowWindow */
+        TableRowWindow: {
+            /** @default [] */
+            header: string[];
+            /** @default -1 */
+            index: number;
+            /** @default [] */
+            rows: string[][];
+            /** @default 0 */
+            total: number;
         };
         /** TurnStopRequest */
         TurnStopRequest: {

@@ -56,7 +56,16 @@ def test_cell_text_keeps_lines_and_decodes_markup() -> None:
         "<table><tr><td>53.388793<br/>49.486941 &amp; <b>точка</b>&nbsp;A</td></tr></table>"
     )
 
-    assert table.rows[0].cells[0].text == "53.388793\n49.486941 & точка A"
+    assert table.rows[0].cells[0].text == "53.388793\n49.486941 & точка\u00a0A"
+
+
+def test_a_value_keeps_the_space_inside_it() -> None:
+    """`1 200` is one number, and a plain space in it is a place the line may break (D2)."""
+    (table,) = parse_tables("<table><tr><td>1&nbsp;200</td><td>40 608</td></tr></table>")
+
+    assert table.rows[0].cells[0].text == "1\u00a0200"
+    # A run of ordinary spaces is still markup noise and collapses to one.
+    assert table.rows[0].cells[1].text == "40 608"
 
 
 def test_collapses_horizontal_space_but_keeps_paragraph_breaks() -> None:

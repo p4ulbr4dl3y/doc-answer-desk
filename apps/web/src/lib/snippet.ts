@@ -134,3 +134,23 @@ export function stripLeadingName(text: string, name: string): string {
   const rest = text.replace(pattern, '')
   return rest.trim().length > 0 ? rest : text
 }
+
+/** The divider the server puts between two cells of a row (`plain.CELL_DIVIDER`). */
+export const CELL_DIVIDER = '\u00a0·\u00a0'
+
+/**
+ * A window of text with its table rows taken out.
+ *
+ * The row an answer matched in is drawn as a grid now, and a grid under a paragraph of
+ * `| 1 · Сыр · 228` is the same values twice, the second time in a shape that says nothing
+ * about which column is which (ADR-0118). So the text keeps what it alone can say — the
+ * heading above the table, the prose around it — and the rows go.
+ *
+ * The mark is the format, not a guess (ADR-0098): a line that opens with `| ` is a row of a
+ * table, and a line that does not is not. Nothing here counts separators, so a cell that
+ * contains `·` cannot be mistaken for two cells.
+ */
+export function withoutTableRows(text: string): string {
+  const kept = text.split('\n').filter((line) => !line.trimStart().startsWith(ROW_MARK))
+  return tidyPassage(kept.join('\n'))
+}

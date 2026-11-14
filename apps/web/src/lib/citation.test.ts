@@ -14,6 +14,7 @@ const citation: Citation = {
   page_from: 0,
   page_to: 2,
   snippet: 'Оплата в течение 30 дней.',
+  snippet_plain: 'Оплата в течение 30 дней.',
   source: 'договор',
 }
 

@@ -22,7 +22,15 @@ import re
 from collections.abc import Sequence
 from typing import Final
 
-from .plain import ROW_MARK, plain_text
+from .plain import (
+    CELL_DIVIDER,
+    ROW_MARK,
+    plain_text,
+    table_head,
+    table_rows,
+    tables_of,
+)
+from .types import TableData, TableRowWindow
 
 SNIPPET_CHARS: Final = 600
 # Punctuation, not a translated string; escaped so the core stays ASCII-only (ARCH033).
@@ -240,6 +248,127 @@ def match_window(
     return (ELLIPSIS if start > 0 else "") + piece
 
 
+def _body_rows(table: TableData) -> tuple[tuple[str, ...], list[tuple[str, ...]]]:
+    """The header of `table` and its body rows, each row printed the way the text prints it.
+
+    Header and body are split by one rule (`plain.table_head`), and each row is printed by
+    the same function that prints the whole table (`plain.table_rows`), so a row of the
+    window is character for character the line the text shows - the client can print either
+    and the reader cannot tell.
+    """
+    header = table_head(table)
+    lines = table_rows_in_order(table)
+    if header:
+        return header, lines[1:]
+    return (), lines
+
+
+def table_rows_in_order(table: TableData) -> list[tuple[str, ...]]:
+    """Every row of `table` as its cells, in the order and the shape the text prints them."""
+    rows: list[tuple[str, ...]] = []
+    for line in table_rows(table, marked=False):
+        rows.append(tuple(line.split(CELL_DIVIDER)))
+    return rows
+
+
+def _spans(body: str, table: TableData) -> list[tuple[int, int]] | None:
+    """Where each row of `table` sits in `body`, or `None` when a row is not in it.
+
+    The rows of one table follow each other in the printed text, so each is found from the
+    end of the one before it: an identical row earlier in the same chunk cannot claim a
+    later position, and a caret is not needed to know where one row ended.
+    """
+    spans: list[tuple[int, int]] = []
+    cursor = 0
+    for cells in table_rows_in_order(table):
+        line = ROW_MARK + CELL_DIVIDER.join(cells)
+        start = body.find(line, cursor)
+        if start < 0:
+            return None
+        spans.append((start, start + len(line)))
+        cursor = start + len(line)
+    return spans
+
+
+def _window_lines(window: str) -> list[str]:
+    """The whole lines of a printed window: a cut line at either end is not a row."""
+    lines = window.split("\n")
+    if not lines:
+        return []
+    first, last = lines[0], lines[-1]
+    # The window is cut and then an ellipsis is put on it; a cut is a partial line and is
+    # dropped, a whole line is a row and is kept.
+    if first.startswith(ELLIPSIS):
+        first = first[len(ELLIPSIS) :]
+    if last.endswith(ELLIPSIS):
+        last = last[: -len(ELLIPSIS)]
+    if first and not lines[0].startswith(ROW_MARK):
+        lines = lines[1:]
+    elif lines:
+        lines[0] = first
+    if last and not last.startswith(ROW_MARK):
+        lines = lines[:-1]
+    elif lines:
+        lines[-1] = last
+    return [line for line in lines if line.startswith(ROW_MARK)]
+
+
+def table_row_window(text: str, *, window: str) -> TableRowWindow | None:
+    """The table rows the printed `window` shows, with their headings (ADR-0118).
+
+    A fragment prints a window of plain text around the words that matched; when those words
+    are in a table, the window shows several rows of it, and each row without its headings
+    is a number under nothing - "307" under `Сумма` and "307" under `Пеня` are the same four
+    characters. The structure is already in the chunk, so the rows the window shows can
+    travel with it: no second retrieval, no second parse, no new index.
+
+    `window` is what was printed (`match_window` or `citation_snippet`), so this function
+    never guesses what the reader sees: the window is cut into lines, and a line that opens
+    with the row mark and is printed in full is a row of the answer. A cut row is left out -
+    half a record drawn as a grid row would invent values it does not have - and the text
+    stays what the client prints when nothing is wholly inside the window.
+
+    `None` when there is no honest window to send: the window did not come from this text,
+    its lines are prose rather than rows, or no row of any table is wholly inside it.
+    """
+    body = plain_text(text)
+    if not body or not window:
+        return None
+    shown = _window_lines(window)
+    if not shown or shown[0] != shown[0].strip():
+        return None
+    if body.find("\n".join(shown)) < 0:
+        return None
+    for table in tables_of(text):
+        spans = _spans(body, table)
+        if spans is None:
+            return None
+        header, rows = _body_rows(table)
+        lines = table_rows_in_order(table)
+        offset = 1 if header else 0
+        found: list[int] = []
+        for line in shown:
+            for index, cells in enumerate(lines[offset:], start=offset):
+                if ROW_MARK + CELL_DIVIDER.join(cells) != line:
+                    continue
+                # A repeated row (a merged cell over two records) names its own position:
+                # the search runs from the end of the row already claimed.
+                if found and index <= found[-1]:
+                    continue
+                found.append(index)
+                break
+        covered = [index - offset for index in found]
+        if not covered:
+            continue
+        return TableRowWindow(
+            header=header,
+            rows=tuple(rows[index] for index in covered),
+            index=covered[0],
+            total=len(rows),
+        )
+    return None
+
+
 def has_table_row(text: str) -> bool:
     """Whether the text carries a table row, so a window of it can say so.
 
@@ -258,5 +387,7 @@ __all__ = [
     "has_match",
     "has_table_row",
     "match_window",
+    "table_row_window",
+    "table_rows_in_order",
     "word_stem",
 ]

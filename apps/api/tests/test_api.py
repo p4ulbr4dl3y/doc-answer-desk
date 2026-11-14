@@ -977,6 +977,22 @@ def test_ask_accepts_the_search_window(tmp_path: Path) -> None:
     assert 1 < len(wider["answer"]["citations"]) <= 5
 
 
+def test_a_citation_carries_its_window_as_plain_text(tmp_path: Path) -> None:
+    """D3: a dock that has only `snippet` re-cuts markup and glues a table's rows together."""
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        answer = client.post("/ask", json={"query": "акт"}).json()
+
+    citations = answer["answer"]["citations"]
+    assert citations
+    # The window is cut from plain text on the server, so the field is filled for every
+    # citation written now; a record from before the field has "" and the client falls back.
+    for citation in citations:
+        assert citation["snippet_plain"] == citation["snippet"]
+        assert "<td" not in citation["snippet_plain"]
+        assert citation["table_row"] is None
+
+
 def test_ask_window_is_bounded(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         too_small = client.post("/ask", json={"query": "акт", "k": 0})
@@ -1115,10 +1131,50 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
         # Whether the window is a row of a table rather than a run of prose: the screen
         # labels it instead of printing four cells as a sentence (ADR-0098).
         "table",
+        # The row as structure, so a screen can put each value under its own heading
+        # instead of guessing where one cell ended (ADR-0118). Null for prose.
+        "table_row",
     }
     # The window is what was asked for; the count says whether it is the whole answer.
     assert payload["total"] >= len(payload["hits"])
     assert payload["pool"] >= payload["total"]
+
+
+TABLE_DOCS = {
+    "rent.txt": (
+        "<table><tr><th>Наименование</th><th>Сумма</th></tr>"
+        "<tr><td>Аренда</td><td>120 000</td></tr>"
+        "<tr><td>Долг</td><td>307</td></tr></table>"
+    ).encode(),
+}
+
+
+def test_search_hit_carries_the_table_row_it_matched(tmp_path: Path) -> None:
+    """A row without its headings is a number under nothing (ADR-0118)."""
+    with _client(tmp_path, TABLE_DOCS) as client:
+        _ingest_all(client)
+        payload = client.post("/search", json={"query": "долг", "k": 1}).json()
+
+    (hit,) = payload["hits"]
+    assert hit["table"] is True
+    # The window is still the text; the structure is a second reading of the same rows.
+    assert hit["snippet_plain"].startswith("| ")
+    assert hit["table_row"] == {
+        "header": ["Наименование", "Сумма"],
+        "rows": [["Аренда", "120 000"], ["Долг", "307"]],
+        "index": 0,
+        "total": 2,
+    }
+
+
+def test_search_hit_over_prose_serializes_no_row(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        hit = client.post("/search", json={"query": "акт", "k": 1}).json()["hits"][0]
+
+    # `null`, not an absent key and not an empty row: a client that does not know the field
+    # prints the window as it always did (ADR-0035: the wire only ever gains keys).
+    assert hit["table_row"] is None
 
 
 def test_search_window_is_bounded_by_k(tmp_path: Path) -> None:

@@ -37,12 +37,16 @@ from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
 from .plain import (
     CELL_DIVIDER,
+    EMPTY_CELL,
     ROW_MARK,
     plain_block,
     plain_document,
     plain_markup,
     plain_text,
+    table_grid,
+    table_head,
     table_rows,
+    tables_of,
 )
 from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, PluginDeps, SearchFn, current_tenant_owner
 from .postgres import PG_CONNECTION_OPTIONS
@@ -56,6 +60,7 @@ from .snippet import (
     has_match,
     has_table_row,
     match_window,
+    table_row_window,
 )
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
@@ -126,6 +131,7 @@ from .types import (
     TableCell,
     TableData,
     TableRow,
+    TableRowWindow,
     TitleSource,
     Turn,
 )
@@ -133,6 +139,7 @@ from .types import (
 __all__ = [
     "CELL_DIVIDER",
     "ELLIPSIS",
+    "EMPTY_CELL",
     "LEAD_CHARS",
     "MAX_TITLE_LENGTH",
     "NULL_TRACER",
@@ -225,6 +232,7 @@ __all__ = [
     "TableCell",
     "TableData",
     "TableRow",
+    "TableRowWindow",
     "TitleSource",
     "Tracer",
     "TransientError",
@@ -267,7 +275,11 @@ __all__ = [
     "resolve_title",
     "source_name",
     "stale_pages",
+    "table_grid",
+    "table_head",
+    "table_row_window",
     "table_rows",
+    "tables_of",
     "user_attrs",
     "validate_structure",
     "versions_by_page",

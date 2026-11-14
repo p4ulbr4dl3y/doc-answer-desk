@@ -31,7 +31,9 @@ SPAN_RE = re.compile(
 BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 TAG_RE = re.compile(r"<[^>]*>")
 # A cell keeps its line structure: a multi-line address is one value, not three.
-SPACE_RE = re.compile(r"[^\S\n]+")
+# A run of ordinary spaces is markup noise; a non-breaking space is a character of the
+# value ("1 200") and a place the browser may NOT break the line.
+SPACE_RE = re.compile(r"[^\S\n\u00a0]+")
 BLANK_LINES_RE = re.compile(r"\n{3,}")
 
 
@@ -113,12 +115,18 @@ def _span(value: str) -> int:
 
 
 def _cell_text(body: str) -> str:
+    """One cell's text: lines kept, tags gone, a value's inner space never a line break.
+
+    `&nbsp;` stays a non-breaking space. It is how a document writes a number with spaces in
+    it - "1 200", "40 608" - and a plain space there is a place the browser may break the
+    line, which is the defect D2 of the fragment audit: the value arrived on screen as
+    "40 / 608". Ordinary spaces still collapse, because a run of them is markup noise.
+    """
     text = BR_RE.sub("\n", body)
     text = html.unescape(TAG_RE.sub("", text))
-    text = text.replace("\u00a0", " ")
     text = SPACE_RE.sub(" ", text)
-    lines = [line.strip() for line in text.split("\n")]
-    return BLANK_LINES_RE.sub("\n\n", "\n".join(lines)).strip()
+    lines = [line.strip(" \t") for line in text.split("\n")]
+    return BLANK_LINES_RE.sub("\n\n", "\n".join(lines)).strip(" \t\n")
 
 
 __all__ = ["attach_tables", "parse_tables"]

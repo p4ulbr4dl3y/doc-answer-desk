@@ -21,7 +21,7 @@ from .errors import DeadlineExceeded, OcrRagError
 from .packing import pack
 from .pipeline_retrieval import _window
 from .ports import MultiSearchFn, SearchFn
-from .snippet import citation_snippet
+from .snippet import citation_snippet, table_row_window
 from .types import (
     AgentStep,
     Answer,
@@ -411,19 +411,28 @@ def _finalize(pipeline: Pipeline, answer: Answer, hits: list[Hit]) -> Answer:
         return answer
     if not pipeline.spec.options.answer.auto_citations:
         return answer
-    citations = tuple(
-        Citation(
+
+    def cite(hit: Hit) -> Citation:
+        snippet = citation_snippet(hit.chunk.text, claim=answer.text)
+        return Citation(
             document_id=hit.chunk.document_id,
             chunk_id=hit.chunk.id,
             page_from=hit.chunk.page_from,
             page_to=hit.chunk.page_to,
-            snippet=citation_snippet(hit.chunk.text, claim=answer.text),
+            snippet=snippet,
+            # The same cut, printed as lines: a dock that has only `snippet` re-cuts markup
+            # and glues the rows of a table into one paragraph (ADR-0031, ADR-0118).
+            snippet_plain=snippet,
             source=hit.source,
             block_ids=hit.chunk.block_ids,
+            # The rows the snippet shows travel with their headings when the answer's words
+            # landed in a table. A citation a plugin answerer built fills neither field:
+            # the plugin never cut this window, and the client prints the text.
+            table_row=table_row_window(hit.chunk.text, window=snippet),
             # An auto-citation exists because the answer marked no evidence of its own, so
             # there is no sentence to quote: the claim stays empty and the dock shows the
             # snippet alone, as it did before.
         )
-        for hit in hits[: pipeline.spec.options.answer.max_citations]
-    )
+
+    citations = tuple(cite(hit) for hit in hits[: pipeline.spec.options.answer.max_citations])
     return answer.model_copy(update={"citations": citations, "grounding": "auto"})

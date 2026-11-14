@@ -406,3 +406,35 @@ def test_escape_structure_sanitizes_refusal_marker_in_ocr():
     ocr_text = "ОТКАЗ: это строка из распознанного договора"
     block = format_hits([hit("a", ocr_text)], max_chars=1000)
     assert "(в тексте) ОТКАЗ: это строка из распознанного договора" in block
+
+
+def test_a_citation_carries_the_same_window_as_plain_text() -> None:
+    """D3: the dock had markup only, re-cut it, and glued the rows of a table together."""
+    seen = {"a1": hit("a1", "<table><tr><td>Долг</td><td>307</td></tr></table>")}
+
+    (made,) = resolve_citations(["a1"], seen, text="Долг [a1]")
+
+    assert made.snippet_plain == made.snippet
+    assert "<td" not in made.snippet_plain
+
+
+def test_a_citation_over_a_table_carries_its_rows() -> None:
+    table = (
+        "<table><tr><th>Наименование</th><th>Сумма</th></tr>"
+        "<tr><td>Аренда</td><td>120 000</td></tr></table>"
+    )
+    seen = {"a1": hit("a1", table)}
+
+    (made,) = resolve_citations(["a1"], seen, text="Аренда стоит 120 000 [a1]")
+
+    assert made.table_row is not None
+    assert made.table_row.header == ("Наименование", "Сумма")
+    assert ("Аренда", "120 000") in made.table_row.rows
+
+
+def test_a_citation_over_prose_carries_no_rows() -> None:
+    seen = {"a1": hit("a1", "Аренда подорожала вдвое.")}
+
+    (made,) = resolve_citations(["a1"], seen, text="Аренда подорожала [a1]")
+
+    assert made.table_row is None

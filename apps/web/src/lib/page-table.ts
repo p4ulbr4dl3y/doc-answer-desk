@@ -140,3 +140,37 @@ export function splitHeader(rows: readonly TableRow[]): {
     ? { header: rows[0], body: rows.slice(1) }
     : { header: undefined, body: [...rows] }
 }
+
+/**
+ * The rows a fragment of a table shows, as the preview draws them (ADR-0118).
+ *
+ * The wire sends a window — the table's heading, the rows a window of text covered, and where
+ * they stood — and the preview takes rows. The heading becomes the first row and is flagged
+ * as one, because `hasHeaderRow` reads the flag and a grid without it prints numbers under
+ * nothing. A window with no rows is not a table: `[]`, and the caller keeps the text it has
+ * instead of drawing an empty box.
+ *
+ * Empty cells are dropped from the end of a row, not from its middle: a row `Сыр ·  · 228`
+ * has an empty second cell, and removing it would move `228` under `Кол-во`.
+ */
+export function windowRows(window: {
+  header: readonly string[]
+  rows: readonly (readonly string[])[]
+}): TableRow[] {
+  const rows: TableRow[] = []
+  if (window.header.length > 0) {
+    rows.push({
+      header: true,
+      cells: window.header.map((text) => ({ text, colspan: 1, rowspan: 1, header: true })),
+    })
+  }
+  for (const row of window.rows) {
+    if (row.length === 0) continue
+    if (row.every((text) => text.trim() === '')) continue
+    rows.push({
+      header: false,
+      cells: row.map((text) => ({ text, colspan: 1, rowspan: 1, header: false })),
+    })
+  }
+  return rows
+}

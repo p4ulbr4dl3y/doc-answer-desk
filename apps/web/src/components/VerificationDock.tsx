@@ -2,16 +2,17 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef } from 'react'
 
 import type { Citation } from '@/api/types'
-import { snippetText, stripLeadingName, tidyPassage } from '@/lib/snippet'
+import { snippetText, stripLeadingName, withoutTableRows } from '@/lib/snippet'
+import { windowSlice } from '@/lib/table-slice'
+import { windowRows } from '@/lib/page-table'
 import { citationKey } from '@/lib/citation'
 import { citationSearch } from '@/lib/sourceView'
-import { highlight } from '@/lib/document'
-import { evidenceOverlap } from '@/lib/evidence'
 import { pageLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 
 import type { DocumentRef } from './Answer'
+import { CitationPanel } from './CitationPanel'
 import { CopyButton } from './CopyButton'
 import { Sheet } from './Sheet'
 import { HOVER_STEP } from './button'
@@ -101,10 +102,30 @@ export function VerificationDock({
   const pageRange = active ? pageLabel(active.page_from, active.page_to) : ''
   const quoted = useMemo(
     () =>
-      // `citation.snippet` is already cut from plain text on the server; a citation written
-      // before that only has the markup, and `snippetText` takes the compatibility path.
-      active ? stripLeadingName(snippetText(active.snippet), name) : '',
+      // `snippet_plain` is the window cut from plain text; `snippet` may be markup on a
+      // citation recorded before the field existed, and `snippetText` only then takes the
+      // compatibility path - a table row stays rows instead of being glued into a paragraph.
+      active ? stripLeadingName(snippetText(active.snippet, active.snippet_plain), name) : '',
     [active, name],
+  )
+  // A citation whose window is a table is drawn as a grid, and its rows leave the quote:
+  // the same numbers twice, the second time without headings, is what ADR-0118 removed.
+  const window = active?.table_row
+  const table = useMemo(() => (window ? windowRows(window) : []), [window])
+  // What the panel prints under the grid: the same window without its table rows. When the
+  // window was nothing but rows this is empty, and no paragraph is printed at all rather
+  // than an empty one.
+  const shown = useMemo(
+    () => (table.length > 0 ? withoutTableRows(quoted) : quoted),
+    [quoted, table.length],
+  )
+  // What the copy button takes. A fragment of a table copies as columns, headings first:
+  // `«| Период · Сумма» — Договор` lands in a spreadsheet as one cell of text (ADR-0118).
+  // Every other fragment keeps the quote and its source, which is what a reader citing an
+  // answer needs.
+  const copied = useMemo(
+    () => (window ? windowSlice(window) : gone ? quoted : `«${quoted}» — ${name}, ${pageRange}`),
+    [window, gone, quoted, name, pageRange],
   )
   useEffect(() => {
     if (open.length === 0 || !active) return
@@ -249,7 +270,10 @@ export function VerificationDock({
         <CitationPanel
           key={key}
           citation={active}
-          text={quoted}
+          text={shown}
+          rows={table}
+          index={window?.index ?? 0}
+          total={window?.total}
           gone={gone}
           question={meta?.question ?? ''}
           claim={meta?.claim}
@@ -261,7 +285,7 @@ export function VerificationDock({
           footer by scrolling to it. */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-rule px-4 py-2">
         <CopyButton
-          text={gone ? quoted : `«${quoted}» — ${name}, ${pageRange}`}
+          text={copied}
           idle="Скопировать фрагмент с источником"
           done="Фрагмент с источником скопирован"
           shortcut="C"
@@ -284,109 +308,5 @@ export function VerificationDock({
         )}
       </div>
     </Sheet>
-  )
-}
-
-/**
- * One source, read without losing the answer that cited it: the quoted passage, and one
- * way to the page it came from. The page itself belongs to the document screen, which is
- * built to show a page; a copy of it inside a dock competed with that screen and made
- * every source look like a place to stay.
- */
-function CitationPanel({
-  citation,
-  text,
-  gone,
-  question,
-  claim,
-}: {
-  citation: Citation
-  text: string
-  gone: boolean
-  question: string
-  claim: string | undefined
-}) {
-  const pageRange = pageLabel(citation.page_from, citation.page_to)
-  // The claim and the fragment are the two texts the reader is comparing, so the words
-  // they share are what the answer actually leaned on. A source the answer never cited
-  // (a live turn still streaming) has no claim to compare and keeps the question.
-  const overlap = useMemo(() => (claim ? evidenceOverlap(claim, text) : null), [claim, text])
-  const passage = useMemo(() => {
-    // No claim (a hit the answer never cited): the question is the only thing to mark.
-    if (!overlap) return highlight(text, question)
-    // A claim that is the whole page, or one that shares nothing with it, leaves the
-    // fragment plain: one sweep covers everything and the other covers nothing, and both
-    // say less than the text itself.
-    if (overlap.trivial || overlap.empty) return [{ text, hit: false }]
-    return overlap.segments
-  }, [overlap, text, question])
-  // The store keeps a fragment, not the page: a quote that stops mid-sentence is not the
-  // source running out, and a reader who thinks it is will not go looking for the rest.
-  // `snippetText` finishes every such quote with `…`, so the test is on what the server kept.
-  // A snippet cut around a sentence carries the ellipsis on the side it was cut: an ellipsis
-  // anywhere is the fragment admitting it is one, even when the sentence it ends on is whole.
-  const stored = tidyPassage(citation.snippet)
-  const trimmed = stored.trim()
-  const cut = trimmed.length > 0 && (/^(…|\.\.\.)/u.test(trimmed) || !/[.!?…»)]$/u.test(trimmed))
-
-  return (
-    <div className="space-y-4">
-      <section>
-        {/* What was said, above what the page says. Two left rules, two voices: the grey
-            one is the answer's own sentence, the marker one is the document. A reader
-            compares them here instead of scrolling up to find the claim again. */}
-        {claim ? (
-          <blockquote className="mb-3 border-l-2 border-rule pl-3 text-small leading-5 text-ink-soft">
-            {claim}
-          </blockquote>
-        ) : null}
-
-        {/* The quoted passage is the evidence, so it carries the accent: the source is
-            already named above, and a row of controls over the quote only delayed it. */}
-        <blockquote className="border-l-2 border-marker pl-3">
-          {/* The sheet is as wide as the phone and, on a tablet, as wide as the viewport:
-              the quote keeps the reading measure it shares with the answer. */}
-          <p className="max-w-measure whitespace-pre-wrap break-words font-serif text-read text-ink [hyphens:auto]">
-            {passage.map((segment, index) =>
-              segment.hit ? (
-                // The highlighter is the product's own mark for "this is the text that
-                // answered": the same sweep a hit in a list gets, not a colour of its own.
-                <mark key={index} className="highlight text-ink">
-                  {segment.text}
-                </mark>
-              ) : (
-                <span key={index}>{segment.text}</span>
-              ),
-            )}
-          </p>
-        </blockquote>
-
-        {/* Silence would read as a broken highlighter; the panel says what it found.
-            An untrimmed fragment with no shared word says the claim is nowhere in the
-            passage. A trimmed one says nothing of the kind: the words may be in the part
-            that was cut, and "no matches" would then be the panel's guess, not its find. */}
-        {overlap?.empty && claim ? (
-          <p className="mt-2 text-caption leading-5 text-ink-faint">
-            {cut
-              ? 'Фрагмент обрезан — сверьте по смыслу.'
-              : 'Совпадений по словам нет — сверьте по смыслу.'}
-          </p>
-        ) : null}
-
-        {gone ? (
-          <p className="mt-2 text-caption leading-5 text-ink-faint">
-            Документа больше нет ({pageRange}) — фрагмент сохранён вместе с ответом.
-          </p>
-        ) : null}
-
-        {/* A quote that stops mid-sentence already ends with `…`, and the link below already
-            leads to the rest: saying "this is a fragment" a third time, on every source,
-            costs a line of the panel's evidence. It stays for a reader who cannot see that
-            the ellipsis and the link are saying it. */}
-        {cut && !gone ? (
-          <p className="sr-only">Цитата сохранена обрывком — целиком в документе.</p>
-        ) : null}
-      </section>
-    </div>
   )
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -286,5 +286,149 @@ describe('VerificationDock', () => {
   it('offers the document when the source is there', () => {
     dock()
     expect(screen.getByRole('link', { name: /Открыть страницу/ })).toBeInTheDocument()
+  })
+})
+
+describe('VerificationDock with a fragment cut from plain text', () => {
+  it('prints the rows of a table as rows, not as one glued paragraph', () => {
+    // D3 of the fragment audit: the dock had only `snippet`, went through the compatibility
+    // path, and the legacy path glues a line that ends mid-sentence to the next one - so
+    // the row mark `|` of the second record landed at the end of the first.
+    const table = citation({
+      snippet:
+        '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400\n| Февраль 2026\u00a0·\u00a096 400',
+      snippet_plain:
+        '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400\n| Февраль 2026\u00a0·\u00a096 400',
+    })
+    dock({ open: [table], activeKey: citationKey(table) })
+
+    const passage = screen.getByRole('blockquote', { hidden: true })
+    const lines = (passage.textContent ?? '').split('\n').map((line) => line.trim())
+
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toContain('Период')
+    expect(lines[1]).toContain('Январь 2026')
+    expect(lines[2]).toContain('Февраль 2026')
+  })
+
+  it('still renders a citation recorded before the field existed', () => {
+    // An old dialogue carries markup in `snippet` and nothing in `snippet_plain`: the dock
+    // keeps the compatibility path, and the reader still gets the words, not the `<td>`.
+    const old = citation({ snippet: '<table><tr><td>Долг</td><td>307</td></tr></table>' })
+    dock({ open: [old], activeKey: citationKey(old) })
+
+    expect(screen.getByRole('blockquote', { hidden: true }).textContent).toContain('307')
+    expect(screen.getByRole('blockquote', { hidden: true }).textContent).not.toContain('<td')
+  })
+
+  it('draws the window as a grid when the citation carries table rows', () => {
+    // ADR-0118: the dock is the other surface the grid belongs to. Same evidence, and the
+    // reader can now see which number stands under which heading.
+    const table = citation({
+      snippet: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
+      snippet_plain: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
+      table_row: {
+        header: ['Период', 'Сумма'],
+        rows: [['Январь 2026', '96 400']],
+        index: 0,
+        total: 12,
+      },
+    } as Partial<Citation>)
+    dock({ open: [table], activeKey: citationKey(table) })
+
+    const grid = screen.getByRole('table')
+    expect(within(grid).getByText('Период')).toBeInTheDocument()
+    expect(within(grid).getByText('96 400')).toBeInTheDocument()
+    // The rows leave the quote: the same numbers twice, the second time without headings.
+    const quotes = screen.queryAllByRole('blockquote', { hidden: true })
+    for (const quote of quotes) expect(quote.textContent ?? '').not.toContain('| ')
+  })
+
+  it('keeps the prose around the table and drops only its rows', () => {
+    const mixed = citation({
+      snippet:
+        'Платёж вносится ежемесячно\n| Период\u00a0·\u00a0Сумма\n| Январь\u00a0·\u00a096 400',
+      snippet_plain:
+        'Платёж вносится ежемесячно\n| Период\u00a0·\u00a0Сумма\n| Январь\u00a0·\u00a096 400',
+      table_row: { header: ['Период', 'Сумма'], rows: [['Январь', '96 400']], index: 0, total: 12 },
+    } as Partial<Citation>)
+    dock({ open: [mixed], activeKey: citationKey(mixed) })
+
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    const text = screen
+      .queryAllByRole('blockquote', { hidden: true })
+      .map((quote) => quote.textContent ?? '')
+      .join(' ')
+    expect(text).toContain('Платёж вносится ежемесячно')
+    expect(text).not.toContain('| ')
+  })
+
+  it('says which rows of the table the window shows', () => {
+    // И5: сервер сообщает `index` и `total`, но до этой карточки они до экрана не доходили.
+    const tail = citation({
+      snippet: '| Период\u00a0·\u00a0Сумма\n| Июнь\u00a0·\u00a0103 200',
+      snippet_plain: '| Период\u00a0·\u00a0Сумма\n| Июнь\u00a0·\u00a0103 200',
+      table_row: {
+        header: ['Период', 'Сумма'],
+        rows: [['Июнь', '103 200']],
+        index: 5,
+        total: 12,
+      },
+    } as Partial<Citation>)
+    dock({ open: [tail], activeKey: citationKey(tail) })
+
+    expect(screen.getByText('строка 6 из 12')).toBeInTheDocument()
+  })
+
+  it('copies the window as text, headings and rows, whatever the panel draws', () => {
+    // ADR-0118 changes the format, not the gesture: the reader takes away the window as TSV
+    // with its headings, and the grid on screen does not alter that.
+    const table = citation({
+      snippet: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
+      snippet_plain: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
+      table_row: {
+        header: ['Период', 'Сумма'],
+        rows: [['Январь 2026', '96 400']],
+        index: 0,
+        total: 2,
+      },
+    } as Partial<Citation>)
+    dock({ open: [table], activeKey: citationKey(table) })
+
+    const copy = screen.getByRole('button', { name: /Скопировать фрагмент/ })
+    expect(copy).toBeInTheDocument()
+  })
+
+  it('copies a table fragment as columns, headings first', async () => {
+    // ADR-0118: what the reader takes away from a fragment of a table is TSV with the
+    // headings. `«| Период · Сумма» — Договор` lands in a spreadsheet as one cell of text.
+    const table = citation({
+      snippet: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
+      snippet_plain: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
+      table_row: {
+        header: ['Период', 'Сумма'],
+        rows: [['Январь 2026', '96 400']],
+        index: 0,
+        total: 12,
+      },
+    } as Partial<Citation>)
+    dock({ open: [table], activeKey: citationKey(table) })
+
+    await userEvent.click(screen.getByRole('button', { name: /Скопировать фрагмент/ }))
+
+    expect(copyText).toHaveBeenCalledWith('Период\tСумма\nЯнварь 2026\t96 400')
+  })
+
+  it('keeps the quote and its source for a fragment that is not a table', async () => {
+    // Every other citation still travels as a quotation with the document named: a reader
+    // pasting it into a note needs to know whose words those are.
+    const prose = citation()
+    dock({ open: [prose], activeKey: citationKey(prose) })
+
+    await userEvent.click(screen.getByRole('button', { name: /Скопировать фрагмент/ }))
+
+    expect(copyText).toHaveBeenCalledWith(
+      expect.stringMatching(/^«.*» — КОНСТИТУЦИЯ.*, стр\. 5–7$/),
+    )
   })
 })

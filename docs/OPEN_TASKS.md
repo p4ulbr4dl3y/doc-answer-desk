@@ -5,20 +5,21 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (4)
+## doing (3)
 
 | Задача | Owner в карточке |
 |---|---|
-| [core-table-row-window](tasks/core-table-row-window.md) | session-core |
 | [s1-ocr-reliability](tasks/s1-ocr-reliability.md) | session-1 |
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (33)
+## review (44)
 
 | Задача | Owner в карточке |
 |---|---|
 | [contract-store-document-arrival](tasks/contract-store-document-arrival.md) | arena |
+| [core-cell-keeps-its-place](tasks/core-cell-keeps-its-place.md) | session-core |
+| [core-table-row-window](tasks/core-table-row-window.md) | session-core |
 | [d6-restore-safety](tasks/d6-restore-safety.md) | arena |
 | [labs-mlx-servers](tasks/labs-mlx-servers.md) | session-mlx |
 | [ocr-completeness](tasks/ocr-completeness.md) | arena |
@@ -44,20 +45,28 @@
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-attach-panel](tasks/web-attach-panel.md) | arena |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
+| [web-document-row-selectable](tasks/web-document-row-selectable.md) | session-web |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
+| [web-hit-text-selectable](tasks/web-hit-text-selectable.md) | session-web |
 | [web-polish](tasks/web-polish.md) | arena |
 | [web-ru-refusals](tasks/web-ru-refusals.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
+| [web-snippet-wire-plain](tasks/web-snippet-wire-plain.md) | session-core |
+| [web-table-copy-row](tasks/web-table-copy-row.md) | session-web |
+| [web-table-fragment-honest](tasks/web-table-fragment-honest.md) | session-web |
+| [web-table-pairs](tasks/web-table-pairs.md) | session-web |
+| [web-table-preview-fit](tasks/web-table-preview-fit.md) | session-web |
+| [web-table-preview-mode](tasks/web-table-preview-mode.md) | session-web |
 | [web-table-preview-scan](tasks/web-table-preview-scan.md) | session-web |
+| [web-table-row-wire](tasks/web-table-row-wire.md) | session-web |
 | [web-table-workbench](tasks/web-table-workbench.md) | session-web |
 | [web-useful-actions](tasks/web-useful-actions.md) | arena |
 
-## planned (2)
+## planned (1)
 
 | Задача | Owner в карточке |
 |---|---|
 | [sec8-injection-defense](tasks/sec8-injection-defense.md) | arena |
-| [web-table-row-wire](tasks/web-table-row-wire.md) | session-web |
 
 ## proposed (0)
 
