@@ -96,6 +96,28 @@ describe('TablePreview', () => {
     expect(screen.getAllByText('Продукт')).toHaveLength(5)
   })
 
+  it('spends no line of a phone screen on a cell that is blank', async () => {
+    // A real estimate: eight columns, a row where four of them were not counted. Drawn as
+    // records, the four blanks would be four lines reading `Цена —`, `Сумма —` — the absence
+    // of a value taking as much room as the value would.
+    const estimate: TableRow[] = [
+      row(
+        ['№', 'Работа', 'Ед.', 'Кол-во', 'Цена', 'Сумма', 'НДС', 'Итого'].map((text) =>
+          cell(text, true),
+        ),
+        true,
+      ),
+      row(['2', 'Устройство стяжки', 'м²', '128', '', '', '', ''].map((text) => cell(text))),
+    ]
+    stubWidths(600, 304)
+    const { container } = render(<TablePreview rows={estimate} />)
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-mode]')?.getAttribute('data-mode')).toBe('pairs')
+    })
+    const names = Array.from(container.querySelectorAll('dt')).map((node) => node.textContent)
+    expect(names).toEqual(['№', 'Работа', 'Ед.', 'Кол-во'])
+  })
+
   it('survives a table that arrives empty and then has rows', () => {
     // The measurement hook must be called on every render: an early return before it made
     // the hook order depend on whether the data had landed yet (eslint, rules-of-hooks).
@@ -104,5 +126,28 @@ describe('TablePreview', () => {
     expect(container.querySelector('[data-mode]')).toBeNull()
     rerender(<TablePreview rows={ROWS} />)
     expect(screen.getByRole('table')).toBeInTheDocument()
+  })
+
+  it('говорит зрячему читателю, что перед ним фрагмент', () => {
+    // И5: окно из хвоста таблицы не должно выглядеть как вся таблица.
+    render(<TablePreview rows={ROWS} index={5} total={12} />)
+    expect(screen.getByText('строка 6 из 12')).toBeInTheDocument()
+  })
+
+  it('говорит, что шапки нет, словами на экране, а не только в aria-label', () => {
+    // Без шапки читатель видит два безымянных значения и не знает, почему у них нет имён.
+    const body = [row([cell('Сыр'), cell('228')]), row([cell('Молоко'), cell('96')])]
+    render(<TablePreview rows={body} />)
+    expect(screen.getByText('без заголовков')).toBeInTheDocument()
+  })
+
+  it('не подписывает таблицу, показанную целиком с шапкой', () => {
+    // Подпись под каждым нормальным превью была бы шумом: это не фрагмент.
+    // `ROWS` has more body rows than `max`, so the «ещё N строк» line is there — the test
+    // must look for the fragment note itself, not for the word «строк», which that line
+    // legitimately contains.
+    render(<TablePreview rows={ROWS} />)
+    expect(screen.queryByText(/^строка \d+ из \d+$/)).toBeNull()
+    expect(screen.queryByText('без заголовков')).toBeNull()
   })
 })

@@ -100,6 +100,39 @@ export function captionOf(
   return labels.length > 0 ? labels.join(', ') : 'без заголовков'
 }
 
+/** Разделитель частей подписи — тот же, что между ячейками в тексте фрагмента. */
+const NOTE_DIVIDER = ' · '
+
+/**
+ * Что подписать под окном таблицы, чтобы оно не выдавало себя за всю таблицу.
+ *
+ * `index` — номер первой строки окна в таблице (0 — окно начинается с начала), `total` —
+ * сколько строк в таблице всего, `headed` — напечатала ли таблица шапку. Пустая строка
+ * означает «подписывать нечего»: окно с начала и с шапкой — это не фрагмент, а таблица, и
+ * подпись под ней была бы шумом.
+ *
+ * «Без заголовков» печатается зрячему читателю, а не только в `aria-label`: четыре
+ * безымянных значения без объяснения выглядят как поломка, а не как таблица без шапки.
+ */
+export function fragmentNote({
+  index,
+  total,
+  headed,
+}: {
+  index: number
+  total?: number
+  headed: boolean
+}): string {
+  const parts: string[] = []
+  if (index > 0) {
+    // «строка 6 из 12» — номер строки человеческий, с единицы. Без `total` номер всё равно
+    // полезен: он говорит, что выше было ещё что-то.
+    parts.push(total && total > 0 ? `строка ${index + 1} из ${total}` : `строка ${index + 1}`)
+  }
+  if (!headed) parts.push('без заголовков')
+  return parts.join(NOTE_DIVIDER)
+}
+
 /** Right-aligned and tabular for a value, plain for prose. */
 export function numericClass(base: string, text: string): string {
   if (!isNumericCell(text)) return base

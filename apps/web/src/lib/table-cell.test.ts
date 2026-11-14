@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   captionOf,
+  fragmentNote,
   cellText,
   headerClass,
   isTotalRow,
@@ -80,5 +81,34 @@ describe('captionOf', () => {
   it('falls back to the first row, then says it has no headings', () => {
     expect(captionOf(undefined, [{ cells: [{ text: 'A' }] }])).toBe('A')
     expect(captionOf(undefined, [])).toBe('без заголовков')
+  })
+})
+
+describe('fragmentNote', () => {
+  it('называет номер строки, с которой начинается окно', () => {
+    // Номер человеческий, с единицы: `index: 5` — это шестая строка таблицы.
+    expect(fragmentNote({ index: 5, total: 12, headed: true })).toBe('строка 6 из 12')
+  })
+
+  it('молчит, когда окно начинается с начала таблицы', () => {
+    // Подпись «строка 1 из 12» под таблицей, показанной целиком с шапкой, — шум.
+    expect(fragmentNote({ index: 0, total: 12, headed: true })).toBe('')
+  })
+
+  it('говорит про отсутствие шапки зрячему читателю', () => {
+    // `aria-label` со словами «без заголовков` есть, но скринридер читают не все.
+    expect(fragmentNote({ index: 0, total: 12, headed: false })).toBe('без заголовков')
+  })
+
+  it('соединяет обе части одним разделителем', () => {
+    expect(fragmentNote({ index: 2, total: 9, headed: false })).toBe(
+      'строка 3 из 9 · без заголовков',
+    )
+  })
+
+  it('не придумывает «из N», когда длина таблицы неизвестна', () => {
+    // Сервер может не знать длину таблицы; «строка 6 из undefined» было бы враньём.
+    expect(fragmentNote({ index: 5, headed: true })).toBe('строка 6')
+    expect(fragmentNote({ index: 5, total: 0, headed: true })).toBe('строка 6')
   })
 })

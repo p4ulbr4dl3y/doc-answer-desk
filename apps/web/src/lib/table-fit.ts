@@ -249,6 +249,11 @@ export function pairName(name: string, index: number): string {
  * A cell that spans columns is one value under the heading of the first column it covers:
  * naming it once is honest, and repeating it for every covered column would invent values
  * the row does not have.
+ *
+ * An empty cell is not a pair. In a paper estimate a blank field means "nothing was counted
+ * here", so drawing it as `Цена —` spends a line on the absence of a value; a row whose two
+ * right-hand columns are filled would put six of those lines above the two numbers a reader
+ * came for. Dropping the pair loses nothing: the value it would print is empty.
  */
 export function previewPairs(
   rows: readonly TableRow[],
@@ -262,15 +267,19 @@ export function previewPairs(
   )
   return rows.flatMap((row, index) => {
     if (index === headerIndex) return []
-    return [
-      row.cells.map((cell, at) => {
-        const column = starts[index]?.[at] ?? at
-        return {
+    const record = row.cells.flatMap((cell, at) => {
+      if (cell.text.trim() === '') return []
+      const column = starts[index]?.[at] ?? at
+      return [
+        {
           name: names[column] ?? pairName('', column),
           value: cell.text,
           numeric: isNumericCell(cell.text),
-        }
-      }),
-    ]
+        },
+      ]
+    })
+    // A row with nothing in any cell is not a record: `windowRows` already drops these, and a
+    // caller that hands `previewPairs` a raw export should get the same answer.
+    return record.length > 0 ? [record] : []
   })
 }

@@ -19,6 +19,8 @@ export function CitationPanel({
   citation,
   text,
   rows,
+  index,
+  total,
   gone,
   question,
   claim,
@@ -27,6 +29,10 @@ export function CitationPanel({
   text: string
   /** The window as rows, when the citation's fragment is a table (ADR-0118). */
   rows: readonly TableRow[]
+  /** Номер первой строки окна в таблице: 0 — окно начинается с начала. */
+  index: number
+  /** Сколько строк в таблице всего, если сервер это знает. */
+  total: number | undefined
   gone: boolean
   question: string
   claim: string | undefined
@@ -72,7 +78,8 @@ export function CitationPanel({
             server sent no window (an old citation, prose, a table it did not split). */}
         {rows.length > 0 ? (
           <div className="mb-3 border-l-2 border-marker pl-3">
-            <TablePreview rows={rows} query={question} />
+            {/* `index`/`total` из окна: без них превью выдаёт хвост таблицы за всю смету. */}
+            <TablePreview rows={rows} query={question} index={index} total={total} />
           </div>
         ) : null}
 

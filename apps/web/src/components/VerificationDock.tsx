@@ -272,6 +272,8 @@ export function VerificationDock({
           citation={active}
           text={shown}
           rows={table}
+          index={window?.index ?? 0}
+          total={window?.total}
           gone={gone}
           question={meta?.question ?? ''}
           claim={meta?.claim}

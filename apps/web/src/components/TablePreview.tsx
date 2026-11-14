@@ -8,6 +8,7 @@ import { useFitsAsGrid } from '@/hooks/useFitsAsGrid'
 import { columnAligns, previewColumns, previewPairs, previewTemplate } from '@/lib/table-fit'
 import {
   captionOf,
+  fragmentNote,
   cellText,
   headerClass,
   isTotalRow,
@@ -52,11 +53,17 @@ export function TablePreview({
   rows,
   query = '',
   max = 5,
+  index = 0,
+  total,
   className,
 }: {
   rows: readonly TableRow[]
   query?: string
   max?: number
+  /** Номер первой строки окна в таблице: 0 — окно начинается с начала. */
+  index?: number
+  /** Сколько строк в таблице всего, если сервер это знает. */
+  total?: number
   className?: string
 }) {
   const { header, body } = splitHeader(rows)
@@ -83,6 +90,9 @@ export function TablePreview({
   // rows as records and five as a grid would make `max` depend on the width of the box.
   const shownRows = header ? [header, ...shown] : shown
   const pairs = grid ? null : previewPairs(shownRows, header ? 0 : -1, columns, size.width)
+  // Подпись говорит, что перед читателем фрагмент, а не таблица: с какой строки он начат и
+  // есть ли у него шапка. Пустая строка — подписывать нечего.
+  const note = fragmentNote({ index, total, headed: Boolean(header) })
 
   if (rows.length === 0) return null
 
@@ -186,6 +196,11 @@ export function TablePreview({
           </div>
         )}
       </div>
+      {note ? (
+        // Тот же вид, что у «ещё N строк» ниже: две подписи под одним превью не должны
+        // выглядеть по-разному. `note` уже сложен словами, поэтому `plural` не нужен.
+        <p className="mt-1 text-center font-mono text-caption text-ink-faint">{note}</p>
+      ) : null}
       {hidden > 0 ? (
         <p className="mt-1 text-center font-mono text-caption text-ink-faint">
           ещё {hidden} {plural(hidden, 'строка', 'строки', 'строк')}

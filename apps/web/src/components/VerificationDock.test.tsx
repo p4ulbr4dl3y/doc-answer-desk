@@ -363,9 +363,26 @@ describe('VerificationDock with a fragment cut from plain text', () => {
     expect(text).not.toContain('| ')
   })
 
+  it('says which rows of the table the window shows', () => {
+    // И5: сервер сообщает `index` и `total`, но до этой карточки они до экрана не доходили.
+    const tail = citation({
+      snippet: '| Период\u00a0·\u00a0Сумма\n| Июнь\u00a0·\u00a0103 200',
+      snippet_plain: '| Период\u00a0·\u00a0Сумма\n| Июнь\u00a0·\u00a0103 200',
+      table_row: {
+        header: ['Период', 'Сумма'],
+        rows: [['Июнь', '103 200']],
+        index: 5,
+        total: 12,
+      },
+    } as Partial<Citation>)
+    dock({ open: [tail], activeKey: citationKey(tail) })
+
+    expect(screen.getByText('строка 6 из 12')).toBeInTheDocument()
+  })
+
   it('copies the window as text, headings and rows, whatever the panel draws', () => {
-    // Copying is unchanged by ADR-0112: what the reader takes away is the window with its
-    // headings, and the grid on screen does not alter that.
+    // ADR-0118 changes the format, not the gesture: the reader takes away the window as TSV
+    // with its headings, and the grid on screen does not alter that.
     const table = citation({
       snippet: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
       snippet_plain: '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400',
