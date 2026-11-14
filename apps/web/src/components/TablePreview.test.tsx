@@ -35,8 +35,19 @@ describe('TablePreview', () => {
   })
 
   it('marks a total row', () => {
-    render(<TablePreview rows={ROWS} />)
+    // The row is the last of six body rows, so the cut has to be told to keep it: this test
+    // is about the mark a total row carries, not about where the preview stops.
+    render(<TablePreview rows={ROWS} max={6} />)
     expect(screen.getByText('Итого').closest('[role="cell"]')?.className).toContain('border-t-2')
+  })
+
+  it('shows five body rows by default, not six', () => {
+    // ADR-0118 cuts the preview at five body rows: at six the fragment stops being a
+    // fragment and starts being the table. The sixth row is named, not drawn.
+    render(<TablePreview rows={ROWS} />)
+    expect(screen.getByText('Сметана')).toBeInTheDocument()
+    expect(screen.queryByText('Итого')).toBeNull()
+    expect(screen.getByText('ещё 1 строка')).toBeInTheDocument()
   })
 
   it('cuts the body at max and names the rest', () => {
