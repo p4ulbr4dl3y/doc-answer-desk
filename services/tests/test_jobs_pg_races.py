@@ -1,4 +1,5 @@
-"""Two writers on one row of the Postgres ledger, in the order that used to lose (F-27).
+"""Two writers on one row of the Postgres ledger, in the order that used to lose (F-27),
+and the two lanes one queue is claimed by (ADR-0118 §5).
 
 Each race here is driven, not waited for: one side's transaction is held open by the
 test, the other side runs against it, and the outcome is read after both committed. No
@@ -18,6 +19,7 @@ from test_jobs_pg import (  # noqa: F401 - `ledger` and `pg_available` are fixtu
     DSN,
     _expire_lease,
     _job,
+    _turn_job,
     ledger,
     pg_available,
 )
@@ -79,3 +81,19 @@ async def test_a_sweep_in_flight_tells_the_late_heartbeat_it_lost_the_job(
     row = await ledger.load_one(job.id)
     assert row is not None
     assert row.state is JobState.queued
+
+
+async def test_a_lane_claims_only_its_own_kind(ledger: PgJobsLedger) -> None:  # noqa: F811
+    # Older than anything another test left queued, so "the oldest" is unambiguous.
+    scan = _job("lane-ingest", created=datetime(1999, 1, 1, tzinfo=UTC))
+    question = _turn_job("lane-turn", created=datetime(1999, 1, 2, tzinfo=UTC))
+    await ledger.admit(scan, 10_000, 0)
+    await ledger.admit(question, 10_000, 0)
+
+    # The ingest is older, and the turn lane still does not take it.
+    answered = await ledger.claim_next(LEASE_S, turns=True)
+    assert answered is not None
+    assert answered.id == question.id
+    read = await ledger.claim_next(LEASE_S, turns=False)
+    assert read is not None
+    assert read.id == scan.id

@@ -295,12 +295,15 @@ class PgJobsLedger:
 
     # --- the cluster ----------------------------------------------------------
 
-    async def claim_next(self, lease_seconds: float) -> Job | None:
+    async def claim_next(self, lease_seconds: float, *, turns: bool | None = None) -> Job | None:
+        """The oldest queued job of one lane: turns, ingest, or (`None`) whichever is older."""
         pool = await self._ready_pool()
         async with pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 "SELECT id FROM jobs WHERE state = 'queued'"
-                " ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
+                " AND (%s::boolean IS NULL OR (payload->>'turn' IS NOT NULL) = %s::boolean)"
+                " ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
+                (turns, turns),
             )
             row = await cur.fetchone()
             if row is None:
