@@ -4,8 +4,9 @@ New code must not remember to redact: the filter is installed once at startup an
 record passes through it. A plain `addFilter` on the root logger only sees records
 logged *at* the root — children propagate to the root handlers without running the
 root's logger-level filters — so the same scrub also runs in the log-record factory,
-which every logger calls at creation. Both halves scrub the rendered message and the
-the string arguments — tokens (`ocr_…`), bearer values, `Authorization` headers, DSN
+which every logger calls at creation. Both halves scrub the rendered message — whatever
+its arguments were — and the traceback: tokens (`ocr_…`), bearer values, `Authorization`
+headers, DSN
 userinfo (`postgresql://user:pass@…`) and `password`/`secret`/`token` key-value pairs —
 and stamps the record with the current `request_id` from the request middleware, so a log
 line meets the audit row and the `X-Request-Id` response header.
@@ -73,24 +74,34 @@ def redact(text: str) -> str:
 
 
 class RedactionFilter(logging.Filter):
-    """Root-logger filter: redact the message and stamp the record with `request_id`."""
+    """Root-logger filter: redact the message and stamp the record with `request_id`.
+
+    The message is rendered first and scrubbed whole. Scrubbing only the arguments that
+    were already strings let everything else through: `log.warning("failed: %s", exc)`
+    hands over an exception, and a driver's exception is exactly where a DSN with its
+    password is quoted. A traceback is scrubbed the same way — it ends with that text.
+    """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        request_id = get_request_id()
-        record.request_id = request_id
-        if isinstance(record.msg, str):
+        record.request_id = get_request_id()
+        try:
+            rendered = record.getMessage()
+        except (TypeError, ValueError, KeyError):
+            # Arguments that do not fit the format: logging reports that itself at emit
+            # time. Scrub what can be scrubbed and leave the report to it.
+            rendered = None
+        if rendered is not None:
+            record.msg = redact(rendered)
+            record.args = None
+        elif isinstance(record.msg, str):
             record.msg = redact(record.msg)
-        args = record.args
-        if isinstance(args, dict):
-            record.args = {
-                key: redact(value) if isinstance(value, str) else value
-                for key, value in args.items()
-            }
-        elif isinstance(args, tuple):
-            record.args = tuple(
-                redact(value) if isinstance(value, str) else value for value in args
-            )
+        if record.exc_info and record.exc_info[0] is not None and not record.exc_text:
+            # A formatter reuses `exc_text` when it is set, so this is the text it prints.
+            record.exc_text = redact(_TRACEBACKS.formatException(record.exc_info))
         return True
+
+
+_TRACEBACKS: Final[logging.Formatter] = logging.Formatter()
 
 
 def install_redaction() -> RedactionFilter:
