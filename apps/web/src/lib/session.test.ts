@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LiveTurn } from '@/api/queries'
 import type { SessionMessage } from '@/api/types'
 
-import { restoreSession, withoutLivePair } from './session'
+import { endSession, restoreSession, withoutLivePair } from './session'
 import { getToken, setToken } from './token'
 
 afterEach(() => {
@@ -37,6 +37,38 @@ describe('browser session recovery', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
     await restoreSession()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('ending the browser session', () => {
+  it('asks the server to expire the cookie the page cannot reach', async () => {
+    document.cookie = 'ocrrag.csrf=csrf-test; Path=/'
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 204 }))
+
+    expect(await endSession()).toBe(true)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(String(url)).toBe('/v1/auth/logout')
+    expect(init?.method).toBe('POST')
+    expect(init?.credentials).toBe('same-origin')
+    expect(document.cookie).not.toContain('ocrrag.csrf=')
+  })
+
+  // The bug this closes: sign-out forgot the key, the reload found the cookie and signed the
+  // reader back in. Even when the server cannot be reached, this tab must not do that.
+  it('does not restore the session after a sign-out the server never heard', async () => {
+    document.cookie = 'ocrrag.csrf=csrf-test; Path=/'
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'))
+
+    expect(await endSession()).toBe(false)
+    fetchMock.mockClear()
+    await restoreSession()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(getToken()).toBeNull()
   })
 })
 

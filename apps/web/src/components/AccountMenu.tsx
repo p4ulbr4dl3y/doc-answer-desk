@@ -27,6 +27,11 @@ function IconMore() {
   )
 }
 
+/** The panel's exit: it waits for nothing — `signOut` reloads the document when it is done. */
+function leave(): void {
+  void signOut()
+}
+
 /**
  * The desktop entrance to the global menu: one glyph in the masthead, the same panel the
  * phone opens from its own navigation. The label says "Ещё" and not "настройки": there is
@@ -75,7 +80,7 @@ export function AccountMenu() {
               me={me.data}
               pref={pref}
               onTheme={setTheme}
-              onSignOut={signOut}
+              onSignOut={leave}
               onAccess={goAccess}
               onClose={close}
               closeOnTab
@@ -157,7 +162,7 @@ export function AccountTab({ active = false }: { active?: boolean }) {
               me={me.data}
               pref={pref}
               onTheme={setTheme}
-              onSignOut={signOut}
+              onSignOut={leave}
               onAccess={goAccess}
               onClose={close}
             />
