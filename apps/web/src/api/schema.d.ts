@@ -19,7 +19,8 @@ export interface paths {
          *
          *     A dialogue still gets its ending in the journal — the use case closes a failed or
          *     cancelled turn — but a caller that waits for the answer has no way to lose it, so
-         *     there is no reason to queue it.
+         *     there is no reason to queue it. It does have to respect the queue's one rule: a
+         *     dialogue asks one question at a time, whichever transport the second one arrives on.
          */
         post: operations["ask"];
         delete?: never;
@@ -1153,6 +1154,8 @@ export interface components {
             /** @default [] */
             steps: components["schemas"]["AgentStep"][];
             text: string;
+            /** @default false */
+            truncated: boolean;
         };
         /** AnswerPart */
         AnswerPart: {
@@ -1468,7 +1471,6 @@ export interface components {
             question_seq: number;
             refused: boolean | null;
             session_id: string;
-            /** @default false */
             truncated: boolean;
         };
         /** FeedbackPage */
@@ -1958,6 +1960,8 @@ export interface components {
             /** @default [] */
             steps: components["schemas"]["AgentStepView"][];
             text: string;
+            /** @default false */
+            truncated: boolean;
             ts: string;
         };
         /** SessionsResponse */
