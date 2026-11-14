@@ -31,7 +31,7 @@ from ocrrag_core import (
     StepStarted,
     StoreFilter,
 )
-from ocrrag_services import AssistantMessage, ChatService, Principal
+from ocrrag_services import AssistantMessage, ChatService, Principal, TurnReplay
 from ocrrag_services.jobs import TERMINAL_STATES, Job, TurnRunning
 from ocrrag_services.use_cases.checks import check_query
 
@@ -39,9 +39,10 @@ from ..ask_schemas import AskRequest, AskResponse, TurnStopRequest, TurnStopResp
 from ..openapi import ASK_ERRORS, event_stream
 from .common import SSE_HEADERS, _json, _stream_turn
 
-# How often a follower on another node asks the ledger whether the turn is over. The turn
-# is not streamed to this process, so live frames are not available; half a second keeps
-# "waiting" short without turning one question into a poll storm.
+# How often a follower on another node asks the ledger whether the turn is over, and reads
+# what the turn has written since the last look. The turn is not streamed to this process, so
+# live frames are not available; half a second keeps "waiting" short while the replay makes
+# the wait visible, without turning one question into a poll storm.
 TURN_POLL_S = 0.5
 
 # The journal's own words for an ending, in the order a client reads them.
@@ -298,9 +299,9 @@ async def _follow(
     """Follow a queued turn to its ending, and report that ending from the journal.
 
     The response is a viewer: while the turn runs in this process every frame is forwarded
-    as it happens; on a node where another process runs it there are no live frames, so the
-    follower waits for the ledger — the steps and the answer are the same, they just arrive
-    at the end. Either way the final frame is built from the journal, not from the model,
+    as it happens; on a node where another process runs it there is no watch, so the
+    follower replays what the turn has already written and keeps reading while it waits for
+    the ledger. Either way the final frame is built from the journal, not from the model,
     so a live answer and a reloaded one cannot disagree.
     """
     watch = state.jobs.watch(job_id)
@@ -336,7 +337,7 @@ async def _follow(
             tg.start_soon(drain)
             tg.start_soon(witness)
     else:
-        await _await_settled(state, job_id)
+        await _replay_until_settled(state, principal, session, job_id, sink)
     job = await state.jobs.get(job_id)
     question_seq = job.turn_question_seq if job is not None else 0
     ending = await state.chat.last_ending(principal, session)
@@ -363,6 +364,52 @@ async def _await_settled(state: State, job_id: str) -> None:
         if job is None or job.state in TERMINAL_STATES:
             return
         await anyio.sleep(TURN_POLL_S)
+
+
+async def _replay_until_settled(
+    state: State, principal: Principal, session: str, job_id: str, sink: ProgressSink
+) -> None:
+    """Follow a turn another node runs: replay its journal until the ledger says it ended.
+
+    There is no `TurnWatch` here — the watch belongs to the process that runs the turn —
+    so this follower has no live edge to join. The journal is the edge both processes do
+    share: every step the turn has already taken is there as a tool call and its result,
+    and it is sent as the same `step`/`hits` frames a live follower would have received.
+    Sent in the order the records appeared, so a reader watches the work fill in instead of
+    a keep-alive for half a minute; the answer frame still comes last, from the journal.
+    """
+    after = 0
+    said = False
+    while True:
+        job = await state.jobs.get(job_id)
+        if job is None:
+            return
+        replay = await _turn_replay(state, principal, session, job, after)
+        for event in replay.events:
+            sink(event)
+        after = replay.cursor or after
+        if replay.text and not said:
+            # The answer is journaled, the ledger has not settled the turn yet: the text
+            # goes out before the frame that ends the stream, as it does live.
+            sink(AnswerDelta(text=replay.text))
+            said = True
+        if job.state in TERMINAL_STATES:
+            return
+        await anyio.sleep(TURN_POLL_S)
+
+
+async def _turn_replay(
+    state: State, principal: Principal, session: str, job: Job, after: int
+) -> TurnReplay:
+    """What this turn already wrote, or nothing yet while its question is not journaled."""
+    if not job.turn_question_seq:
+        return TurnReplay()
+    try:
+        return await state.chat.replay_turn(principal, session, job.turn_question_seq, after)
+    except OcrRagError:
+        # A journal that is gone or unreadable is not this follower's failure to report:
+        # the ending below says what the ledger reached, and it is the last word anyway.
+        return TurnReplay()
 
 
 def _job_ending(job: Job | None) -> str:

@@ -11,8 +11,7 @@ that needs one - asking.
 
 from __future__ import annotations
 
-import json
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
@@ -20,25 +19,20 @@ import anyio
 from ocrrag_core import (
     Answer,
     ConfigError,
-    HitsFound,
     OcrRagError,
     ProgressEvent,
     ProgressSink,
     Registry,
-    StepStarted,
     StoreFilter,
     StoreUnavailable,
 )
 from ocrrag_session_jsonl import (
     AssistantMessage,
-    HitRef,
     SessionCorrupt,
     SessionExists,
     SessionNotFound,
     SessionStarted,
     SessionStore,
-    ToolCallEvent,
-    ToolResultEvent,
     UserMessage,
 )
 
@@ -69,7 +63,8 @@ from .naming import name_journal_citations
 from .policy import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_SEARCH_K
 from .principal import Principal
 from .service import PipelineService
-from .turn_endings import last_ending, settle_turn
+from .turn_endings import TurnReplay, last_ending, settle_turn, turn_replay
+from .turn_steps import TurnSteps
 from .use_cases.checks import _check_range, check_filter, check_query, check_window
 
 if TYPE_CHECKING:
@@ -195,15 +190,17 @@ class ChatService:
                 # The caller's own write is part of the same opening step: a process that
                 # dies after this point must know which question it owed an ending to.
                 await on_question(question.seq)
-        events: list[ProgressEvent] = []
+        steps = TurnSteps(self._log, session_id)
 
         def report(event: ProgressEvent) -> None:
-            events.append(event)
+            # Steps go to the journal as they happen: a follower on another node has no
+            # watch to join, and the journal is the only edge both processes share.
+            steps.report(event)
             if progress is not None:
                 progress(event)
 
-        try:
-            answer = await pipeline.ask(
+        async def turn() -> Answer:
+            return await pipeline.ask(
                 principal,
                 query,
                 k=k,
@@ -214,6 +211,12 @@ class ChatService:
                 escalate=escalate,
                 progress=report,
             )
+
+        try:
+            # The writer runs beside the model, so a step lands while the turn is still
+            # going, and is done before the turn's own records - the order a reader pairs
+            # them by.
+            answer = await steps.run(turn)
         except anyio.get_cancelled_exc_class():
             # A stopped turn is a turn: the question is already in an append-only journal,
             # and a reader has to see that it ended without an answer instead of finding a
@@ -224,7 +227,7 @@ class ChatService:
             await self.close_turn(session_id, question.seq, type(exc).__name__)
             raise
         try:
-            await self._journal_steps(session_id, events)
+            await steps.finish()
             recorded = await self._log.append(
                 session_id,
                 AssistantMessage(
@@ -249,47 +252,16 @@ class ChatService:
             on_recorded(question.seq, recorded.seq)
         return answer
 
-    async def _journal_steps(self, session_id: str, events: Sequence[ProgressEvent]) -> None:
-        """Write a tool call and its result for every step the answerer reported.
+    async def replay_turn(
+        self, principal: Principal, session_id: str, question_seq: int, after: int = 0
+    ) -> TurnReplay:
+        """What one turn already wrote, for a follower that has no watch to join.
 
-        A step starts as `StepStarted`; `HitsFound` fills in the fragments when there are
-        any. A step without hits - `read_chunk`, `list_documents`, a search that found
-        nothing, or the hand-off to a deeper answerer - is still part of how the answer
-        was reached, so it is recorded with an empty result instead of disappearing on
-        reload. One step is two append-only events with a shared `call_id`; a reader
-        pairs them in order.
+        A read, not a new turn: `ask` is the scope, and the journal is the dialogue the
+        caller is already allowed to see. `after` resumes where the previous poll stopped.
         """
-        order: list[int] = []
-        calls: dict[int, tuple[str, str]] = {}
-        found: dict[int, tuple[HitRef, ...]] = {}
-        for event in events:
-            if isinstance(event, StepStarted):
-                if event.step not in calls:
-                    order.append(event.step)
-                calls[event.step] = (event.kind, event.query)
-            elif isinstance(event, HitsFound):
-                if event.step not in calls:
-                    order.append(event.step)
-                    calls[event.step] = (event.kind, event.query)
-                found[event.step] = tuple(
-                    HitRef(chunk_id=fragment.chunk_id, document_id=fragment.document_id)
-                    for fragment in event.hits
-                )
-        for step in order:
-            kind, query = calls[step]
-            call_id = f"step-{step}"
-            await self._log.append(
-                session_id,
-                ToolCallEvent(
-                    call_id=call_id,
-                    name=kind,
-                    arguments=json.dumps({"query": query, "step": step}, ensure_ascii=False),
-                ),
-            )
-            await self._log.append(
-                session_id,
-                ToolResultEvent(call_id=call_id, hits=found.get(step, ())),
-            )
+        principal.require("ask")
+        return await turn_replay(self._log, session_id, question_seq, after)
 
     async def aclose(self) -> None:
         if self._pipeline is not None:

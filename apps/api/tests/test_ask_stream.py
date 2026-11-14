@@ -28,7 +28,7 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
-from ocrrag_services import LOCAL_PRINCIPAL
+from ocrrag_services import LOCAL_PRINCIPAL, TurnReplay
 
 SPEC = """
 version: "2"
@@ -405,6 +405,68 @@ class _WatchJobs:
         return self._job
 
 
+def _chat(ending: object, replay: object | None = None) -> SimpleNamespace:
+    """The chat use case as `_follow` uses it: the journal's ending and its replay."""
+
+    async def replay_turn(
+        principal: object, session: str, question_seq: int, after: int = 0
+    ) -> object:
+        return TurnReplay() if replay is None else replay
+
+    return SimpleNamespace(last_ending=_ending(ending), replay_turn=replay_turn)
+
+
+def _seed_turn(sessions: Path, *, steps: bool = True, text: str = "") -> None:
+    """A dialogue as the node that ran the turn left it: question, steps, maybe the answer."""
+    sessions.mkdir(parents=True, exist_ok=True)
+    events: list[dict] = [
+        {
+            "type": "session",
+            "v": 1,
+            "seq": 0,
+            "version": 2,
+            "session_id": "s1",
+            "namespace": "stream",
+            "pipeline_hash": "beef",
+            "attrs": {"subject": "local"},
+        },
+        {"type": "user", "v": 1, "seq": 1, "text": "кто подписал акт"},
+    ]
+    if steps:
+        events.append(
+            {
+                "type": "tool_call",
+                "v": 1,
+                "seq": 2,
+                "call_id": "step-1",
+                "name": "retrieve",
+                "arguments": json.dumps({"query": "акт", "step": 1}, ensure_ascii=False),
+            }
+        )
+        events.append(
+            {
+                "type": "tool_result",
+                "v": 1,
+                "seq": 3,
+                "call_id": "step-1",
+                "hits": [{"chunk_id": "c1", "document_id": "doc-1"}],
+            }
+        )
+    if text:
+        events.append(
+            {
+                "type": "assistant",
+                "v": 1,
+                "seq": len(events),
+                "text": text,
+                "attrs": {"ocrrag.question_seq": "1"},
+            }
+        )
+    (sessions / "s1.jsonl").write_text(
+        "".join(json.dumps(event, ensure_ascii=False) + "\n" for event in events), encoding="utf-8"
+    )
+
+
 @pytest.mark.anyio
 async def test_a_reloaded_screen_hears_the_steps_it_missed() -> None:
     """Attaching replays the part of the turn the reader was not there for (ADR-0117).
@@ -425,7 +487,7 @@ async def test_a_reloaded_screen_hears_the_steps_it_missed() -> None:
     watch.finish()
     state = SimpleNamespace(
         jobs=_WatchJobs(watch, SimpleNamespace(turn_question_seq=3, state=None, error=None)),
-        chat=SimpleNamespace(last_ending=_ending(ending)),
+        chat=_chat(ending),
     )
 
     seen = []
@@ -460,7 +522,7 @@ async def test_a_turn_running_on_another_node_is_followed_through_the_ledger() -
         jobs=_WatchJobs(
             None, SimpleNamespace(turn_question_seq=3, state=JobState.done, error=None)
         ),
-        chat=SimpleNamespace(last_ending=_ending(ending)),
+        chat=_chat(ending),
     )
 
     seen = []
@@ -468,6 +530,75 @@ async def test_a_turn_running_on_another_node_is_followed_through_the_ledger() -
         await _follow(state, LOCAL_PRINCIPAL, "s1", "job-1", seen.append)  # type: ignore[arg-type]
 
     assert [type(event).__name__ for event in seen] == ["AnswerCompleted"]
+
+
+@pytest.mark.anyio
+async def test_a_turn_on_another_node_replays_the_steps_it_already_took(tmp_path: Path) -> None:
+    """The node that is not running the turn still shows what the turn did (ADR-0117).
+
+    There is no watch here, so the journal is the only edge the follower shares with the
+    worker. Its records are the frames a live follower would have received - the same
+    `step` and `hits`, in the same order - and the text comes from the journal too, before
+    the frame that ends the stream.
+    """
+    from ocrrag_services import ChatService
+    from ocrrag_services.jobs import JobState
+
+    sessions = tmp_path / "sessions"
+    _seed_turn(sessions, text="В акте подписан директор.")
+    job = SimpleNamespace(turn_question_seq=1, state=JobState.done, error=None)
+    state = SimpleNamespace(
+        jobs=_WatchJobs(None, job),
+        chat=ChatService.journal(sessions),
+    )
+
+    seen = []
+    with anyio.fail_after(5):
+        await _follow(state, LOCAL_PRINCIPAL, "s1", "job-1", seen.append)  # type: ignore[arg-type]
+
+    assert [type(event).__name__ for event in seen] == [
+        "StepStarted",
+        "HitsFound",
+        "AnswerDelta",
+        "AnswerCompleted",
+    ], "the order the wire promises: steps, text, answer"
+    started, found = seen[0], seen[1]
+    assert (started.step, started.kind, started.query) == (1, "retrieve", "акт")
+    assert [hit.chunk_id for hit in found.hits] == ["c1"]
+    assert seen[2] == AnswerDelta(text="В акте подписан директор.")
+    assert seen[3].answer.text == "В акте подписан директор."
+
+
+@pytest.mark.anyio
+async def test_a_turn_on_another_node_reports_its_steps_while_it_runs(tmp_path: Path) -> None:
+    """The replay is not a postscript to the answer: it arrives while the turn is running.
+
+    A follower that only hears the ending shows an empty screen for the length of a turn -
+    the thing this whole transport was built to stop. The ledger here never leaves
+    `running`, so the frames can only come from the journal as it stands.
+    """
+    from ocrrag_services import ChatService
+    from ocrrag_services.jobs import JobState
+
+    sessions = tmp_path / "sessions"
+    _seed_turn(sessions)
+    job = SimpleNamespace(turn_question_seq=1, state=JobState.running, error=None)
+    state = SimpleNamespace(jobs=_WatchJobs(None, job), chat=ChatService.journal(sessions))
+
+    seen: list[object] = []
+    with anyio.CancelScope() as scope:
+
+        def sink(event: object) -> None:
+            seen.append(event)
+            if len(seen) == 2:
+                scope.cancel()
+
+        with anyio.fail_after(5):
+            await _follow(state, LOCAL_PRINCIPAL, "s1", "job-1", sink)  # type: ignore[arg-type]
+
+    assert [type(event).__name__ for event in seen] == ["StepStarted", "HitsFound"], (
+        "a step is reported once, and while the turn is still running"
+    )
 
 
 @pytest.mark.anyio
@@ -499,9 +630,7 @@ async def test_a_long_answer_keeps_one_stretch_of_text_across_the_reload() -> No
 
     ending = AssistantMessage(text=written + "".join(tail), attrs={"ocrrag.question_seq": "1"})
     job = SimpleNamespace(turn_question_seq=1, state=JobState.running, error=None)
-    state = SimpleNamespace(
-        jobs=_WatchJobs(watch, job), chat=SimpleNamespace(last_ending=_ending(ending))
-    )
+    state = SimpleNamespace(jobs=_WatchJobs(watch, job), chat=_chat(ending))
 
     async def follow() -> None:
         await _follow(state, LOCAL_PRINCIPAL, "s1", "job-1", sink)  # type: ignore[arg-type]
@@ -548,7 +677,7 @@ async def test_a_follower_whose_frames_stopped_waits_for_the_ledger() -> None:
     jobs._job = None
     state = SimpleNamespace(
         jobs=jobs,
-        chat=SimpleNamespace(last_ending=_ending(ending)),
+        chat=_chat(ending),
     )
     # The follower's stream ends the way a dropped one does: the watch filled its buffer
     # and closed it, while the turn it belongs to is still running.

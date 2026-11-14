@@ -104,6 +104,7 @@ from .sessions import (
     SessionPage,
     list_sessions,
 )
+from .turn_endings import TurnReplay
 from .use_cases.documents import parse_attr_pair
 
 __all__ = [
@@ -198,6 +199,7 @@ __all__ = [
     "StageInfo",
     "StagedUpload",
     "TableView",
+    "TurnReplay",
     "Unauthenticated",
     "UploadStore",
     "default_layouts_path",

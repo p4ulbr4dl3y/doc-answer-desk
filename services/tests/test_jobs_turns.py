@@ -83,6 +83,24 @@ class _BlockingAnswerer(FakeAnswerer):
         raise AssertionError("unreachable")
 
 
+class _SteppingAnswerer(FakeAnswerer):
+    """Reports a search, then holds the turn open so the journal can be read mid-turn."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.searched = anyio.Event()
+        self.release = anyio.Event()
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        sink = opts.progress
+        assert sink is not None
+        sink(StepStarted(step=1, kind="tool_search", query=query))
+        sink(HitsFound(step=1, kind="tool_search", query=query))
+        self.searched.set()
+        await self.release.wait()
+        return await super().answer(query, hits, opts)
+
+
 def _spec(tmp_path: Path) -> Path:
     path = tmp_path / "pipeline.yaml"
     path.write_text(SPEC, encoding="utf-8")
@@ -110,6 +128,21 @@ async def _settled(registry: JobRegistry, job_id: str) -> Job:
 
 async def _events(sessions: Path, session_id: str) -> list[object]:
     return await SessionLog(sessions).read(session_id)
+
+
+async def _journal_until(sessions: Path, session_id: str, kinds: list[str]) -> list[object]:
+    """Wait for the journal to hold exactly these records.
+
+    A step is written by a task beside the model, so the answerer's own progress call
+    returns before the record is on disk. Bounded, and it reads the same file a follower
+    on another node reads - which is the thing under test.
+    """
+    with anyio.fail_after(10):
+        while True:
+            events = await _events(sessions, session_id)
+            if [event.type for event in events] == kinds:
+                return events
+            await anyio.sleep(0.01)
 
 
 async def test_a_question_asked_with_nobody_watching_gets_its_answer(tmp_path: Path) -> None:
@@ -367,3 +400,32 @@ def test_a_late_follower_joins_the_text_where_the_live_edge_begins() -> None:
     whole = written + "".join(tail)
     assert whole.endswith(preview + rest)
     assert len(preview + rest) == MAX_REPLAY_CHARS + len(rest)
+
+
+async def test_a_running_turn_leaves_its_steps_in_the_journal(tmp_path: Path) -> None:
+    """A step is durable while the turn still runs: it is the edge another node reads.
+
+    A follower that attaches elsewhere has no watch to join. If the steps were only written
+    once the answer arrived, its screen would show «Ищу в документах» and nothing else for
+    the whole turn - the one thing it can say that is definitely not what is happening.
+    """
+    sessions = tmp_path / "sessions"
+    answerer = _SteppingAnswerer()
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(answerer))
+        chat = ChatService.attach(pipeline, sessions)
+        tasks.start_soon(chat.ask, LOCAL_PRINCIPAL, "s1", "что в акте?")
+        await answerer.searched.wait()
+        # The model has not answered yet, and the step it took is already in the journal.
+        mid = await _journal_until(sessions, "s1", ["session", "user", "tool_call", "tool_result"])
+        answerer.release.set()
+
+    assert all(event.type != "assistant" for event in mid), "the answer is not written yet"
+    events = await _events(sessions, "s1")
+    assert [event.type for event in events] == [
+        "session",
+        "user",
+        "tool_call",
+        "tool_result",
+        "assistant",
+    ], "a step is written once, and before the answer it explains"
