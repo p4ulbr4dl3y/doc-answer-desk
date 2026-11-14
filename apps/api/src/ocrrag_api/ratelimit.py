@@ -1,13 +1,17 @@
 """Per-principal rate limiting at the HTTP boundary (security audit F-13).
 
-One node, one process (ADR-0018 §3), so the limiter lives in memory: a shared store
-would add a dependency without adding a guarantee. A bucket is keyed by
+The limiter lives in the memory of one process. With several replicas each keeps its own
+buckets, so the cluster-wide ceiling is up to `replicas x budget`; that is a decision,
+not an oversight (ADR-0073 §7: a shared counter is a transaction per request, and the
+hard global limit belongs to the proxy's `limit_req`). A bucket is keyed by
 ``(subject, route class)``; the subject comes from the verified principal, never from a
 header. The one exception is the ``auth`` class: a failed authentication has no verified
 principal yet, so its bucket is keyed by the client address (``public_client_ip``) and
-exists to make guessing tokens expensive (ADR-0074 §5). Memory is bounded twice: a full
-bucket carries no state and is swept once its refill would restore it, and the map never
-grows past ``max_buckets`` (the least recently used bucket is dropped first).
+exists to make guessing tokens expensive (ADR-0074 §5). The public sign-in routes
+(``POST /auth/refresh``, ``POST /auth/logout``) are charged to the same bucket on every
+call, failed or not: they are reachable without a token (ADR-0118 §2). Memory is bounded
+twice: a full bucket carries no state and is swept once its refill would restore it, and
+the map never grows past ``max_buckets`` (the least recently used bucket is dropped first).
 
 The algorithm is a token bucket. It starts with one minute worth of requests and refills
 continuously, so a client may burst up to its minute budget and then settles at the
