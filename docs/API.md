@@ -601,8 +601,9 @@ principal.
 `ValidationError`, `NotFound`, `MethodNotAllowed`, `PayloadTooLarge`,
 `UnsupportedMediaType`, `RateLimited`, `JobQueueFull`, `JobConflict`, `KeyInvalid`,
 `KeyConflict`, `LayoutConflict`, `LayoutInvalid`, `SourceGone`, `Unauthenticated`,
-`Forbidden`, `TransientError`, `DeadlineExceeded`. Переименование класса в зависимости не
-переименовывает провод: клиент ветвится по `code`, а не по `type(exc).__name__`.
+`Forbidden`, `TransientError`, `DeadlineExceeded`, `KeyStoreUnavailable`, `AuditFailure`.
+Переименование класса в зависимости не переименовывает провод: клиент ветвится по `code`,
+а не по `type(exc).__name__`.
 `fields[]` заполняется только тогда, когда виновато конкретное поле тела (`{field,
 message}`); у нечитаемого JSON список пуст, а `message` называет причину от парсера.
 
@@ -619,7 +620,7 @@ message}`); у нечитаемого JSON список пуст, а `message` �
 | `415` | `GET /v1/documents/{id}/raw`: исходные байты не PDF, PNG или JPEG |
 | `422` | `PermanentError`, например неподдерживаемый формат загрузки |
 | `429` | `RateLimited` - превышен лимит частоты; `JobQueueFull` - очередь заполнена. Оба с `Retry-After` |
-| `503` | `TransientError`, `DeadlineExceeded`; с `Retry-After` |
+| `503` | `TransientError`, `DeadlineExceeded`, `KeyStoreUnavailable` (хранилище ключей недоступно: ключ не проверен, а не отвергнут), `AuditFailure`; с `Retry-After` |
 
 `X-Request-ID` возвращается в каждом ответе - включая `404` и `405`, которые рождает
 роутер, не доходя до обработчика, - повторяется в логах и встречается строкой журнала

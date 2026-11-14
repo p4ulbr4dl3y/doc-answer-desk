@@ -19,6 +19,11 @@ Three deliberate differences from the file store, consequences of the engine:
   synchronous, so the 403 path cannot await; it uses one dedicated short-timeout
   connection, best-effort, like a metric.
 
+A database that does not answer is `KeyStoreUnavailable` (503), never `KeyInvalid` (400):
+the request was fine, the store was not, and the driver's message — which can quote the
+statement — stays in the log instead of the reply. Waiting for a connection is bounded
+by `POOL_TIMEOUT_S`, not by the pool's 30 s default: authentication runs through here.
+
 The DDL, the row mapping and the one-shot `keys.json` import live in `pg_schema`;
 this module is only the operations. Schema is applied idempotently at startup (by the
 backend factory, synchronously, so a broken database stops the API like a broken file
@@ -30,17 +35,18 @@ from __future__ import annotations
 import logging
 import secrets
 import threading
-from collections.abc import Sequence
-from contextlib import suppress
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from typing import Any, Final, LiteralString
 
 import anyio
 from ocrrag_core import PG_CONNECTION_OPTIONS
 from psycopg import AsyncConnection, Connection
+from psycopg import Error as PgError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from psycopg_pool import AsyncConnectionPool
+from psycopg_pool import AsyncConnectionPool, PoolClosed, PoolTimeout
 
 from .model import (
     ADMIN_SCOPE,
@@ -52,6 +58,7 @@ from .model import (
     KeyInvalid,
     KeyNotFound,
     KeyRecord,
+    KeyStoreUnavailable,
     _check_expiry,
     _clean_name,
     _clean_scopes,
@@ -71,6 +78,12 @@ from .pg_schema import (
 )
 
 _LOCK_SQL: Final[LiteralString] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:keys'))"
+# How long a request waits for a pooled connection. The pool's default is 30 s, which is
+# how long an API with its keys database down took to answer every authenticated call.
+POOL_TIMEOUT_S: Final[float] = 5.0
+# What "the database did not answer" looks like from here: the driver's own errors, the
+# pool running dry or closing under us, and the socket failing below both.
+_OUTAGE: Final[tuple[type[Exception], ...]] = (PgError, PoolTimeout, PoolClosed, OSError)
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +130,7 @@ class PgKeysStore:
                 self.dsn,
                 min_size=0,
                 max_size=self._pool_maxsize,
+                timeout=POOL_TIMEOUT_S,
                 open=False,
                 kwargs={
                     "connect_timeout": _CONNECT_TIMEOUT,
@@ -128,9 +142,9 @@ class PgKeysStore:
                 await pool.open()
                 async with pool.connection() as conn:
                     await apply_keys_schema_async(conn)
-            except Exception as exc:
+            except _OUTAGE as exc:
                 await pool.close()
-                raise KeyInvalid(f"postgres keys backend is unavailable ({exc})") from exc
+                raise self._unavailable("open", exc) from exc
             self._pool = pool
             self._ready = True
 
@@ -140,6 +154,37 @@ class PgKeysStore:
         if pool is None:  # pragma: no cover - _ensure_ready() always sets it
             raise RuntimeError("connection pool is not open")
         return pool
+
+    @staticmethod
+    def _unavailable(doing: str, exc: BaseException) -> KeyStoreUnavailable:
+        """The typed outage. The driver's text is logged, not returned: it can quote SQL."""
+        logger.warning("postgres keys backend failed to %s: %s", doing, exc)
+        return KeyStoreUnavailable(
+            f"the keys store is unavailable (could not {doing}: {type(exc).__name__})"
+        )
+
+    @asynccontextmanager
+    async def _session(
+        self, doing: str, *, mutate: bool = False
+    ) -> AsyncIterator[AsyncConnection[Any]]:
+        """One pooled connection; with `mutate`, one transaction under the global lock.
+
+        Every operation goes through here, so there is one place where an outage becomes
+        `KeyStoreUnavailable`. The refusals a key operation raises on purpose
+        (`KeyNotFound`, `KeyConflict`, `KeyInvalid`) are not database errors and pass
+        through untouched, after the transaction has rolled back.
+        """
+        pool = await self._ready_pool()
+        try:
+            async with pool.connection() as conn:
+                if not mutate:
+                    yield conn
+                    return
+                async with conn.transaction():
+                    await self._lock(conn)
+                    yield conn
+        except _OUTAGE as exc:
+            raise self._unavailable(doing, exc) from exc
 
     @staticmethod
     async def _lock(conn: AsyncConnection[Any]) -> None:
@@ -196,27 +241,17 @@ class PgKeysStore:
 
     async def list(self) -> tuple[KeyRecord, ...]:
         """Newest first, then by name descending — the in-memory order, both reversed."""
-        pool = await self._ready_pool()
-        try:
-            async with pool.connection() as conn:
-                cur = await conn.execute(
-                    f"SELECT {_COLUMNS} FROM keys ORDER BY created_at DESC, name DESC"
-                )
-                rows = await cur.fetchall()
-        except Exception as exc:
-            raise KeyInvalid(f"postgres keys backend failed to list keys: {exc}") from exc
+        async with self._session("list keys") as conn:
+            cur = await conn.execute(
+                f"SELECT {_COLUMNS} FROM keys ORDER BY created_at DESC, name DESC"
+            )
+            rows = await cur.fetchall()
         return tuple(_row_to_record(row) for row in rows)
 
     async def by_digest(self, digest: str) -> KeyRecord | None:
-        pool = await self._ready_pool()
-        try:
-            async with pool.connection() as conn:
-                cur = await conn.execute(
-                    f"SELECT {_COLUMNS} FROM keys WHERE digest = %s", (digest,)
-                )
-                row = await cur.fetchone()
-        except Exception as exc:
-            raise KeyInvalid(f"postgres keys backend failed to look up a key: {exc}") from exc
+        async with self._session("look up a key") as conn:
+            cur = await conn.execute(f"SELECT {_COLUMNS} FROM keys WHERE digest = %s", (digest,))
+            row = await cur.fetchone()
         if row is None:
             return None
         # Timing-safe compare kept: the hash is the secret's fingerprint, not the secret.
@@ -225,13 +260,9 @@ class PgKeysStore:
         return _row_to_record(row)
 
     async def get(self, key_id: str) -> KeyRecord:
-        pool = await self._ready_pool()
-        try:
-            async with pool.connection() as conn:
-                cur = await conn.execute(f"SELECT {_COLUMNS} FROM keys WHERE id = %s", (key_id,))
-                row = await cur.fetchone()
-        except Exception as exc:
-            raise KeyInvalid(f"postgres keys backend failed to read a key: {exc}") from exc
+        async with self._session("read a key") as conn:
+            cur = await conn.execute(f"SELECT {_COLUMNS} FROM keys WHERE id = %s", (key_id,))
+            row = await cur.fetchone()
         if row is None:
             raise KeyNotFound(f"unknown key {key_id!r}")
         return _row_to_record(row)
@@ -247,17 +278,13 @@ class PgKeysStore:
         )
 
     async def audit(self, limit: int = 50) -> tuple[AuditEvent, ...]:
-        pool = await self._ready_pool()
-        try:
-            async with pool.connection() as conn:
-                cur = await conn.execute(
-                    "SELECT at, actor, action, key_id, name, detail FROM audit.key_audit"
-                    " ORDER BY id DESC LIMIT %s",
-                    (limit,),
-                )
-                rows = await cur.fetchall()
-        except Exception as exc:
-            raise KeyInvalid(f"postgres keys backend failed to read the audit log: {exc}") from exc
+        async with self._session("read the audit log") as conn:
+            cur = await conn.execute(
+                "SELECT at, actor, action, key_id, name, detail FROM audit.key_audit"
+                " ORDER BY id DESC LIMIT %s",
+                (limit,),
+            )
+            rows = await cur.fetchall()
         return tuple(_row_to_audit(row) for row in rows)
 
     # --- writes -------------------------------------------------------------
@@ -284,28 +311,23 @@ class PgKeysStore:
             created_by=actor,
             expires_at=expires_at,
         )
-        pool = await self._ready_pool()
-        try:
-            async with pool.connection() as conn, conn.transaction():
-                await self._lock(conn)
-                await conn.execute(
-                    "INSERT INTO keys"
-                    " (id, name, hint, digest, scopes, created_at, created_by, expires_at)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                    (
-                        record.id,
-                        record.name,
-                        record.hint,
-                        record.digest,
-                        Jsonb(list(record.scopes)),
-                        record.created_at,
-                        record.created_by,
-                        expires_at,
-                    ),
-                )
-                await self._audit(conn, "create", record, actor, f"scopes={','.join(clean_scopes)}")
-        except Exception as exc:
-            raise KeyInvalid(f"postgres keys backend failed to create a key: {exc}") from exc
+        async with self._session("create a key", mutate=True) as conn:
+            await conn.execute(
+                "INSERT INTO keys"
+                " (id, name, hint, digest, scopes, created_at, created_by, expires_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    record.id,
+                    record.name,
+                    record.hint,
+                    record.digest,
+                    Jsonb(list(record.scopes)),
+                    record.created_at,
+                    record.created_by,
+                    expires_at,
+                ),
+            )
+            await self._audit(conn, "create", record, actor, f"scopes={','.join(clean_scopes)}")
         return CreatedKey(key=record, secret=secret)
 
     async def update(
@@ -324,102 +346,67 @@ class PgKeysStore:
             raise KeyInvalid("an API key must have an expiry")
         if expires_at is not None:
             _check_expiry(expires_at)
-        pool = await self._ready_pool()
-        try:
-            async with pool.connection() as conn, conn.transaction():
-                await self._lock(conn)
-                record = await self._fetch(conn, key_id)
-                changes: dict[str, object] = {}
-                if clean_name is not None:
-                    changes["name"] = clean_name
-                if clean_scopes is not None:
-                    if record.has(ADMIN_SCOPE) and ADMIN_SCOPE not in clean_scopes:
-                        await self._refuse_last_admin(conn, record, "narrowing")
-                    changes["scopes"] = clean_scopes
-                if expires_at is not None:
-                    changes["expires_at"] = expires_at
-                if not changes:
-                    return record
-                updated = record.model_copy(update=changes)
-                await conn.execute(
-                    "UPDATE keys SET name = %s, scopes = %s, expires_at = %s WHERE id = %s",
-                    (
-                        updated.name,
-                        Jsonb(list(updated.scopes)),
-                        updated.expires_at,
-                        key_id,
-                    ),
-                )
-                detail = ", ".join(f"{field}={value}" for field, value in changes.items())
-                await self._audit(conn, "update", updated, actor, detail)
-                return updated
-        except KeyNotFound:
-            raise
-        except KeyConflict:
-            raise
-        except KeyInvalid:
-            raise
-        except Exception as exc:
-            raise KeyInvalid(f"postgres keys backend failed to update a key: {exc}") from exc
+        async with self._session("update a key", mutate=True) as conn:
+            record = await self._fetch(conn, key_id)
+            changes: dict[str, object] = {}
+            if clean_name is not None:
+                changes["name"] = clean_name
+            if clean_scopes is not None:
+                if record.has(ADMIN_SCOPE) and ADMIN_SCOPE not in clean_scopes:
+                    await self._refuse_last_admin(conn, record, "narrowing")
+                changes["scopes"] = clean_scopes
+            if expires_at is not None:
+                changes["expires_at"] = expires_at
+            if not changes:
+                return record
+            updated = record.model_copy(update=changes)
+            await conn.execute(
+                "UPDATE keys SET name = %s, scopes = %s, expires_at = %s WHERE id = %s",
+                (updated.name, Jsonb(list(updated.scopes)), updated.expires_at, key_id),
+            )
+            detail = ", ".join(f"{field}={value}" for field, value in changes.items())
+            await self._audit(conn, "update", updated, actor, detail)
+            return updated
 
     async def rotate(self, key_id: str, *, actor: str) -> CreatedKey:
         secret = mint_secret()
-        pool = await self._ready_pool()
-        try:
-            async with pool.connection() as conn, conn.transaction():
-                await self._lock(conn)
-                record = await self._fetch(conn, key_id)
-                if record.revoked_at is not None:
-                    raise KeyConflict("a revoked key cannot be rotated; create a new one")
-                updated = record.model_copy(
-                    update={
-                        "hint": hint_of(secret),
-                        "digest": digest_of(secret),
-                        "expires_at": record.expires_at or _effective_expiry(None),
-                    }
-                )
-                await conn.execute(
-                    "UPDATE keys SET hint = %s, digest = %s, expires_at = %s WHERE id = %s",
-                    (updated.hint, updated.digest, updated.expires_at, key_id),
-                )
-                await self._audit(conn, "rotate", updated, actor, f"hint={updated.hint}")
-                return CreatedKey(key=updated, secret=secret)
-        except KeyNotFound:
-            raise
-        except KeyConflict:
-            raise
-        except Exception as exc:
-            raise KeyInvalid(f"postgres keys backend failed to rotate a key: {exc}") from exc
+        async with self._session("rotate a key", mutate=True) as conn:
+            record = await self._fetch(conn, key_id)
+            if record.revoked_at is not None:
+                raise KeyConflict("a revoked key cannot be rotated; create a new one")
+            updated = record.model_copy(
+                update={
+                    "hint": hint_of(secret),
+                    "digest": digest_of(secret),
+                    "expires_at": record.expires_at or _effective_expiry(None),
+                }
+            )
+            await conn.execute(
+                "UPDATE keys SET hint = %s, digest = %s, expires_at = %s WHERE id = %s",
+                (updated.hint, updated.digest, updated.expires_at, key_id),
+            )
+            await self._audit(conn, "rotate", updated, actor, f"hint={updated.hint}")
+            return CreatedKey(key=updated, secret=secret)
 
     async def revoke(self, key_id: str, *, actor: str) -> KeyRecord:
-        pool = await self._ready_pool()
-        try:
-            async with pool.connection() as conn, conn.transaction():
-                await self._lock(conn)
-                record = await self._fetch(conn, key_id)
-                if record.revoked_at is not None:
-                    return record  # idempotent: no second audit line for the same revoke
-                await self._refuse_last_admin(conn, record, "revoking")
-                updated = record.model_copy(update={"revoked_at": _now()})
-                await conn.execute(
-                    "UPDATE keys SET revoked_at = %s WHERE id = %s",
-                    (updated.revoked_at, key_id),
-                )
-                await self._audit(conn, "revoke", updated, actor)
-                return updated
-        except KeyNotFound:
-            raise
-        except KeyConflict:
-            raise
-        except Exception as exc:
-            raise KeyInvalid(f"postgres keys backend failed to revoke a key: {exc}") from exc
+        async with self._session("revoke a key", mutate=True) as conn:
+            record = await self._fetch(conn, key_id)
+            if record.revoked_at is not None:
+                return record  # idempotent: no second audit line for the same revoke
+            await self._refuse_last_admin(conn, record, "revoking")
+            updated = record.model_copy(update={"revoked_at": _now()})
+            await conn.execute(
+                "UPDATE keys SET revoked_at = %s WHERE id = %s",
+                (updated.revoked_at, key_id),
+            )
+            await self._audit(conn, "revoke", updated, actor)
+            return updated
 
     async def touch(self, key_id: str, bucket: Bucket | None = None) -> None:
         """One atomic increment per request; a missing id is a quiet no-op, as in the file store."""
         statement = _TOUCH_BUCKET_SQL.get(bucket or "")
-        pool = await self._ready_pool()
         try:
-            async with pool.connection() as conn:
+            async with self._session("count a request") as conn:
                 if statement is not None:
                     await conn.execute(statement, (key_id,))
                 else:
@@ -428,10 +415,10 @@ class PgKeysStore:
                         " usage_requests = usage_requests + 1 WHERE id = %s",
                         (key_id,),
                     )
-        except Exception:
+        except KeyStoreUnavailable:
             # A request must not fail because a counter could not be bumped; the gap is
             # acceptable for metrics, the same way the file store accepts a 5 s window.
-            logger.debug("usage counter not bumped for %s", key_id, exc_info=True)
+            logger.debug("usage counter not bumped for %s", key_id)
 
     def count_refusal(self, key_id: str) -> None:
         """Best-effort refusal counter for the sync 403 handler; never raises."""

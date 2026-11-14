@@ -28,7 +28,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Final, Literal
 
-from ocrrag_core import ConfigError
+from ocrrag_core import ConfigError, TransientError
 from pydantic import BaseModel, ConfigDict, Field
 
 KEYS_MAX_TTL_DAYS_ENV: Final[str] = "OCRAG_KEYS_MAX_TTL_DAYS"
@@ -72,6 +72,17 @@ class KeyConflict(KeyFailure):
 
 class KeyInvalid(KeyFailure):
     """The request itself is unusable: an empty name, an unknown scope, a past expiry."""
+
+
+class KeyStoreUnavailable(TransientError):
+    """The keys database did not answer: an outage, not anything the caller sent.
+
+    Deliberately not a `KeyFailure`. Those three are refusals of a request (404, 409,
+    400); this is the store being down, and reporting it as `KeyInvalid` told a client
+    its valid request was malformed — with a fragment of SQL as the explanation — and
+    told the operator nothing, because a 400 pages nobody. A `TransientError` answers
+    503 with `Retry-After` through the handler every other dependency outage uses.
+    """
 
 
 class KeyModel(BaseModel):
@@ -239,6 +250,7 @@ __all__ = [
     "KeyNotFound",
     "KeyRecord",
     "KeyStatus",
+    "KeyStoreUnavailable",
     "KeyUsage",
     "digest_of",
     "hint_of",
