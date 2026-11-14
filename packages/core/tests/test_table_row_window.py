@@ -55,6 +55,12 @@ def test_a_window_from_the_middle_of_a_table_says_where_it_is() -> None:
     # middle of a table reads as its beginning.
     assert (window.index, window.total) == (37, 40)
     assert window.rows[0] == ("Месяц 38", "380")
+    # The headings travel even though the window does not contain them: they are the names of
+    # the columns the shown row fills, and `table_head` answers for the whole table, not for
+    # the window. Without this assertion a copied window from the tail of a table was believed
+    # to lose its column names, and a wire field `head` was proposed for a gap that was not
+    # there (ADR-0118). The window on the wire carries them; the client prints them first.
+    assert window.header == ("Период", "Сумма")
 
 
 def test_a_row_the_cut_went_through_is_not_a_row() -> None:

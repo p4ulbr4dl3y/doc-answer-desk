@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import type { DocumentInfo } from '@/api/types'
 import { Button, Checkbox } from '@/components/ui'
+import { hasSelection } from '@/lib/selection'
 import { addedLabel, hasTag, headingOffer, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
 import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
@@ -179,6 +180,13 @@ export function DocumentRow({
             // A row whose name is the stored file has no title of its own: its name is a
             // key, so it is set as one - mono, a step smaller - instead of dressing a
             // machine string up as the document's own words.
+            // A click that ends a selection belongs to the selection: the reader has just
+            // dragged across a name or a heading to copy it, and opening the document would
+            // throw the selection away. A click with nothing selected is still the row's own
+            // action (the same rule the search row follows, ADR-0118).
+            onClick={(event) => {
+              if (hasSelection(window.getSelection())) event.preventDefault()
+            }}
             className={`min-w-0 line-clamp-2 underline-offset-4 text-ink after:absolute after:inset-0 after:content-[''] can-hover:underline can-hover:decoration-marker can-hover:decoration-2 text-body font-medium ${
               fromFile ? 'font-mono' : 'tracking-[-0.005em]' // design-allow: R3 ADR-0038
             }`}
@@ -189,7 +197,10 @@ export function DocumentRow({
         )}
 
         {offer && !editing ? (
-          <p title={offer} className="mt-0.5 truncate text-small text-ink-soft">
+          // `relative z-[1]`: the link's `::after` covers the whole row and takes the pointer
+          // before the text under it does. Lifting the text is what lets a drag select the
+          // heading instead of starting the document.
+          <p title={offer} className="relative z-[1] mt-0.5 truncate text-small text-ink-soft">
             <span className="sr-only">Заголовок в документе: </span>
             {offer}
           </p>
@@ -198,7 +209,10 @@ export function DocumentRow({
         {meta ? (
           // One line: a file name is an identifier, and a mono one wraps inside the word —
           // three lines of it made the rows 99, 99 and 115px tall on a phone.
-          <p title={meta} className="numeric mt-0.5 truncate font-mono text-caption text-ink-faint">
+          <p
+            title={meta}
+            className="numeric relative z-[1] mt-0.5 truncate font-mono text-caption text-ink-faint"
+          >
             {facts}
             {/* A bare day is clear under «Сначала новые» to the eye; a screen reader meets
                 the row without the control above it, so it is told what the day is. */}
