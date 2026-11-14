@@ -27,7 +27,12 @@ from ocrrag_lib_storage import (
     safe_name,
     sniff_media_type,
 )
-from ocrrag_session_jsonl import SESSION_ID_PATTERN, SessionCorrupt, SessionError
+from ocrrag_session_jsonl import (
+    SESSION_ID_PATTERN,
+    AssistantMessage,
+    SessionCorrupt,
+    SessionError,
+)
 
 from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
 from .feedback import FeedbackContext, FeedbackPage, FeedbackRecord, FeedbackRequest
@@ -135,6 +140,7 @@ __all__ = [
     "TITLE_CHARS",
     "UPLOAD_URI_PREFIX",
     "AgentStepView",
+    "AssistantMessage",
     "AttrFacet",
     "BlobStore",
     "BlockView",

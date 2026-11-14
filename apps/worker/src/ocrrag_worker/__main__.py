@@ -18,13 +18,18 @@ from pathlib import Path
 
 import anyio
 from ocrrag_core import ConfigError
-from ocrrag_services import DEFAULT_UPLOADS_ROOT, PipelineService
+from ocrrag_services import (
+    DEFAULT_SESSIONS_ROOT,
+    DEFAULT_UPLOADS_ROOT,
+    ChatService,
+    PipelineService,
+)
 from ocrrag_services.jobs import JobRegistry, open_jobs_ledger
 
 log = logging.getLogger("ocrrag.worker")
 
 
-async def _serve(spec: Path, uploads_root: Path) -> None:
+async def _serve(spec: Path, uploads_root: Path, sessions_root: Path) -> None:
     ledger = open_jobs_ledger(None)
     if not ledger.supports_leases:
         raise ConfigError(
@@ -32,9 +37,12 @@ async def _serve(spec: Path, uploads_root: Path) -> None:
             "with a file journal the API runs its own jobs (OCRAG_PARSE_WORKER=off)"
         )
     service = await PipelineService.open(spec, uploads_root=uploads_root)
+    # Turns are queued next to ingests, so the worker writes answers too: the chat owns the
+    # same journal the API reads, chosen by `OCRAG_SESSIONS_BACKEND` (ADR-0117).
+    chat = ChatService.attach(service, sessions_root)
     try:
         async with anyio.create_task_group() as tasks:
-            await JobRegistry.open(service, tasks, ledger=ledger)
+            await JobRegistry.open(service, tasks, ledger=ledger, chat=chat)
             log.info("parse worker consuming the shared queue")
             await anyio.sleep_forever()
     finally:
@@ -48,7 +56,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     uploads_root = Path(
         os.environ.get("OCRAG_UPLOADS_ROOT", str(DEFAULT_UPLOADS_ROOT))
     ).expanduser()
-    anyio.run(_serve, args.spec, uploads_root)
+    sessions_root = Path(
+        os.environ.get("OCRAG_SESSIONS_ROOT", str(DEFAULT_SESSIONS_ROOT))
+    ).expanduser()
+    anyio.run(_serve, args.spec, uploads_root, sessions_root)
     return 0
 
 

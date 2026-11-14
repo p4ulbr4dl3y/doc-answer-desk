@@ -16,7 +16,7 @@ from litestar.handlers.http_handlers import HTTPRouteHandler
 from litestar.openapi.spec import SecurityRequirement
 
 from .openapi import BEARER
-from .routes.ask import ask, ask_stream
+from .routes.ask import ask, ask_stream, attach_turn, stop_turn
 from .routes.audit import read_audit
 from .routes.auth import csrf, refresh
 from .routes.documents import (
@@ -121,7 +121,7 @@ ROUTE_GROUPS: Final[tuple[RouteGroup, ...]] = (
         BEARER,
     ),
     ("sources", (sources, scan_sources), BEARER),
-    ("ask", (ask, ask_stream), BEARER),
+    ("ask", (ask, ask_stream, attach_turn, stop_turn), BEARER),
     ("search", (search,), BEARER),
     (
         "jobs",

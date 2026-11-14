@@ -122,6 +122,39 @@ def test_a_blank_query_is_400_before_the_stream(tmp_path: Path) -> None:
     assert not (tmp_path / "sessions" / "s1.jsonl").exists()
 
 
+def test_stopping_a_dialogue_nothing_is_waiting_for_is_not_an_error(tmp_path: Path) -> None:
+    """A turn that already ended is left alone: the state it reached is the truth."""
+    with _client(tmp_path) as client:
+        client.post("/ask/stream", json={"query": "кто подписал", "session": "s1"})
+        stopped = client.post("/ask/stop", json={"session": "s1"})
+        attached = client.get("/ask/stream", params={"session": "s1"})
+
+    assert stopped.status_code == 202
+    assert stopped.json() == {"cancelled": False}
+    # Nothing is in flight, so there is nothing to join: the journal is the answer.
+    assert attached.status_code == 404
+    assert attached.json()["error"]["code"] == "NotFound"
+
+
+def test_a_foreign_dialogue_cannot_be_stopped_or_watched(tmp_path: Path) -> None:
+    """A stranger sees no turn and cannot stop one: `false` and 404, never a 403 oracle."""
+    with _token_client(tmp_path) as client:
+        own = client.post(
+            "/ask/stream",
+            json={"query": "кто подписал", "session": "s1"},
+            headers=_bearer(ALICE),
+        )
+        stopped = client.post("/ask/stop", json={"session": "s1"}, headers=_bearer(BOB))
+        attached = client.get("/ask/stream", params={"session": "s1"}, headers=_bearer(BOB))
+
+    assert own.status_code == 200
+    assert stopped.status_code == 202
+    assert stopped.json() == {"cancelled": False}
+    assert attached.status_code == 404
+    assert attached.json()["error"]["code"] == "NotFound"
+    assert "alice" not in stopped.text
+
+
 def test_a_foreign_session_is_404_before_the_stream(tmp_path: Path) -> None:
     with _token_client(tmp_path) as client:
         own = client.post(

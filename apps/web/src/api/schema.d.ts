@@ -13,8 +13,38 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask */
+        /**
+         * Ask
+         * @description One turn, buffered: the shape a terminal and a test want.
+         *
+         *     A dialogue still gets its ending in the journal — the use case closes a failed or
+         *     cancelled turn — but a caller that waits for the answer has no way to lose it, so
+         *     there is no reason to queue it.
+         */
         post: operations["ask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ask/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * StopTurn
+         * @description Stop the turn this dialogue is waiting for; nothing waiting is not a failure.
+         *
+         *     A turn that already ended is left alone: the state it reached is the truth, and a
+         *     reader who pressed stop twice should see the dialogue, not an error.
+         */
+        post: operations["stopTurn"];
         delete?: never;
         options?: never;
         head?: never;
@@ -28,22 +58,26 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * AttachTurn
+         * @description Follow the turn a dialogue is still waiting for, without asking again.
+         *
+         *     A reloaded screen calls this with the dialogue id: the question is already in the
+         *     journal and the answer is either on its way or already there. Nothing here starts
+         *     work, so a page that opens twice cannot ask twice.
+         */
+        get: operations["attachTurn"];
         put?: never;
         /**
          * AskStream
-         * @description The same turn as `POST /ask`, delivered as it happens.
+         * @description Queue the turn and follow it: the answer outlives this response.
          *
-         *     Events are `step`, `hits`, `delta…`, then one final `answer` that carries the whole
-         *     `AskResponse`, so a listener that missed every delta still has the answer. Everything
-         *     that can refuse the turn runs before the first byte: a blank query, a foreign session
-         *     and a session from another namespace get the same `400`/`404` envelopes as `POST /ask`
-         *     instead of an empty `200`. If the answerer fails after the stream opened, the last
-         *     frame is `error` with the code and message, and the journaled question is closed.
-         *
-         *     A disconnect cancels the turn: the streaming response owns the `http.disconnect` watch
-         *     (Litestar `ASGIStreamingResponse.send_body`) and cancels this generator, whose task
-         *     group then cancels the answerer.
+         *     Everything that can refuse the question runs before the first byte: a blank query, a
+         *     foreign session and a session from another namespace get the same `400`/`404`
+         *     envelopes as `POST /ask`, and a dialogue that is already thinking refuses the second
+         *     question with `409` instead of answering two at once. After that the caller is a
+         *     viewer: a disconnect ends the stream and nothing else, and `GET /ask/stream` attaches
+         *     to the same turn again.
          */
         post: operations["askStream"];
         delete?: never;
@@ -1119,8 +1153,6 @@ export interface components {
             /** @default [] */
             steps: components["schemas"]["AgentStep"][];
             text: string;
-            /** @default false */
-            truncated: boolean;
         };
         /** AnswerPart */
         AnswerPart: {
@@ -1436,6 +1468,7 @@ export interface components {
             question_seq: number;
             refused: boolean | null;
             session_id: string;
+            /** @default false */
             truncated: boolean;
         };
         /** FeedbackPage */
@@ -1525,7 +1558,7 @@ export interface components {
          * @description What a job was asked to ingest; the client supplies the words for each kind.
          * @enum {string}
          */
-        JobKind: "upload" | "sources" | "paths" | "corpus" | "reread" | "batch";
+        JobKind: "upload" | "sources" | "paths" | "corpus" | "reread" | "batch" | "ask";
         /**
          * JobState
          * @enum {string}
@@ -1925,8 +1958,6 @@ export interface components {
             /** @default [] */
             steps: components["schemas"]["AgentStepView"][];
             text: string;
-            /** @default false */
-            truncated: boolean;
             ts: string;
         };
         /** SessionsResponse */
@@ -1996,6 +2027,14 @@ export interface components {
             /** @default [] */
             cells: components["schemas"]["TableCell"][];
         };
+        /** TurnStopRequest */
+        TurnStopRequest: {
+            session: string;
+        };
+        /** TurnStopResponse */
+        TurnStopResponse: {
+            cancelled: boolean;
+        };
         /**
          * UnitState
          * @enum {string}
@@ -2043,6 +2082,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AskResponse"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    stopTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TurnStopRequest"];
+            };
+        };
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnStopResponse"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    attachTurn: {
+        parameters: {
+            query: {
+                session: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the turn this dialogue is waiting for, as it happens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             /** @description Bad request syntax or unsupported method */

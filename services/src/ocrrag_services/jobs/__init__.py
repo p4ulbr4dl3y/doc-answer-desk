@@ -1,10 +1,11 @@
-"""The public vocabulary of durable ingest jobs.
+"""The public vocabulary of durable jobs: ingests and turns.
 
-OCR costs seconds per page, so `POST /ingest` cannot run inside a request: it queues work
-and answers `202`. The package is split by responsibility and this module is its public
-name: `model` says what a job is, `journal` owns the on-disk format, `registry` admits,
-runs and resumes the work. Adapters import from here, so the split can change without
-touching them (ADR-0018, ADR-0033).
+OCR costs seconds per page and an answer costs a model call, so neither belongs inside a
+request: the queue admits the work and answers `202`. The package is split by
+responsibility and this module is its public name: `model` says what a job is, `journal`
+owns the on-disk format, `registry` admits, runs and resumes the work, `turns` is the one
+kind that writes to a dialogue instead of an index. Adapters import from here, so the split
+can change without touching them (ADR-0018, ADR-0033, ADR-0117).
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from .backend import open_jobs_ledger
 from .journal import JOURNAL_VERSION
 from .model import (
     TERMINAL_STATES,
+    AskTurn,
     Job,
     JobKind,
     JobNotCancellable,
@@ -23,12 +25,14 @@ from .model import (
     JobUnit,
     JobUnitConflict,
     JobUnitNotFound,
+    TurnRunning,
     UnitState,
 )
 from .registry import (
     MAX_ATTEMPTS,
     MAX_JOBS,
     MAX_PENDING_JOBS,
+    MAX_PENDING_TURNS,
     JobRegistry,
 )
 from .store import DEFAULT_JOBS_ROOT, FileLedger, JobLedger, LeaseLost
@@ -40,7 +44,9 @@ __all__ = [
     "MAX_ATTEMPTS",
     "MAX_JOBS",
     "MAX_PENDING_JOBS",
+    "MAX_PENDING_TURNS",
     "TERMINAL_STATES",
+    "AskTurn",
     "FileLedger",
     "Job",
     "JobKind",
@@ -55,6 +61,7 @@ __all__ = [
     "JobUnitConflict",
     "JobUnitNotFound",
     "LeaseLost",
+    "TurnRunning",
     "UnitState",
     "UnitView",
     "open_jobs_ledger",

@@ -6,6 +6,7 @@ without importing each other. Nothing here touches disk or schedules work.
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -15,6 +16,9 @@ from ocrrag_core import PermanentError
 
 from ..principal import Principal
 from ..views import IngestReport
+
+# A local client does not need an unbounded history; the newest jobs are the useful ones.
+MAX_JOBS = 100
 
 
 class JobState(StrEnum):
@@ -54,6 +58,32 @@ class JobKind(StrEnum):
     # it replaced a machine reading instead of adding documents to the index (ADR-0044).
     reread = "reread"
     batch = "batch"
+    # One question for the dialogue journal. A turn is a job because the answer belongs to
+    # the dialogue, not to the connection that asked for it: closing a tab or losing a
+    # follower must not throw the work away (ADR-0117).
+    ask = "ask"
+
+
+@dataclass(frozen=True)
+class AskTurn:
+    """What a queued turn asks, and where its answer goes.
+
+    The dialogue id, the question and the retrieval window travel with the job so that
+    whoever runs it — this process or a worker on another node — asks the same question
+    against the same evidence, and the answer lands in the same append-only journal.
+    """
+
+    session_id: str
+    query: str
+    k: int | None = None
+    candidates: int | None = None
+    max_per_document: int | None = None
+    escalation: bool = False
+    document_ids: tuple[str, ...] = ()
+
+
+class TurnRunning(Exception):
+    """The dialogue already has a turn in flight; answers are read in order (ADR-0117)."""
 
 
 class JobNotCancellable(Exception):
@@ -82,6 +112,51 @@ class JobQueueFull(Exception):
     One worker means a queue is a promise about *when*, so an unbounded one is a promise
     nobody can keep. A caller is refused at submission, before any bytes are staged.
     """
+
+
+def retry_units(parent: Job, unit: int | None) -> list[JobUnit]:
+    """The parent's unfinished units, as new ones with the names they had.
+
+    Successful OCR is not paid for twice, and a cancelled job resumes where it stopped.
+    `unit` narrows the retry to one file of the parent.
+    """
+    return [
+        JobUnit(key=each.key, label=each.label)
+        for index, each in enumerate(parent.units)
+        if each.state in (UnitState.failed, UnitState.pending, UnitState.running)
+        and unit in (None, index)
+    ]
+
+
+def retry_child(parent: Job, units: list[JobUnit]) -> Job:
+    """A new job over the parent's unfinished work; the parent never mutates.
+
+    A finished job is history, not a paused job: reopening it would erase the difference
+    between what was attempted and what the client sees now. The copies are deep for the
+    fields a child may still edit.
+    """
+    return Job(
+        id=secrets.token_hex(6),
+        principal=parent.principal,
+        paths=parent.paths,
+        sources=parent.sources,
+        source_titles=dict(parent.source_titles),
+        title_requested=dict(parent.title_requested),
+        upload_id=parent.upload_id,
+        upload_name=parent.upload_name,
+        upload_title=parent.upload_title,
+        upload_items=parent.upload_items,
+        reread_id=parent.reread_id,
+        reread_label=parent.reread_label,
+        reread_thorough=parent.reread_thorough,
+        batch_action=parent.batch_action,
+        batch_ids=parent.batch_ids,
+        batch_labels=parent.batch_labels,
+        batch_attrs=dict(parent.batch_attrs),
+        retry_of=parent.id,
+        total=len(units) if units else None,
+        units=units,
+    )
 
 
 def _now() -> datetime:
@@ -147,6 +222,16 @@ class Job:
     batch_labels: tuple[str, ...] = ()
     batch_attrs: dict[str, str] = field(default_factory=dict)
     retry_of: str = ""
+    # A turn: the question and the dialogue it belongs to. `None` for an ingest job, which
+    # is why every kind check asks this first.
+    turn: AskTurn | None = None
+    # The journal sequence of the question this turn journalled, once it is written. A
+    # restarted process uses it to close a turn whose answer will never arrive, instead of
+    # asking the same question again (ADR-0117).
+    turn_question_seq: int = 0
+    # Set once that closing event is in the journal, so a second restart does not append
+    # a second ending to one question.
+    turn_closed: bool = False
     state: JobState = JobState.queued
     total: int | None = None
     processed: int = 0
@@ -180,6 +265,8 @@ class Job:
 
     @property
     def kind(self) -> JobKind:
+        if self.turn is not None:
+            return JobKind.ask
         if self.batch_action:
             return JobKind.batch
         if self.reread_id:
@@ -195,6 +282,8 @@ class Job:
     @property
     def targets(self) -> tuple[str, ...]:
         """The entries the job names, in the vocabulary of its kind."""
+        if self.turn is not None:
+            return (self.turn.query,)
         if self.batch_action:
             if self.batch_labels and len(self.batch_labels) == len(self.batch_ids):
                 return self.batch_labels

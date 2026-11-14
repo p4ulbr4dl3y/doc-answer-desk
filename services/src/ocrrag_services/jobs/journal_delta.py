@@ -28,6 +28,8 @@ _SCALAR_FIELDS: Final[tuple[str, ...]] = (
     "started_at",
     "finished_at",
     "attempts",
+    "turn_question_seq",
+    "turn_closed",
 )
 
 

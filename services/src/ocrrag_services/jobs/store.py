@@ -70,6 +70,17 @@ def reset_interrupted(job: Job, max_attempts: int) -> str:
         job.stage = ""
         job.finished_at = _now()
         return "cancelled"
+    if job.turn is not None and job.turn_question_seq:
+        # A turn is not replayable: its question is already in the dialogue journal, so
+        # re-asking it would duplicate the question and could answer it twice. The answer
+        # that was in flight is lost; the turn is closed honestly by the registry on
+        # startup (ADR-0117).
+        job.state = JobState.failed
+        job.error = job.error or "interrupted"
+        _release_running(job)
+        _refresh_progress(job)
+        job.finished_at = _now()
+        return "gave_up"
     for unit in job.units:
         if unit.state is UnitState.running:
             unit.state = UnitState.pending

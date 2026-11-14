@@ -42,9 +42,12 @@ def _json(payload: object) -> str:
 
 def _error_frame(exc: OcrRagError) -> dict[str, str]:
     """The last frame of a failed turn: a client sees why, not a truncated stream."""
+    # A queued turn's ending is the journal's word, not this class's name: `TurnEnded`
+    # carries `Cancelled` or `Interrupted` so a reloaded screen shows the same reason.
+    code = getattr(exc, "code", "") or type(exc).__name__
     return {
         "event": "error",
-        "data": _json({"code": type(exc).__name__, "message": str(exc)}),
+        "data": _json({"code": code, "message": str(exc)}),
     }
 
 

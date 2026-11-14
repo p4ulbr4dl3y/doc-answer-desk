@@ -54,6 +54,7 @@ from ocrrag_services.jobs import (
     JobRegistry,
     JobRetryActive,
     JobUnitConflict,
+    TurnRunning,
     open_jobs_ledger,
 )
 from ocrrag_services.keys import (
@@ -209,7 +210,11 @@ def create_app(
                 app.state.upload_staging = staging_root(uploads_root)
                 app.state.upload_semaphore = anyio.Semaphore(upload_slots)
                 app.state.jobs = await JobRegistry.open(
-                    service, tasks, ledger=jobs_ledger, consume=not parse_worker
+                    service,
+                    tasks,
+                    ledger=jobs_ledger,
+                    consume=not parse_worker,
+                    chat=app.state.chat,
                 )
                 app.state.audit = audit_log
                 yield
@@ -251,6 +256,7 @@ def create_app(
                 DocumentNotFound: _document_not_found,
                 SourceGone: _source_gone,
                 JobNotCancellable: _job_conflict,
+                TurnRunning: _job_conflict,
                 JobNotRetryable: _job_conflict,
                 JobRetryActive: _job_conflict,
                 JobUnitConflict: _job_conflict,

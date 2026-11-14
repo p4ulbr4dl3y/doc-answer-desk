@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import * as api from '@/api/client'
 import { sessionKeys } from '@/api/keys'
-import { askStream } from '@/api/stream'
+import { askStream, attachStream } from '@/api/stream'
 import type { AskStreamBody, AskStreamEvent } from '@/api/stream'
 import type { AskResponse, Citation } from '@/api/types'
 import { ApiError, isCancelled } from '@/lib/errors'
@@ -142,20 +142,36 @@ export function useLiveAsk() {
   }, [])
 
   const cancel = useCallback(() => {
+    const session = asked.current
     const stopped = inFlight.current !== null
+    // The turn does not belong to this stream any more: aborting only stops watching.
+    // Stopping the work is the server's call, and it writes the ending in the journal.
     inFlight.current?.abort()
     inFlight.current = null
     setPending(false)
     setLive((prev) => (stopped && prev ? { ...prev, phase: 'stopped' } : null))
-    // The stop is journaled by the server, so the dialogue has to be read again to show
-    // the record it wrote instead of the frozen preview.
-    if (asked.current) {
-      void client.invalidateQueries({ queryKey: sessionKeys.one(asked.current) })
-    }
+    if (!session) return
+    void api
+      .stopTurn(session)
+      .catch(() => undefined)
+      // The stop is journaled by the server, so the dialogue has to be read again to show
+      // the record it wrote instead of the frozen preview.
+      .finally(() => {
+        void client.invalidateQueries({ queryKey: sessionKeys.one(session) })
+      })
   }, [client])
 
-  const ask = useCallback(
-    async (body: AskStreamBody): Promise<AskResponse | null> => {
+  /**
+   * One turn, however it was opened: asking starts it, attaching joins one already on its
+   * way. Both are only viewers — the question is durable before the first frame — so the
+   * same event handling applies, and leaving never cancels the work.
+   */
+  const followTurn = useCallback(
+    async (
+      open: (signal: AbortSignal) => AsyncGenerator<AskStreamEvent>,
+      body: AskStreamBody,
+      options: { quietNotFound?: boolean } = {},
+    ): Promise<AskResponse | null> => {
       inFlight.current?.abort()
       const controller = new AbortController()
       inFlight.current = controller
@@ -197,7 +213,7 @@ export function useLiveAsk() {
       }
       try {
         let answer: AskResponse | null = null
-        for await (const event of askStream(body, controller.signal)) {
+        for await (const event of open(controller.signal)) {
           // Everything that is not more answer text comes on the back of the text before it:
           // the frame is committed first, so a hand-off folds the whole refusal it ends.
           if (event.type !== 'delta') flush()
@@ -276,8 +292,20 @@ export function useLiveAsk() {
         return answer
       } catch (cause) {
         if (inFlight.current !== controller) return null
+        if (options.quietNotFound && cause instanceof ApiError && cause.status === 404) {
+          // Nothing is in flight for this dialogue: the journal is the answer, and a
+          // screen that opened a question it does not own must not shout about it.
+          setLive(null)
+          setPending(false)
+          return null
+        }
+        if (isCancelled(cause) || (cause instanceof ApiError && cause.code === 'Cancelled')) {
+          // A turn stopped on purpose is not a failure: the journal records the ending,
+          // and the frozen preview below is replaced by it when the refetch lands.
+          setLive((prev) => (prev ? { ...prev, phase: 'stopped' } : null))
+          return null
+        }
         setLive(null)
-        if (isCancelled(cause)) return null
         setError(cause)
         // A failed turn is journaled too, with the code that ended it: the dialogue says
         // what happened after a reload even though this screen shows the notice now.
@@ -299,7 +327,26 @@ export function useLiveAsk() {
     [client],
   )
 
-  return { ask, cancel, live, pending, error }
+  const ask = useCallback(
+    (body: AskStreamBody) => followTurn((signal) => askStream(body, signal), body),
+    [followTurn],
+  )
+
+  /**
+   * Join the turn a dialogue is still waiting for. A reload, a back button or a second tab
+   * finds the question in the journal and this stream watching it — nothing is asked twice.
+   */
+  const attach = useCallback(
+    (session: string, query: string) =>
+      followTurn(
+        (signal) => attachStream(session, signal),
+        { query, session },
+        { quietNotFound: true },
+      ),
+    [followTurn],
+  )
+
+  return { ask, attach, cancel, live, pending, error }
 }
 
 /** Rename is an event, not a rewrite: the list and the open dialogue refresh. */

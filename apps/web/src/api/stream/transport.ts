@@ -22,13 +22,18 @@ async function readError(response: Response): Promise<never> {
 }
 
 /**
- * Send one question and yield every event until the final `answer`.
+ * One SSE response, read until the server stops sending.
  *
- * The caller owns the `AbortSignal`: aborting is a user decision and surfaces as
- * `Cancelled`, not as a broken connection.
+ * `EventSource` cannot attach `Authorization` (ADR-0034), so the transport is a plain
+ * `fetch` and a small parser over `response.body`; the parser keeps an unfinished frame in
+ * the buffer, because a chunk boundary can fall in the middle of `event:` or `data:`.
+ *
+ * Both ends of a turn share this: asking opens the turn, attaching watches one that is
+ * already running. They differ only in the request they send, so a frame means the same
+ * thing to both.
  */
-export async function* askStream(
-  body: AskStreamBody,
+async function* readStream(
+  open: (signal: AbortSignal) => Promise<Response>,
   signal?: AbortSignal,
 ): AsyncGenerator<AskStreamEvent> {
   const token = getToken()
@@ -39,28 +44,10 @@ export async function* askStream(
   const unsubscribe = subscribeToken(() => {
     if (getToken() !== token) controller.abort()
   })
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'text/event-stream',
-  }
-  if (token) headers.Authorization = `Bearer ${token}`
 
   let response: Response
   try {
-    response = await fetch('/v1/ask/stream', {
-      method: 'POST',
-      headers,
-      signal: controller.signal,
-      body: JSON.stringify({
-        query: body.query,
-        session: body.session ?? null,
-        document_ids: body.documentIds ?? [],
-        k: body.k ?? null,
-        candidates: body.candidates ?? null,
-        max_per_document: body.maxPerDocument ?? null,
-        escalation: body.escalation ?? 'off',
-      }),
-    })
+    response = await open(controller.signal)
   } catch (cause) {
     unsubscribe()
     signal?.removeEventListener('abort', abortFromCaller)
@@ -140,4 +127,66 @@ export async function* askStream(
     signal?.removeEventListener('abort', abortFromCaller)
     reader.releaseLock()
   }
+}
+
+function authorization(): Record<string, string> {
+  const token = getToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+/**
+ * Ask one question and yield every event until the final `answer`.
+ *
+ * The question is made durable by the server before the first frame, so closing this
+ * stream stops the viewer, not the turn: `attachStream` picks the same turn up again.
+ * The caller owns the `AbortSignal`: aborting is a user decision and surfaces as
+ * `Cancelled`, not as a broken connection.
+ */
+export async function* askStream(
+  body: AskStreamBody,
+  signal?: AbortSignal,
+): AsyncGenerator<AskStreamEvent> {
+  yield* readStream(
+    (abort) =>
+      fetch('/v1/ask/stream', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          ...authorization(),
+        },
+        signal: abort,
+        body: JSON.stringify({
+          query: body.query,
+          session: body.session ?? null,
+          document_ids: body.documentIds ?? [],
+          k: body.k ?? null,
+          candidates: body.candidates ?? null,
+          max_per_document: body.maxPerDocument ?? null,
+          escalation: body.escalation ?? 'off',
+        }),
+      }),
+    signal,
+  )
+}
+
+/**
+ * Watch the turn a dialogue is still waiting for, without asking again.
+ *
+ * `404` means nothing is in flight: the answer is either already in the journal or the
+ * turn ended and was closed there. That is not an error to show, it is an answer to the
+ * question "is anything running?".
+ */
+export async function* attachStream(
+  session: string,
+  signal?: AbortSignal,
+): AsyncGenerator<AskStreamEvent> {
+  yield* readStream(
+    (abort) =>
+      fetch(`/v1/ask/stream?session=${encodeURIComponent(session)}`, {
+        headers: { Accept: 'text/event-stream', ...authorization() },
+        signal: abort,
+      }),
+    signal,
+  )
 }

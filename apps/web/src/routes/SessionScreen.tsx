@@ -121,6 +121,22 @@ export function SessionScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  /**
+   * A turn that outlives the screen. A reload during an answer finds its question in the
+   * journal and nothing after it: that is not a failed turn, it may still be queued, so
+   * the screen joins it instead of asking again. A `404` says nothing is in flight, and
+   * the notice under the question takes over.
+   */
+  const attachTried = useRef<number | null>(null)
+  const attach = ask.attach
+  useEffect(() => {
+    if (incomingQuery || ask.pending || ask.live) return
+    const tail = turns.messages.at(-1)
+    if (!tail || tail.role !== 'user' || attachTried.current === tail.seq) return
+    attachTried.current = tail.seq
+    void attach(sessionId, tail.text)
+  }, [attach, ask.live, ask.pending, incomingQuery, sessionId, turns.messages])
+
   usePageTitle(turns.session?.title ?? ask.live?.query ?? incomingQuery ?? 'Диалог')
 
   async function submit() {

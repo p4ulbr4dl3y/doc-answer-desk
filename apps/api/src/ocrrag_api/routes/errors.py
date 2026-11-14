@@ -28,7 +28,7 @@ from ocrrag_services import (
     SourceGone,
     Unauthenticated,
 )
-from ocrrag_services.jobs import JobNotCancellable, JobQueueFull
+from ocrrag_services.jobs import JobQueueFull, TurnRunning
 from ocrrag_services.keys import KeyConflict, KeyInvalid, KeyNotFound, KeyStoreLike
 from pydantic import ValidationError as ModelValidationError
 
@@ -194,10 +194,15 @@ def _session_not_found(request: Request, exc: SessionNotFound) -> Response[dict[
     )
 
 
-def _job_conflict(request: Request, exc: JobNotCancellable) -> Response[dict[str, object]]:
-    """The job already reached a terminal state; its result is not an error to hide."""
+def _job_conflict(request: Request, exc: Exception) -> Response[dict[str, object]]:
+    """The job already reached a terminal state, or its dialogue is already thinking.
+
+    A dialogue that is still answering its previous question is not a stale job: the code
+    says which of the two refusals this is, so a client can wait instead of reloading.
+    """
+    code = "TurnRunning" if isinstance(exc, TurnRunning) else "JobConflict"
     return Response(
-        {"error": {"code": "JobConflict", "message": str(exc)}},
+        {"error": {"code": code, "message": str(exc)}},
         status_code=409,
     )
 

@@ -5,22 +5,53 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { sessionKeys } from '@/api/keys'
+import { ApiError } from '@/lib/errors'
 import type { AskStreamEvent } from '@/api/stream'
 import { useLiveAsk } from '@/api/queries/sessions'
 
 /** The stream is driven by the test, one event at a time: the states between the frames
  * are the point, and a generator that runs to the end never shows them. */
-const stream = vi.hoisted(() => ({ events: [] as unknown[], gate: null as null | (() => void) }))
+const stream = vi.hoisted(() => ({
+  events: [] as unknown[],
+  gate: null as null | (() => void),
+  /** Which door the stream was opened through: asking, or joining a turn already running. */
+  opened: [] as string[],
+  /** The status the server answers the stream with, when the test wants a refusal. */
+  status: 200 as number,
+  /** Dialogues whose turn the tab asked the server to stop. */
+  stopped: [] as string[],
+}))
+
+async function* frames() {
+  for (const event of stream.events) {
+    // Hand the test a way to let exactly this event through; the next one waits its turn.
+    await new Promise<void>((resolve) => {
+      stream.gate = resolve
+    })
+    yield event as AskStreamEvent
+  }
+}
+
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  stopTurn: async (session: string) => {
+    stream.stopped.push(session)
+    return { cancelled: true }
+  },
+}))
 
 vi.mock('@/api/stream', () => ({
   askStream: async function* () {
-    for (const event of stream.events) {
-      // Hand the test a way to let exactly this event through; the next one waits its turn.
-      await new Promise<void>((resolve) => {
-        stream.gate = resolve
-      })
-      yield event as AskStreamEvent
-    }
+    stream.opened.push('ask')
+    if (stream.status !== 200)
+      throw new ApiError('nope', { code: 'NotFound', status: stream.status })
+    yield* frames()
+  },
+  attachStream: async function* () {
+    stream.opened.push('attach')
+    if (stream.status !== 200)
+      throw new ApiError('nope', { code: 'NotFound', status: stream.status })
+    yield* frames()
   },
 }))
 
@@ -63,6 +94,9 @@ async function next() {
 beforeEach(() => {
   stream.events = []
   stream.gate = null
+  stream.opened = []
+  stream.status = 200
+  stream.stopped = []
 })
 
 describe('a deep pass does not glue its answer to the refusal', () => {
@@ -168,12 +202,66 @@ describe('a stop', () => {
 
     await act(async () => {
       result.current.cancel()
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve()
     })
 
     // The question must not vanish under the reader's hands: the server closes the turn
     // in the journal, and this frozen preview stands in until that record is read back.
     expect(result.current.live?.phase).toBe('stopped')
     expect(result.current.live?.query).toBe('сроки оплаты')
+    // Stopping is the server's call: the tab only stops watching.
+    expect(stream.stopped).toEqual(['s1'])
+    await act(async () => {
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve()
+    })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.one('s1') })
+  })
+})
+
+describe('a turn joined after a reload', () => {
+  it('watches the running answer instead of asking again', async () => {
+    stream.events = [
+      { type: 'delta', text: 'Оплата двумя частями.' },
+      {
+        type: 'answer',
+        response: {
+          answer: { text: 'Оплата двумя частями.', citations: [], escalation: null },
+          session: 's1',
+          message_seq: 7,
+          question_seq: 3,
+        },
+      },
+    ]
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    await act(async () => {
+      void result.current.attach('s1', 'сроки оплаты')
+    })
+    await next()
+
+    // The question is the one already in the dialogue: joining must not re-ask it.
+    expect(stream.opened).toEqual(['attach'])
+    expect(result.current.live?.query).toBe('сроки оплаты')
+    expect(result.current.live?.text).toBe('Оплата двумя частями.')
+
+    await next()
+    expect(result.current.live?.phase).toBe('done')
+    expect(result.current.live?.messageSeq).toBe(7)
+    expect(result.current.error).toBeNull()
+  })
+
+  it('says nothing when no turn is in flight', async () => {
+    stream.status = 404
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    await act(async () => {
+      await result.current.attach('s1', 'сроки оплаты')
+    })
+
+    // Nothing running means the journal is the whole truth: a dismissed stream is not a
+    // failed question, and a notice on top of it would invent a problem.
+    expect(result.current.live).toBeNull()
+    expect(result.current.error).toBeNull()
+    expect(result.current.pending).toBe(false)
   })
 })

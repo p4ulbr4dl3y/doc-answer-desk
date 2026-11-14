@@ -12,8 +12,7 @@ that needs one - asking.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
-from contextlib import suppress
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
@@ -70,6 +69,7 @@ from .naming import name_journal_citations
 from .policy import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_SEARCH_K
 from .principal import Principal
 from .service import PipelineService
+from .turn_endings import last_ending, settle_turn
 from .use_cases.checks import _check_range, check_filter, check_query, check_window
 
 if TYPE_CHECKING:
@@ -159,13 +159,16 @@ class ChatService:
         escalate: bool = False,
         progress: ProgressSink | None = None,
         on_recorded: Callable[[int, int], None] | None = None,
+        on_question: Callable[[int], Awaitable[None]] | None = None,
     ) -> Answer:
         """Read history, journal the question, ask, journal the answer.
 
         The question is journaled even if the answerer fails: a turn happened. Retrying
         is a new turn, and `seq` stays monotonic without guesswork. `progress` observes
         the turn live; the journal is written from the same events after it ends, so a
-        streamed and a blocking question leave the same file.
+        streamed and a blocking question leave the same file. `on_question` hears the
+        question sequence before the model is called, so a worker can record which turn
+        it is running and close it after a restart instead of asking it twice.
         """
         pipeline = self._pipeline_required()
         principal.require("ask")
@@ -188,6 +191,10 @@ class ChatService:
             self._check_identity(session_id, started, pipeline)
             history = await self._log.history(session_id, limit=self._history_limit)
             question = await self._log.append(session_id, UserMessage(text=query))
+            if on_question is not None:
+                # The caller's own write is part of the same opening step: a process that
+                # dies after this point must know which question it owed an ending to.
+                await on_question(question.seq)
         events: list[ProgressEvent] = []
 
         def report(event: ProgressEvent) -> None:
@@ -211,10 +218,10 @@ class ChatService:
             # A stopped turn is a turn: the question is already in an append-only journal,
             # and a reader has to see that it ended without an answer instead of finding a
             # question that waits forever.
-            await self._close_turn(session_id, question.seq, CANCELLED)
+            await self.close_turn(session_id, question.seq, CANCELLED)
             raise
         except OcrRagError as exc:
-            await self._close_turn(session_id, question.seq, type(exc).__name__)
+            await self.close_turn(session_id, question.seq, type(exc).__name__)
             raise
         await self._journal_steps(session_id, events)
         recorded = await self._log.append(
@@ -404,22 +411,26 @@ class ChatService:
         self._check_owner(session_id, started, principal)
         self._check_identity(session_id, started, pipeline)
 
-    async def _close_turn(self, session_id: str, question_seq: int, code: str) -> None:
-        """Record the end of a turn that produced no answer.
+    async def close_turn(self, session_id: str, question_seq: int, code: str) -> bool:
+        """Record that a turn ended without an answer, at most once.
 
-        Append-only journals cannot take the question back, so an assistant event carrying
-        `attrs.error` is the terminal state: a reloaded dialogue says the turn failed
-        instead of showing a question that is still waiting. Best effort and shielded: the
-        caller is already failing or being cancelled, and the code it raises stays its own.
+        Idempotent because the same ending can be reached by two paths that do not see each
+        other: the worker that lost its answer, and a restarted process closing what the
+        previous one owed. Returns whether this call wrote the ending.
         """
-        with anyio.CancelScope(shield=True), suppress(OcrRagError):
-            await self._log.append(
-                session_id,
-                AssistantMessage(
-                    text="",
-                    attrs={"error": code, "ocrrag.question_seq": str(question_seq)},
-                ),
-            )
+        return await settle_turn(self._log, session_id, question_seq, code)
+
+    async def last_ending(self, principal: Principal, session_id: str) -> AssistantMessage | None:
+        """The last ending in a dialogue: the answer, or the reason it is missing.
+
+        A follower of a queued turn reports what the journal says rather than what the
+        model streamed, so a live answer and a reloaded one cannot disagree. `ask` is the
+        scope: this is the same dialogue the caller just asked in, not a history read.
+        """
+        principal.require("ask")
+        started = await self._read_started(session_id)
+        self._check_owner(session_id, started, principal)
+        return await last_ending(self._log, session_id)
 
     def _check_identity(
         self, session_id: str, started: SessionStarted, pipeline: PipelineService

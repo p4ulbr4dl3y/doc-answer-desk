@@ -7,17 +7,12 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 
 from litestar.datastructures import UploadFile
-from ocrrag_core import Answer, SourceKind, TitleSource
+from ocrrag_core import SourceKind, TitleSource
 from ocrrag_services import (
     MAX_DOCUMENT_ATTR_CHARS,
     MAX_DOCUMENT_ATTRS,
     MAX_DOCUMENT_TITLE_CHARS,
-    MAX_FILTER_DOCUMENTS,
     MAX_INGEST_ITEMS,
-    MAX_QUERY_CHARS,
-    MAX_SEARCH_CANDIDATES,
-    MAX_SEARCH_K,
-    MIN_SEARCH_K,
     SESSION_ID_PATTERN,
     TITLE_CHARS,
     BlockView,
@@ -69,44 +64,6 @@ class UploadForm:
 
     file: UploadFile
     title: str = ""
-
-
-class AskRequest(ApiModel):
-    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
-    # The caller mints the id, so the rule is published here rather than discovered from a
-    # 500 when a bad id reaches the journal. Litestar drops `pattern` from an optional
-    # union in OpenAPI, so the rule travels in the description as well: a generated client
-    # must know it without reading the journal.
-    session: SessionId | None = Field(
-        default=None,
-        description=(f"dialogue to continue; mint it yourself, it must match {SESSION_ID_PATTERN}"),
-    )
-    document_ids: tuple[str, ...] = Field(default=(), max_length=MAX_FILTER_DOCUMENTS)
-    # Same knobs as `SearchRequest`; `None` keeps the pipeline's configured window, so an
-    # existing caller sees no change (ADR-0027).
-    k: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
-    candidates: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_CANDIDATES)
-    max_per_document: int | None = Field(default=None, ge=1, le=MAX_SEARCH_K)
-    # On-demand deep search: `auto` lets the configured second answerer run, and only if
-    # the first one refused. Off by default, because it costs a second model loop on
-    # questions that were correctly refused.
-    escalation: Literal["off", "auto"] = Field(
-        default="off",
-        description="auto runs the pipeline's deep answerer when the first answer refused",
-    )
-
-    @field_validator("document_ids")
-    @classmethod
-    def _document_ids_are_not_blank(cls, values: tuple[str, ...]) -> tuple[str, ...]:
-        return _no_blank_items(values)
-
-
-class AskResponse(ApiModel):
-    namespace: str
-    answer: Answer
-    session: str | None = None
-    question_seq: int = 0
-    message_seq: int = 0
 
 
 class RenameRequest(ApiModel):
@@ -472,8 +429,6 @@ class ErrorResponse(ApiModel):
 
 
 __all__ = (
-    "AskRequest",
-    "AskResponse",
     "AuditEventResponse",
     "ChunksResponse",
     "CreateKeyRequest",

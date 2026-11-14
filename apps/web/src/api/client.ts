@@ -214,6 +214,14 @@ export function deleteSession(sessionId: string): Promise<void> {
   )
 }
 
+/**
+ * Stop the turn a dialogue is waiting for. Nothing in flight is not a failure: the answer
+ * says that nothing was stopped, which a screen shows without an error envelope.
+ */
+export function stopTurn(sessionId: string): Promise<{ cancelled: boolean }> {
+  return send(client.POST('/v1/ask/stop', { body: { session: sessionId } }))
+}
+
 export function jobs(): Promise<JobsResponse> {
   return send(client.GET('/v1/jobs'))
 }

@@ -1,0 +1,286 @@
+"""A queued turn: the answer belongs to the dialogue, not to the connection.
+
+The turn is a job, so these tests exercise the two ends of that claim: a question asked
+with nobody watching still lands in the journal, and every way a turn can end without an
+answer leaves one honest ending there instead of a question that waits forever (ADR-0116).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+import anyio
+import pytest
+from ocrrag_core import (
+    Answer,
+    AnswerOptions,
+    Hit,
+    ProgressEvent,
+    Registry,
+    TransientError,
+)
+from ocrrag_core.testing import (
+    FakeAnswerer,
+    FakeChunker,
+    FakeEmbedder,
+    FakeOcr,
+    FakeStore,
+)
+from ocrrag_services import LOCAL_PRINCIPAL, ChatService, PipelineService, Principal
+from ocrrag_services.jobs import (
+    TERMINAL_STATES,
+    AskTurn,
+    Job,
+    JobKind,
+    JobRegistry,
+    JobState,
+    JobUnit,
+    TurnRunning,
+    UnitState,
+)
+from ocrrag_services.jobs.store import FileLedger
+from ocrrag_session_jsonl import AssistantMessage, SessionLog, UserMessage
+
+SPEC = """
+version: "2"
+corpus: test
+corpus_version: v1
+stages:
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
+
+
+class _FailingAnswerer(FakeAnswerer):
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        raise TransientError("model is down")
+
+
+class _BlockingAnswerer(FakeAnswerer):
+    """Holds the turn open until the test lets go, like a slow model."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered = anyio.Event()
+        self.left = anyio.Event()
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        self.entered.set()
+        try:
+            await anyio.sleep_forever()
+        finally:
+            self.left.set()
+        raise AssertionError("unreachable")
+
+
+def _spec(tmp_path: Path) -> Path:
+    path = tmp_path / "pipeline.yaml"
+    path.write_text(SPEC, encoding="utf-8")
+    return path
+
+
+def _registry(answerer: FakeAnswerer) -> Registry:
+    registry = Registry()
+    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", FakeStore())
+    registry.register_instance("answerer", answerer)
+    return registry
+
+
+async def _settled(registry: JobRegistry, job_id: str) -> Job:
+    with anyio.fail_after(10):
+        while True:
+            job = await registry.get(job_id)
+            if job is not None and job.state in TERMINAL_STATES:
+                return job
+            await anyio.sleep(0.01)
+
+
+async def _events(sessions: Path, session_id: str) -> list[object]:
+    return await SessionLog(sessions).read(session_id)
+
+
+async def test_a_question_asked_with_nobody_watching_gets_its_answer(tmp_path: Path) -> None:
+    """The point of the queue: the follower is optional, the answer is not."""
+    sessions = tmp_path / "sessions"
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(FakeAnswerer()))
+        chat = ChatService.attach(pipeline, sessions)
+        registry = await JobRegistry.open(pipeline, tasks, root=tmp_path / "jobs", chat=chat)
+
+        job = await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="что в акте?")
+        assert job.kind is JobKind.ask
+        assert (tmp_path / "jobs" / f"{job.id}.json").exists(), "durable before the 202"
+
+        settled = await _settled(registry, job.id)
+        tasks.cancel_scope.cancel()
+
+    assert settled.state is JobState.done
+    assert settled.units[0].state is UnitState.done
+    assert settled.turn_question_seq == 1
+    assert settled.turn_closed is True
+    events = await _events(sessions, "s1")
+    assert isinstance(events[1], UserMessage)
+    assert isinstance(events[-1], AssistantMessage)
+    assert events[-1].text
+    assert events[-1].attrs["ocrrag.question_seq"] == "1"
+
+
+async def test_a_failed_turn_says_so_in_the_dialogue(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(
+            _spec(tmp_path), registry=_registry(_FailingAnswerer())
+        )
+        chat = ChatService.attach(pipeline, sessions)
+        registry = await JobRegistry.open(pipeline, tasks, root=tmp_path / "jobs", chat=chat)
+
+        job = await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="что в акте?")
+        settled = await _settled(registry, job.id)
+        tasks.cancel_scope.cancel()
+
+    assert settled.state is JobState.failed
+    assert settled.error == "TransientError: model is down"
+    assert settled.turn_closed is True
+    events = await _events(sessions, "s1")
+    assert sum(isinstance(event, UserMessage) for event in events) == 1
+    assert isinstance(events[-1], AssistantMessage)
+    assert events[-1].attrs["error"] == "TransientError"
+
+
+async def test_a_cancelled_turn_is_closed_and_the_question_stays_once(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    answerer = _BlockingAnswerer()
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(answerer))
+        chat = ChatService.attach(pipeline, sessions)
+        registry = await JobRegistry.open(pipeline, tasks, root=tmp_path / "jobs", chat=chat)
+
+        job = await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="что в акте?")
+        await answerer.entered.wait()
+        await registry.cancel(LOCAL_PRINCIPAL, job.id)
+        await answerer.left.wait()
+        settled = await _settled(registry, job.id)
+        tasks.cancel_scope.cancel()
+
+    assert settled.state is JobState.cancelled
+    assert settled.turn_closed is True
+    events = await _events(sessions, "s1")
+    assert sum(isinstance(event, UserMessage) for event in events) == 1
+    assert isinstance(events[-1], AssistantMessage)
+    assert events[-1].attrs["error"] == "Cancelled"
+
+
+async def test_a_turn_belongs_to_whoever_asked_it(tmp_path: Path) -> None:
+    """Stopping is the asker's call: another token cannot stop, or even name, the turn."""
+    sessions = tmp_path / "sessions"
+    answerer = _BlockingAnswerer()
+    alice = Principal(subject="alice", kind="token", scopes=frozenset({"ask"}))
+    bob = Principal(subject="bob", kind="token", scopes=frozenset({"ask"}))
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(answerer))
+        chat = ChatService.attach(pipeline, sessions)
+        registry = await JobRegistry.open(pipeline, tasks, root=tmp_path / "jobs", chat=chat)
+
+        job = await registry.submit_turn(alice, session_id="s1", query="что в акте?")
+        await answerer.entered.wait()
+        # No 403 and no disclosure: to a stranger the dialogue simply has no turn.
+        assert await registry.turn_for_session(bob, "s1") is None
+        assert await registry.cancel_turn(bob, "s1") is None
+        running = await registry.get(job.id)
+        assert running is not None
+        assert running.state is not JobState.cancelled
+        assert await registry.turn_for_session(alice, "s1") is not None
+        await registry.cancel(LOCAL_PRINCIPAL, job.id)
+        await answerer.left.wait()
+        await _settled(registry, job.id)
+        tasks.cancel_scope.cancel()
+
+    events = await _events(sessions, "s1")
+    assert isinstance(events[-1], AssistantMessage)
+    assert events[-1].attrs["error"] == "Cancelled"
+
+
+async def test_a_dialogue_asks_one_question_at_a_time(tmp_path: Path) -> None:
+    """Two answers to one question, or an answer before its question, read as noise."""
+    sessions = tmp_path / "sessions"
+    answerer = _BlockingAnswerer()
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(answerer))
+        chat = ChatService.attach(pipeline, sessions)
+        registry = await JobRegistry.open(pipeline, tasks, root=tmp_path / "jobs", chat=chat)
+
+        job = await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="первый")
+        await answerer.entered.wait()
+        with pytest.raises(TurnRunning):
+            await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="второй")
+        await registry.cancel(LOCAL_PRINCIPAL, job.id)
+        await answerer.left.wait()
+        await _settled(registry, job.id)
+        tasks.cancel_scope.cancel()
+
+    events = await _events(sessions, "s1")
+    assert [event.text for event in events if isinstance(event, UserMessage)] == ["первый"]
+
+
+async def test_an_interrupted_turn_is_closed_and_never_asked_again(tmp_path: Path) -> None:
+    """A process that dies owes the journal an ending, not a second question."""
+    sessions = tmp_path / "sessions"
+    jobs = tmp_path / "jobs"
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(FakeAnswerer()))
+        chat = ChatService.attach(pipeline, sessions)
+        # What a hard crash leaves behind: the question in the dialogue, the turn in the
+        # ledger still `running`, and no answer coming.
+        log = SessionLog(sessions)
+        await log.start("s1", namespace=chat.namespace, pipeline_hash=chat.pipeline_hash)
+        await log.append("s1", UserMessage(text="что в акте?"))
+        job = Job(
+            id="cafe01",
+            principal=LOCAL_PRINCIPAL,
+            turn=AskTurn(session_id="s1", query="что в акте?"),
+            turn_question_seq=1,
+            state=JobState.running,
+            units=[JobUnit(key="s1", label="что в акте?", state=UnitState.running)],
+        )
+        await FileLedger(jobs).save(job, strict=True)
+
+        registry = await JobRegistry.open(pipeline, tasks, root=jobs, chat=chat)
+        restored = await registry.get(job.id)
+        tasks.cancel_scope.cancel()
+
+    assert restored is not None
+    assert restored.state is JobState.failed
+    assert restored.turn_question_seq == 1
+    assert restored.turn_closed is True
+    events = await _events(sessions, "s1")
+    assert sum(isinstance(event, UserMessage) for event in events) == 1, "asked twice"
+    assert isinstance(events[-1], AssistantMessage)
+    assert events[-1].attrs["error"] == "Interrupted"
+
+
+async def test_a_follower_sees_the_turn_and_its_stream_ends(tmp_path: Path) -> None:
+    """Watching is an attachment to the work, not the owner of it."""
+    sessions = tmp_path / "sessions"
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(FakeAnswerer()))
+        chat = ChatService.attach(pipeline, sessions)
+        registry = await JobRegistry.open(pipeline, tasks, root=tmp_path / "jobs", chat=chat)
+
+        job = await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="что в акте?")
+        watch = registry.watch(job.id)
+        assert watch is not None
+        seen: list[ProgressEvent] = []
+        with anyio.fail_after(10):
+            async for event in watch.subscribe():
+                seen.append(event)
+        await _settled(registry, job.id)
+        tasks.cancel_scope.cancel()
+
+    assert seen, "a follower of a running turn hears nothing"

@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionScreen } from './SessionScreen'
 
 const state = vi.hoisted(() => ({
   live: null as unknown,
   shown: [] as unknown[],
+  /** The dialogues this screen asked to rejoin, and the question it joined them on. */
+  attached: [] as [string, string][],
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -23,6 +25,10 @@ vi.mock('@/api/queries', () => ({
     pending: Boolean(state.live),
     error: null,
     ask: () => Promise.resolve(null),
+    attach: (session: string, query: string) => {
+      state.attached.push([session, query])
+      return Promise.resolve(null)
+    },
     cancel: () => undefined,
   }),
   useSession: () => ({
@@ -134,6 +140,14 @@ function streamingTurn() {
   }
 }
 
+function message(seq: number, role: 'user' | 'assistant', text: string) {
+  return { seq, role, text, citations: [], attrs: {} }
+}
+
+beforeEach(() => {
+  state.attached = []
+})
+
 describe('SessionScreen', () => {
   it('does not call a live turn an empty dialogue', () => {
     state.live = streamingTurn()
@@ -144,6 +158,24 @@ describe('SessionScreen', () => {
     // above the question it is already showing.
     expect(screen.getByText(QUESTION)).toBeVisible()
     expect(screen.queryByText('Диалог пуст')).toBeNull()
+  })
+
+  it('joins a turn a reload finds still unanswered', () => {
+    state.live = null
+    state.shown = [message(4, 'user', QUESTION)]
+    render(<SessionScreen />)
+
+    // The question is already in the journal and nothing follows it: the turn may still
+    // be running on the server, so the screen watches it instead of asking it again.
+    expect(state.attached).toEqual([['session-1', QUESTION]])
+  })
+
+  it('does not join a question the journal already answered', () => {
+    state.live = null
+    state.shown = [message(4, 'user', QUESTION), message(5, 'assistant', 'Сыр стоит 900')]
+    render(<SessionScreen />)
+
+    expect(state.attached).toEqual([])
   })
 
   it('still calls a dialogue with no turn and no journal empty', () => {

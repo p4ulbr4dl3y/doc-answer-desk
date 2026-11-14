@@ -13,14 +13,16 @@ from typing import Any
 
 from ..principal import Principal
 from ..views import IngestReport
-from .model import Job, JobState, JobUnit, UnitState
+from .model import AskTurn, Job, JobState, JobUnit, UnitState
 
 # Version 3 adds batch intent. Older workers must reject it, not mistake a batch for a
 # whole-corpus ingest. Version 4 adds per-unit requests and the `skipped` unit state: an
-# older worker would read a file its owner took back. Versions 1–3 remain readable
-# (ADR-0037, ADR-0092).
-JOURNAL_VERSION = 4
-_UNIT_VERSIONS = (2, 3, JOURNAL_VERSION)
+# older worker would read a file its owner took back. Version 5 adds a queued turn: an
+# older worker would read it as an ingest of nothing and fail it (ADR-0117). Versions 1–4
+# remain readable (ADR-0037, ADR-0092).
+JOURNAL_VERSION = 5
+_UNIT_VERSIONS = (2, 3, 4, JOURNAL_VERSION)
+_TURN_VERSION = JOURNAL_VERSION
 
 
 def _dump(job: Job) -> dict[str, Any]:
@@ -43,6 +45,9 @@ def _dump(job: Job) -> dict[str, Any]:
         "batch_labels": list(job.batch_labels),
         "batch_attrs": dict(job.batch_attrs),
         "retry_of": job.retry_of,
+        "turn": _dump_turn(job.turn),
+        "turn_question_seq": job.turn_question_seq,
+        "turn_closed": job.turn_closed,
         "state": job.state.value,
         "total": job.total,
         "processed": job.processed,
@@ -69,6 +74,37 @@ def _dump(job: Job) -> dict[str, Any]:
         ],
         "documents": [report.model_dump(mode="json") for report in job.documents],
     }
+
+
+def _dump_turn(turn: AskTurn | None) -> dict[str, Any] | None:
+    """The work order of a turn, or nothing: an ingest journal does not grow an empty key."""
+    if turn is None:
+        return None
+    return {
+        "session_id": turn.session_id,
+        "query": turn.query,
+        "k": turn.k,
+        "candidates": turn.candidates,
+        "max_per_document": turn.max_per_document,
+        "escalation": turn.escalation,
+        "document_ids": list(turn.document_ids),
+    }
+
+
+def _load_turn(payload: dict[str, Any] | None) -> AskTurn | None:
+    if not payload:
+        return None
+    return AskTurn(
+        session_id=str(payload["session_id"]),
+        query=str(payload["query"]),
+        k=None if payload.get("k") is None else int(payload["k"]),
+        candidates=None if payload.get("candidates") is None else int(payload["candidates"]),
+        max_per_document=(
+            None if payload.get("max_per_document") is None else int(payload["max_per_document"])
+        ),
+        escalation=payload.get("escalation") is True,
+        document_ids=tuple(str(item) for item in payload.get("document_ids") or ()),
+    )
 
 
 def _load(payload: dict[str, Any]) -> Job:
@@ -99,6 +135,9 @@ def _load(payload: dict[str, Any]) -> Job:
         batch_labels=tuple(str(item) for item in payload.get("batch_labels", [])),
         batch_attrs={str(k): str(v) for k, v in payload.get("batch_attrs", {}).items()},
         retry_of=str(payload.get("retry_of") or ""),
+        turn=_load_turn(payload.get("turn")) if version >= _TURN_VERSION else None,
+        turn_question_seq=int(payload.get("turn_question_seq") or 0),
+        turn_closed=bool(payload.get("turn_closed")),
         state=state,
         total=None if payload.get("total") is None else int(payload["total"]),
         processed=int(payload.get("processed") or 0),

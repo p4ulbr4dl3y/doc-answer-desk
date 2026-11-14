@@ -57,7 +57,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 
 | scope | что открывает |
 |---|---|
-| `ask` | `POST /v1/ask`, `POST /v1/ask/stream`, доступность и отправка отзыва на собственный ответ |
+| `ask` | `POST /v1/ask`, `POST /v1/ask/stream`, `GET /v1/ask/stream`, `POST /v1/ask/stop`, доступность и отправка отзыва на собственный ответ |
 | `search` | `GET /v1/documents`, `GET /v1/documents/{id}/chunks`, `/pages`, `/review`, `/pages/{index}/layout`, `/image`, `/raw`, `POST /v1/search` |
 | `ingest` | `POST /v1/documents`, `PATCH /v1/documents/{id}`, `DELETE /v1/documents/{id}`, `/reindex`, `/reread`, `PUT`/`DELETE /v1/documents/{id}/pages/{index}/layout`, `GET /v1/sources`, `POST /v1/sources/scan`, `POST /v1/ingest`, `/v1/jobs` |
 | `sessions:read` | `GET /v1/sessions`, `GET /v1/sessions/{id}` |
@@ -313,7 +313,7 @@ immutable`: URL адресует хеш источника, номер стра�
 `kind` (`upload`, `sources`, `paths`, `corpus`, `reread`) и `targets` описывают цель
 задания данными; формулировки остаются клиенту. `current` - файл или uri, который читается
 сейчас, пустой между документами и после завершения. `stage` - шаг пайплайна для `current`
-(`ocr`, `chunking`, `contextualizer`, `embedding`, `indexing`); клиент переводит токен в
+(`ocr`, `chunking`, `embedding`, `indexing`); клиент переводит токен в
 слова, а пустая строка значит «шаг не объявлен». `POST /v1/jobs/{id}/cancel` прерывает
 текущий OCR через cancel scope: `queued` становится `cancelled` сразу, `running` - на
 следующем await. Повторная отмена идемпотентна, завершённое задание даёт `409 JobConflict`.
@@ -349,6 +349,8 @@ document_id, attempts}`; `state` — `pending`, `running`, `done`, `failed` ил
 | `POST` | `/v1/search` | `{query, k?, candidates?, document_ids?, max_per_document?}` | `{namespace, hits[]}` |
 | `POST` | `/v1/ask` | `{query, session?, document_ids?, k?, candidates?, max_per_document?, escalation?}` | `{namespace, answer, session}` |
 | `POST` | `/v1/ask/stream` | то же | SSE: `step`, `hits`, `delta...`, `answer`; при сбое - `error` |
+| `GET` | `/v1/ask/stream` | `?session=` | SSE того же хода, что уже идёт в диалоге; `404`, если ничего не идёт |
+| `POST` | `/v1/ask/stop` | `{session}` | `{cancelled}`: `true`, если ход был и остановлен |
 
 `/v1/search` возвращает те же хиты, что видит answerer, без генерации ответа: это инструмент
 проверки retrieval. Хит - `{chunk_id, document_id, page_from, page_to, text, score,
@@ -384,13 +386,21 @@ prior_chunks, seconds, error}`, где `outcome` из `answered`, `refused`, `fa
 `/v1/ask/stream` отдаёт тот же ход, что `/v1/ask`, по мере выполнения. `delta` - только новый
 кусок текста, его нужно дописывать; финальный `answer` содержит полный `AskResponse`,
 поэтому клиент, пропустивший все `delta`, всё равно получает ответ. Порядок фиксирован:
-`step` -> `hits` -> `delta...` -> `answer`. Разрыв соединения отменяет ход: генератор
-ответа останавливается, а не продолжает работу для закрытой вкладки.
+`step` -> `hits` -> `delta...` -> `answer`.
+
+Вопрос с `session` - задача очереди, а не запрос (ADR-0117): он записан в леджере до первого
+кадра, а поток только наблюдает. Разрыв соединения - отписка, а не отмена: ответ ляжет в
+журнал, и его увидит тот, кто откроет диалог. `GET /v1/ask/stream?session=…` присоединяется
+к ходу, который уже идёт (`404`, если не идёт ничего, - подписываться не на что), а
+`POST /v1/ask/stop` останавливает его; `{cancelled: false}` значит «останавливать было
+нечего», а не ошибку. Пока диалог ждёт ответа, второй вопрос в него - `409 TurnRunning`.
+Вопрос без `session` по-прежнему живёт в запросе: его некуда записать.
 
 Проверки, которые могут отказать до работы модели, выполняются до первого байта: пустой
 или пробельный `query` даёт `400`, чужая сессия - `404`, сессия из другого `namespace` -
 `400`. Новая сессия с валидным id создаётся при первом ходе, как в `/v1/ask`. Это обычный
-JSON-конверт ошибки, а не `200 text/event-stream`.
+JSON-конверт ошибки, а не `200 text/event-stream`. Чужая сессия даёт тот же `404` и на
+подписке, и на остановке: глагол не отличает «нет такого» от «не ваш».
 
 Если сбой случился после открытия потока (ошибка модели, таймаут, недоступный store),
 сервер отправляет последним кадром `event: error` с телом
@@ -538,7 +548,7 @@ token bucket: корзина стартует с минутным запасом
 
 | класс | маршруты | по умолчанию |
 |---|---|---|
-| `ask` | `POST /v1/ask`, `POST /v1/ask/stream`, доступность и отправка отзыва на собственный ответ | 30/мин |
+| `ask` | `POST /v1/ask`, `POST /v1/ask/stream`, `GET /v1/ask/stream`, `POST /v1/ask/stop`, доступность и отправка отзыва на собственный ответ | 30/мин |
 | `ingest` | `POST /v1/ingest`, `POST /v1/documents`, `POST /v1/sources/scan`, изменения документов и заданий | 10/мин |
 | `read` | `GET /v1/documents`, `POST /v1/search`, `/v1/sessions`, `/v1/jobs`, `/v1/me` | 300/мин |
 | `admin` | `/v1/keys` | 20/мин |

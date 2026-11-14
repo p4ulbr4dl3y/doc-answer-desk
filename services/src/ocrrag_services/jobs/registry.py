@@ -15,6 +15,7 @@ import logging
 import secrets
 from collections.abc import Iterable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import anyio
 from anyio.abc import TaskGroup
@@ -28,30 +29,33 @@ from .batch import validate_batch
 from .cluster import claim_loop, heartbeat, sweep_loop
 from .job_units import checked_titles
 from .model import (
+    MAX_JOBS,
     TERMINAL_STATES,
     Job,
     JobNotCancellable,
     JobNotRetryable,
     JobRetryActive,
     JobState,
-    JobUnit,
     JobUnitNotFound,
-    UnitState,
     _describe,
     _fail_running,
     _now,
     _outcome,
     _refresh_progress,
     _release_running,
+    retry_child,
+    retry_units,
 )
 from .store import DEFAULT_JOBS_ROOT, FileLedger, JobLedger, LeaseLost, reset_interrupted
+from .turns import MAX_PENDING_TURNS, TurnQueue, TurnWatch, run_turn
 from .unit_ops import rename_unit, skip_unit
 from .worker import ingest, planned_units
 
+if TYPE_CHECKING:
+    from ..sessions import ChatService
+
 log = logging.getLogger(__name__)
 
-# A local client does not need an unbounded history; the newest jobs are the useful ones.
-MAX_JOBS = 100
 # A job interrupted by a restart is retried; a file that kills the process is capped.
 MAX_ATTEMPTS = 3
 # One worker makes a queue a promise about *when*: past this depth it promises nothing.
@@ -63,7 +67,7 @@ def _pending_count(jobs: Iterable[Job]) -> int:
     return sum(1 for job in jobs if job.state in (JobState.queued, JobState.running))
 
 
-class JobRegistry:
+class JobRegistry(TurnQueue):
     """Jobs live in memory and are journalled to disk; the lock makes ingest sequential."""
 
     def __init__(
@@ -73,12 +77,20 @@ class JobRegistry:
         *,
         root: str | Path | None = DEFAULT_JOBS_ROOT,
         ledger: JobLedger | None = None,
+        chat: ChatService | None = None,
     ) -> None:
         self._service = service
         self._tasks = tasks
+        # Where a queued turn writes its answer; `None` on a node that only ingests.
+        self._chat = chat
         self._jobs: dict[str, Job] = {}
         self._lock = anyio.Lock()
+        # Turns are serialized per dialogue, not per queue: this one lock guards the
+        # "does this dialogue already have a turn" question and the submit behind it.
+        self._turn_lock = anyio.Lock()
         self._scopes: dict[str, anyio.CancelScope] = {}
+        # The live edge of a running turn, by job: followers come and go, the work does not.
+        self._watches: dict[str, TurnWatch] = {}
         # The unit in flight, by job: its key and the scope that aborts only that file.
         self._unit_scopes: dict[str, tuple[str, anyio.CancelScope]] = {}
         # One durability backend: the file journal (one JSON document per job), or the
@@ -97,13 +109,14 @@ class JobRegistry:
         root: str | Path | None = DEFAULT_JOBS_ROOT,
         ledger: JobLedger | None = None,
         consume: bool = True,
+        chat: ChatService | None = None,
     ) -> JobRegistry:
         """Reopen the journal and resume what the previous process left unfinished.
 
         `consume=False` submits and observes but never runs: the API in front of a parse
         worker (ADR-0074 §6) admits to the shared queue while `ocrrag-worker` claims it.
         """
-        registry = cls(service, tasks, root=root, ledger=ledger)
+        registry = cls(service, tasks, root=root, ledger=ledger, chat=chat)
         await registry._restore()
         if registry._leases and consume:
             # The two cluster loops: claim queued work, requeue expired leases. The claim
@@ -170,16 +183,29 @@ class JobRegistry:
         job.units = planned_units(job)
         if job.units:
             _refresh_progress(job)
-        # Admission is one decision against the durable store: file mode counts this
-        # process, Postgres counts the cluster (advisory lock + count + insert).
-        await self._ledger.admit(job, MAX_PENDING_JOBS, _pending_count(self._jobs.values()))
+        await self._admit(job)
+        return job
+
+    async def _admit(self, job: Job, *, turn: bool = False) -> None:
+        """Accept one unit of work, or refuse because the queue is already long.
+
+        Admission is one decision against the durable store: file mode counts this
+        process, Postgres counts the cluster (advisory lock + count + insert). A turn gets
+        its own headroom on top of the ingest budget: a queue of documents must not
+        silence a person waiting for an answer, and vice versa.
+        """
+        budget = MAX_PENDING_JOBS + (MAX_PENDING_TURNS if turn else 0)
+        await self._ledger.admit(job, budget, _pending_count(self._jobs.values()))
         await self._prune()
+        if turn:
+            # Registered before the worker starts: the follower that asked for the turn
+            # attaches to this watch, and the first frames must not land before it exists.
+            self._watches[job.id] = TurnWatch()
         if self._leases:
             self._wake.set()
         else:
             self._jobs[job.id] = job
             self._tasks.start_soon(self._run, job)
-        return job
 
     async def get(self, job_id: str) -> Job | None:
         if self._leases:
@@ -201,10 +227,14 @@ class JobRegistry:
             job = self._jobs.get(job_id)
         if job is None or (not principal.sees_every_session() and job.subject != principal.subject):
             return None
+        return await self._stop(job)
+
+    async def _stop(self, job: Job) -> Job:
+        """The one way to stop runnable work, whichever permission reached here."""
         if job.state is JobState.cancelled:
             return job
         if job.state in (JobState.done, JobState.partial, JobState.failed):
-            raise JobNotCancellable(f"job {job_id!r} already finished as {job.state.value}")
+            raise JobNotCancellable(f"job {job.id!r} already finished as {job.state.value}")
         job.cancel_requested = True
         scope = self._scopes.get(job.id)
         if self._leases:
@@ -271,47 +301,15 @@ class JobRegistry:
         # An empty ledger means the parent failed before it could snapshot its work (an
         # empty connector, for example). Retrying it re-plans from the current source, while
         # a non-empty ledger is a snapshot and must not silently grow to include new files.
-        units = [
-            JobUnit(key=each.key, label=each.label)
-            for index, each in enumerate(parent.units)
-            if each.state in (UnitState.failed, UnitState.pending, UnitState.running)
-            and unit in (None, index)
-        ]
+        units = retry_units(parent, unit)
         if unit is not None and not 0 <= unit < len(parent.units):
             raise JobUnitNotFound(f"job {job_id!r} has no file {unit}")
         if parent.units and not units:
             raise JobNotRetryable(f"job {job_id!r} has nothing left to retry")
-        child = Job(
-            id=secrets.token_hex(6),
-            principal=parent.principal,
-            paths=parent.paths,
-            sources=parent.sources,
-            source_titles=dict(parent.source_titles),
-            title_requested=dict(parent.title_requested),
-            upload_id=parent.upload_id,
-            upload_name=parent.upload_name,
-            upload_title=parent.upload_title,
-            upload_items=parent.upload_items,
-            reread_id=parent.reread_id,
-            reread_label=parent.reread_label,
-            reread_thorough=parent.reread_thorough,
-            batch_action=parent.batch_action,
-            batch_ids=parent.batch_ids,
-            batch_labels=parent.batch_labels,
-            batch_attrs=dict(parent.batch_attrs),
-            retry_of=parent.id,
-            total=len(units) if units else None,
-            units=units,
-        )
+        child = retry_child(parent, units)
         # Admission again inserts the row itself (pg) or just counts and writes (file);
         # a full queue raises before the child exists anywhere.
-        await self._ledger.admit(child, MAX_PENDING_JOBS, _pending_count(self._jobs.values()))
-        await self._prune()
-        if self._leases:
-            self._wake.set()
-        else:
-            self._jobs[child.id] = child
-            self._tasks.start_soon(self._run, child)
+        await self._admit(child)
         log.info("retrying ingest job %s as %s", parent.id, child.id)
         return child
 
@@ -391,9 +389,22 @@ class JobRegistry:
                     if self._leases:
                         # The database is the ledger; the working set stays lean.
                         self._jobs.pop(job.id, None)
+                    # A follower reads the frames it holds and then its stream ends; the
+                    # answer itself is already in the dialogue journal.
+                    watch = self._watches.pop(job.id, None)
+                    if watch is not None:
+                        watch.finish()
 
     async def _ingest(self, job: Job) -> None:
+        """One job at a time: an ingest reads documents, a turn asks a question."""
+        if job.turn is not None:
+            await run_turn(self, job)
+            return
         await ingest(self, job)
+
+    async def journal(self, job: Job, *, strict: bool = False) -> None:
+        """Persist the whole job, for the turn worker's own checkpoints."""
+        await self._journal(job, strict=strict)
 
     # --- journal -------------------------------------------------------------
 
@@ -403,6 +414,7 @@ class JobRegistry:
             # up queues that already reached the attempt cap. The claim loop finds the
             # work; there is nothing to resume inside this process.
             await self._ledger.sweep(MAX_ATTEMPTS)
+            await self._close_orphan_turns()
             return
         for job in await self._ledger.load():
             self._jobs[job.id] = job
@@ -413,6 +425,7 @@ class JobRegistry:
                 if outcome == "resumed":
                     log.info("resuming ingest job %s (attempt %d)", job.id, job.attempts + 1)
                     self._tasks.start_soon(self._run, job)
+        await self._close_orphan_turns()
         await self._prune()
 
     async def _journal(self, job: Job, *, strict: bool = False) -> None:
