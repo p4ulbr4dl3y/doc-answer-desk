@@ -187,7 +187,7 @@ Citation.snippet_plain: str          // поле, которого не хват
 
 | id | Результат | Файлы | DoD |
 |---|---|---|---|
-| `web-table-row-wire` (есть, `planned`) | сетка в строке поиска и в доке; текст-дубль уходит; fallback без `table_row` не меняется | `SearchHitRow.tsx`, `VerificationDock.tsx`, `lib/snippet.ts`, `lib/page-table.ts` | И1, И5 на фикстурах; скриншоты совпадают с макетом |
+| `web-table-row-wire` (**review**) | сетка в строке поиска и в доке; текст-дубль уходит; fallback без `table_row` не меняется; `CitationPanel` вынесен из дока под лимит 400 строк | `SearchHitRow.tsx`, `VerificationDock.tsx`, `CitationPanel.tsx`, `lib/snippet.ts`, `lib/page-table.ts` | И1, И5 на фикстурах: 1187 тестов, `table_row: null` даёт прежний вид; скриншоты **не сняты** — в песочнице нет Chromium, визуальная проба остаётся за макетом |
 | `web-table-copy-row` (новая) | копирование TSV + «Открыть страницу →»; в доке копируется то же | `lib/table.ts`, `CopyButton.tsx`, оба экрана | И4: вставка в Excel даёт 4 колонки |
 | `web-hit-text-selectable` (новая) | текст фрагмента выделяется; клик по строке по-прежнему ведёт в документ | `SearchHitRow.tsx`, `styles.css` | drag/dblclick дают выделение, клик без выделения навигирует (проверено прототипом: `z-index` на абзаце + проверка `selection.isCollapsed`) |
 
