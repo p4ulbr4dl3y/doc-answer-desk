@@ -23,6 +23,9 @@ export function jobTone(state: JobState) {
     case 'cancelled':
       // Cancelled is a decision, not a failure: it gets no alarm colour.
       return 'neutral' as const
+    default:
+      // A state this build has not met yet: no colour is a better guess than none at all.
+      return 'neutral' as const
   }
 }
 
