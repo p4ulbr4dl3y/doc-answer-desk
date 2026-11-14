@@ -3,7 +3,8 @@
 `check_job_ledger` runs against the file journal and the Postgres adapter and asserts
 the behaviour the registry relies on: admission (queue-full refusal and idempotency),
 round-trip fidelity (units, documents, retry links), a save that overwrites rather than
-accumulates, scoped pruning, and a list that filters, orders and caps. Cluster semantics
+accumulates, scoped pruning, a list that filters, orders and caps, and the turns still
+owed an ending in the dialogue journal. Cluster semantics
 (claim, fencing, sweep, heartbeat) are pg-only and covered by the integration suite;
 `flag_cancel` cannot be observed without a database, so it is left out on purpose.
 
@@ -16,7 +17,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
-from ocrrag_services.jobs.model import Job, JobQueueFull, JobState, JobUnit, UnitState
+from ocrrag_services.jobs.model import (
+    AskTurn,
+    Job,
+    JobQueueFull,
+    JobState,
+    JobUnit,
+    UnitState,
+)
 from ocrrag_services.jobs.store import JobLedger
 from ocrrag_services.principal import Principal
 from ocrrag_services.views import IngestReport
@@ -99,6 +107,29 @@ async def check_job_ledger(ledger: JobLedger, *, run: str) -> None:
     await ledger.save(child, strict=True)
     assert not await ledger.has_active_retry(parent.id, False)
 
+    # The turns the journal still owes an ending: asked, over, not closed. A closed one
+    # and a job that is not a turn are not in it, and neither is a running question: it
+    # has not ended yet. Both backends answer from the whole ledger, not a history window,
+    # so these live under their own subject and stay out of the pruning rule below.
+    turns = f"{run}-turns"
+    asked = _job(f"{turns}-asked", turns, state=JobState.failed)
+    asked.turn = AskTurn(session_id=f"{turns}-s", query="что в акте?")
+    asked.turn_question_seq = 1
+    closed = _job(f"{turns}-closed", turns, state=JobState.cancelled)
+    closed.turn = AskTurn(session_id=f"{turns}-t", query="что в акте?")
+    closed.turn_question_seq = 1
+    closed.turn_closed = True
+    unasked = _job(f"{turns}-unasked", turns, state=JobState.queued)
+    unasked.turn = AskTurn(session_id=f"{turns}-u", query="что в акте?")
+    for turn in (asked, closed, unasked):
+        await ledger.admit(turn, 10_000, 0)
+    owed = {job.id for job in await ledger.unsettled_turns()}
+    assert asked.id in owed
+    assert closed.id not in owed
+    assert unasked.id not in owed
+    assert parent.id not in owed
+    assert mine.id not in owed
+
     # Terminal everything, then prune to one per... subject. The oldest terminal row
     # goes first: exactly this run's four rows except the newest survive or drop.
     other.state = JobState.failed
@@ -113,7 +144,9 @@ async def check_job_ledger(ledger: JobLedger, *, run: str) -> None:
     assert len(remaining) <= 1
 
     # Removal is idempotent and total.
-    await ledger.remove([mine.id, other.id, child.id, parent.id, *stale])
+    await ledger.remove(
+        [mine.id, other.id, child.id, parent.id, asked.id, closed.id, unasked.id, *stale]
+    )
     assert await ledger.load_one(mine.id) is None
     await ledger.remove([mine.id])  # no error on a missing row
 

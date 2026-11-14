@@ -8,10 +8,12 @@ there is nothing to translate between them (`journal.py` owns the mapping).
 The protocol is narrow on purpose: `load` for startup, `load_one` for a fresh row,
 `save` after every state change, `remove` and `forget_overflow` for pruning, `admit` for
 the queue-full refusal, `pending_count` for the `MAX_PENDING_JOBS` accounting, and
-`has_active_retry` for the retry conflict. The cluster operations (`claim_next`,
-`sweep`, `heartbeat`, `flag_cancel`, `mark_cancelled_if_queued`, `list_for`) are
-`supports_leases` no-ops in the file backend: there is one node and the in-memory
-dictionary is the queue.
+`has_active_retry` for the retry conflict. `unsettled_turns` answers "which asked turns
+still owe the journal an ending" without the newest-`MAX_JOBS` window: an old question
+under a hundred newer jobs must not wait for a restart to be closed (ADR-0117). The cluster
+operations (`claim_next`, `sweep`, `heartbeat`, `flag_cancel`, `mark_cancelled_if_queued`,
+`list_for`) are `supports_leases` no-ops in the file backend: there is one node and the
+in-memory dictionary is the queue.
 
 `reset_interrupted` is the crash-recovery transform shared by the file restore and the
 Postgres sweeper — one implementation, one semantics (ADR-0037).
@@ -53,6 +55,21 @@ class LeaseLost(Exception):
     job simply stops being written from here on. The node that holds the lease finishes
     the work; every unit write is already idempotent, so a re-run never duplicates.
     """
+
+
+def unsettled_turn(job: Job) -> bool:
+    """A turn the journal still owes an ending: it was asked, it is over, nothing closed it.
+
+    The one predicate behind both ledgers (`FileLedger.unsettled_turns` filters with it,
+    `PgJobsLedger.unsettled_turns` states it in SQL): a second reading of "which turns
+    still wait" is how a question ends up closed twice or never.
+    """
+    return (
+        job.turn is not None
+        and job.turn_question_seq > 0
+        and not job.turn_closed
+        and job.state in TERMINAL_STATES
+    )
 
 
 def reset_interrupted(job: Job, max_attempts: int) -> str:
@@ -116,6 +133,7 @@ class JobLedger(Protocol):
     async def pending_count(self, local_pending: int) -> int: ...
     async def has_active_retry(self, parent_id: str, local_active: bool) -> bool: ...
     async def list_for(self, subject: str | None, limit: int) -> tuple[Job, ...]: ...
+    async def unsettled_turns(self) -> tuple[Job, ...]: ...
     # Cluster operations; no-ops in the file backend (one process is the queue).
     async def claim_next(self, lease_seconds: float) -> Job | None: ...
     async def sweep(self, max_attempts: int) -> int: ...
@@ -240,6 +258,12 @@ class FileLedger:
         owned.sort(key=lambda job: (job.created_at, job.id), reverse=True)
         return tuple(owned[:limit])
 
+    async def unsettled_turns(self) -> tuple[Job, ...]:
+        """Every turn the journal still owes an ending, oldest first, no `MAX_JOBS` cap."""
+        jobs = [job for job in await self.load() if unsettled_turn(job)]
+        jobs.sort(key=lambda job: (job.created_at, job.id))
+        return tuple(jobs)
+
     # --- cluster no-ops ------------------------------------------------------
 
     async def claim_next(self, lease_seconds: float) -> Job | None:
@@ -304,4 +328,5 @@ __all__ = [
     "JobLedger",
     "LeaseLost",
     "reset_interrupted",
+    "unsettled_turn",
 ]

@@ -5,9 +5,10 @@ several replicas one queue: it claims the oldest queued job with `FOR UPDATE SKI
 (the wake event makes a local insert instant, the poll covers other nodes) and runs one
 job at a time — one worker per node (ADR-0073 §9). `sweep_loop` is the crash path: a job
 whose lease expired is queued again, a queue that already reached the attempt cap fails
-honestly. `heartbeat` refreshes a running job's lease and surfaces a cancel another node
-assessed. Neither loop exists in file mode; the file ledger reports `supports_leases`
-False and the registry never starts them.
+honestly, and a dialogue turn it gave up (never replayed) is closed in the journal by
+whichever replica can write one. `heartbeat` refreshes a running job's lease and surfaces
+a cancel another node assessed. Neither loop exists in file mode; the file ledger reports
+`supports_leases` False and the registry never starts them.
 """
 
 from __future__ import annotations
@@ -52,17 +53,34 @@ async def claim_loop(registry: Any, *, poll_seconds: float = CLAIM_POLL_SECONDS)
             await registry._wake.wait()
 
 
+async def sweep_once(registry: Any, max_attempts: int) -> int:
+    """One sweep window: requeue dead leases, then pay the journal what it is owed.
+
+    A turn is never replayed (`reset_interrupted` gives it up instead of re-asking), so the
+    question it already wrote needs its ending here — the sweeper is the only process that
+    knows the answer died. This pass runs on every window, not only when this node
+    reclaimed something: the row may have been reset by a peer, and on a replica without a
+    `ChatService` (`_close_orphan_turns` returns at once) the node that can write the
+    journal is a different one, closing what the ledger already says is over (ADR-0117).
+    """
+    reclaimed = await registry._ledger.sweep(max_attempts)
+    if reclaimed:
+        log.info("requeued or failed %d interrupted ingest job(s)", reclaimed)
+    try:
+        await registry._close_orphan_turns()
+    except Exception:
+        log.exception("cannot close the turns the sweep gave up")
+    return reclaimed
+
+
 async def sweep_loop(registry: Any, max_attempts: int) -> None:
     """Requeue expired leases; give up queues that crashed enough, on every replica."""
     while True:
         await anyio.sleep(SWEEP_SECONDS)
         try:
-            reclaimed = await registry._ledger.sweep(max_attempts)
+            await sweep_once(registry, max_attempts)
         except Exception:
             log.exception("cannot sweep expired ingest jobs")
-            continue
-        if reclaimed:
-            log.info("requeued or failed %d interrupted ingest job(s)", reclaimed)
 
 
 async def heartbeat(registry: Any, job: Any, scope: anyio.CancelScope) -> None:
@@ -97,4 +115,5 @@ __all__ = [
     "claim_loop",
     "heartbeat",
     "sweep_loop",
+    "sweep_once",
 ]

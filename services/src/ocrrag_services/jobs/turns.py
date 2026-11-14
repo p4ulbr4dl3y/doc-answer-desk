@@ -35,7 +35,6 @@ from ..principal import Principal
 from ..use_cases.checks import check_filter, check_query, check_window
 from .model import (
     MAX_JOBS,
-    TERMINAL_STATES,
     AskTurn,
     Job,
     JobState,
@@ -44,7 +43,7 @@ from .model import (
     UnitState,
     _refresh_progress,
 )
-from .store import JobLedger
+from .store import JobLedger, unsettled_turn
 
 if TYPE_CHECKING:
     from ..sessions import ChatService
@@ -351,17 +350,22 @@ class TurnQueue:
         The question is already in an append-only journal, so the only honest endings left
         are "the answer is there" and "it is not coming". `close_turn` is idempotent: a
         turn that failed on its own already wrote that ending, and this pass skips it.
+
+        In Postgres mode the list comes from the ledger's own query, not from the newest
+        `MAX_JOBS` rows: a question asked a hundred ingests ago is exactly the one that is
+        still owed an answer, and a history window would hide it forever. Called by the
+        startup restore and by every sweep window — a turn the cluster sweeper gave up is
+        closed by whichever replica has a `ChatService`.
         """
         if self._chat is None:
             return
-        jobs = await self._ledger.list_for(None, MAX_JOBS) if self._leases else self._jobs.values()
+        jobs = await self._ledger.unsettled_turns() if self._leases else self._jobs.values()
         for job in jobs:
-            if job.turn is None or job.turn_closed or not job.turn_question_seq:
-                continue
-            if job.state not in TERMINAL_STATES:
+            turn = job.turn
+            if turn is None or not unsettled_turn(job):
                 continue
             code = CANCELLED if job.state is JobState.cancelled else INTERRUPTED
-            await self._chat.close_turn(job.turn.session_id, job.turn_question_seq, code)
+            await self._chat.close_turn(turn.session_id, job.turn_question_seq, code)
             job.turn_closed = True
             try:
                 await self._ledger.save(job)

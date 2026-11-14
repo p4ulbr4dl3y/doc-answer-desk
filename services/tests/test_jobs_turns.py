@@ -8,6 +8,7 @@ answer leaves one honest ending there instead of a question that waits forever (
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import anyio
@@ -32,6 +33,8 @@ from ocrrag_core.testing import (
 )
 from ocrrag_services import LOCAL_PRINCIPAL, ChatService, PipelineService, Principal
 from ocrrag_services.jobs import (
+    MAX_ATTEMPTS,
+    MAX_JOBS,
     MAX_REPLAY_CHARS,
     TERMINAL_STATES,
     AskTurn,
@@ -44,7 +47,8 @@ from ocrrag_services.jobs import (
     TurnWatch,
     UnitState,
 )
-from ocrrag_services.jobs.store import FileLedger
+from ocrrag_services.jobs.cluster import sweep_once
+from ocrrag_services.jobs.store import FileLedger, reset_interrupted
 from ocrrag_services.jobs.turns import WATCH_BUFFER
 from ocrrag_session_jsonl import AssistantMessage, SessionLog, UserMessage
 
@@ -101,12 +105,6 @@ class _SteppingAnswerer(FakeAnswerer):
         return await super().answer(query, hits, opts)
 
 
-def _spec(tmp_path: Path) -> Path:
-    path = tmp_path / "pipeline.yaml"
-    path.write_text(SPEC, encoding="utf-8")
-    return path
-
-
 def _registry(answerer: FakeAnswerer) -> Registry:
     registry = Registry()
     registry.register_instance("ocr", FakeOcr())
@@ -115,6 +113,35 @@ def _registry(answerer: FakeAnswerer) -> Registry:
     registry.register_instance("store", FakeStore())
     registry.register_instance("answerer", answerer)
     return registry
+
+
+class _LeasedFileLedger(FileLedger):
+    """The file journal wearing the cluster interface: the sweeper path without a database.
+
+    Only what `sweep_loop` touches is real: `sweep` gives up a running job exactly as
+    `PgJobsLedger.sweep` does (same `reset_interrupted`), and `unsettled_turns` comes from
+    the journal instead of a process-local working set, because in a cluster no node holds
+    the whole queue. `supports_leases` is the one bit a file ledger cannot have of its own.
+    """
+
+    supports_leases = True
+    node = "test-node"
+
+    async def sweep(self, max_attempts: int) -> int:
+        touched = 0
+        for job in await self.load():
+            if job.state is not JobState.running:
+                continue
+            reset_interrupted(job, max_attempts)
+            await self.save(job, strict=True)
+            touched += 1
+        return touched
+
+
+def _spec(tmp_path: Path) -> Path:
+    path = tmp_path / "pipeline.yaml"
+    path.write_text(SPEC, encoding="utf-8")
+    return path
 
 
 async def _settled(registry: JobRegistry, job_id: str) -> Job:
@@ -305,6 +332,144 @@ async def test_an_interrupted_turn_is_closed_and_never_asked_again(tmp_path: Pat
     assert restored.turn_closed is True
     events = await _events(sessions, "s1")
     assert sum(isinstance(event, UserMessage) for event in events) == 1, "asked twice"
+    assert isinstance(events[-1], AssistantMessage)
+    assert events[-1].attrs["error"] == "Interrupted"
+
+
+async def test_the_sweep_closes_the_journal_turn_it_gave_up(tmp_path: Path) -> None:
+    """The cluster sweeper is the one that knows the answer died: it owes the ending.
+
+    `reset_interrupted` gives a turn up instead of replaying it, so a question with no
+    ending stays in the dialogue until some process closes it. The sweeper itself may run
+    on a replica without a `ChatService`, so the closing pass runs on every sweep window
+    and it is the ledger, not the newest rows, that names the turns to close.
+    """
+    sessions = tmp_path / "sessions"
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(FakeAnswerer()))
+        chat = ChatService.attach(pipeline, sessions)
+        ledger = _LeasedFileLedger(tmp_path / "jobs")
+        registry = await JobRegistry.open(pipeline, tasks, ledger=ledger, chat=chat, consume=False)
+        # What a worker that died holding the lease leaves behind: the question is in the
+        # journal, the turn is still `running` in the ledger, and no answer is coming.
+        log = SessionLog(sessions)
+        await log.start("s1", namespace=chat.namespace, pipeline_hash=chat.pipeline_hash)
+        await log.append("s1", UserMessage(text="что в акте?"))
+        job = Job(
+            id="cafe02",
+            principal=LOCAL_PRINCIPAL,
+            turn=AskTurn(session_id="s1", query="что в акте?"),
+            turn_question_seq=1,
+            state=JobState.running,
+            attempts=1,
+            units=[JobUnit(key="s1", label="что в акте?", state=UnitState.running)],
+        )
+        await ledger.save(job, strict=True)
+
+        reclaimed = await sweep_once(registry, MAX_ATTEMPTS)
+        gathered = await registry.get(job.id)
+        tasks.cancel_scope.cancel()
+
+    assert reclaimed == 1
+    assert gathered is not None
+    assert gathered.state is JobState.failed
+    assert gathered.turn_closed is True, "the sweep marked the turn closed without closing it"
+    events = await _events(sessions, "s1")
+    assert sum(isinstance(event, UserMessage) for event in events) == 1, "asked twice"
+    assert isinstance(events[-1], AssistantMessage)
+    assert events[-1].attrs["error"] == "Interrupted"
+
+
+async def test_a_turn_owed_an_ending_is_found_below_the_history_cap(tmp_path: Path) -> None:
+    """The orphan is the old row: a newest-`MAX_JOBS` window would lose it forever.
+
+    A question asked a hundred ingests ago is exactly the one still waiting for its
+    ending, so the closing pass asks the ledger for the turns it owes, not for the
+    history it would like to show.
+    """
+    sessions = tmp_path / "sessions"
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(FakeAnswerer()))
+        chat = ChatService.attach(pipeline, sessions)
+        ledger = _LeasedFileLedger(tmp_path / "jobs")
+        registry = await JobRegistry.open(pipeline, tasks, ledger=ledger, chat=chat, consume=False)
+        log = SessionLog(sessions)
+        await log.start("s1", namespace=chat.namespace, pipeline_hash=chat.pipeline_hash)
+        await log.append("s1", UserMessage(text="что в акте?"))
+        orphan = Job(
+            id="cafe03",
+            principal=LOCAL_PRINCIPAL,
+            turn=AskTurn(session_id="s1", query="что в акте?"),
+            turn_question_seq=1,
+            state=JobState.failed,
+            created_at=datetime(2020, 1, 1, tzinfo=UTC),
+            units=[JobUnit(key="s1", label="что в акте?", state=UnitState.failed)],
+        )
+        await ledger.save(orphan, strict=True)
+        for index in range(MAX_JOBS + 5):
+            newer = Job(
+                id=f"beef{index:04d}",
+                principal=LOCAL_PRINCIPAL,
+                state=JobState.done,
+                created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                units=[JobUnit(key=f"f{index}", label=f"f{index}.pdf", state=UnitState.done)],
+            )
+            await ledger.save(newer, strict=True)
+
+        await sweep_once(registry, MAX_ATTEMPTS)
+        gathered = await registry.get(orphan.id)
+        tasks.cancel_scope.cancel()
+
+    assert gathered is not None
+    assert gathered.turn_closed is True
+    events = await _events(sessions, "s1")
+    assert isinstance(events[-1], AssistantMessage)
+    assert events[-1].attrs["error"] == "Interrupted"
+
+
+async def test_a_restore_closes_an_old_orphan_in_a_deep_file_ledger(tmp_path: Path) -> None:
+    """File mode has no history window to lose it in, and must keep it that way."""
+    sessions = tmp_path / "sessions"
+    jobs = tmp_path / "jobs"
+    pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(FakeAnswerer()))
+    chat = ChatService.attach(pipeline, sessions)
+    log = SessionLog(sessions)
+    await log.start("s1", namespace=chat.namespace, pipeline_hash=chat.pipeline_hash)
+    await log.append("s1", UserMessage(text="что в акте?"))
+    ledger = FileLedger(jobs)
+    orphan = Job(
+        id="cafe04",
+        principal=LOCAL_PRINCIPAL,
+        turn=AskTurn(session_id="s1", query="что в акте?"),
+        turn_question_seq=1,
+        state=JobState.failed,
+        created_at=datetime(2020, 1, 1, tzinfo=UTC),
+        units=[JobUnit(key="s1", label="что в акте?", state=UnitState.failed)],
+    )
+    await ledger.save(orphan, strict=True)
+    # The newer history belongs to another caller: `_prune` keeps the newest `MAX_JOBS` per
+    # subject, and this test is about the orphan surviving a deep ledger, not about pruning.
+    bulk = Principal(subject="bulk", scopes=frozenset({"*"}), kind="token")
+    for index in range(MAX_JOBS + 5):
+        await ledger.save(
+            Job(
+                id=f"feed{index:04d}",
+                principal=bulk,
+                state=JobState.done,
+                created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                units=[JobUnit(key=f"f{index}", label=f"f{index}.pdf", state=UnitState.done)],
+            ),
+            strict=True,
+        )
+
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(pipeline, tasks, root=jobs, chat=chat)
+        gathered = await registry.get(orphan.id)
+        tasks.cancel_scope.cancel()
+
+    assert gathered is not None
+    assert gathered.turn_closed is True
+    events = await _events(sessions, "s1")
     assert isinstance(events[-1], AssistantMessage)
     assert events[-1].attrs["error"] == "Interrupted"
 

@@ -62,6 +62,21 @@ def default_node() -> str:
     return f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(3)}"
 
 
+def _jobs_from_rows(rows: Sequence[dict[str, Any]]) -> tuple[Job, ...]:
+    """Decode payload rows, skipping the one written by a version we cannot read.
+
+    An unreadable row is a warning, never a startup failure: the queue must still come up
+    with the rows it does understand, in the order the query asked for.
+    """
+    jobs: list[Job] = []
+    for row in rows:
+        try:
+            jobs.append(row_to_job(row))
+        except (KeyError, TypeError, ValueError) as exc:
+            log.warning("skipping an unreadable jobs row: %s", exc)
+    return tuple(jobs)
+
+
 class PgJobsLedger:
     """PostgreSQL-backed job ledger: `jobs` table, fenced writes, leased claims."""
 
@@ -123,16 +138,10 @@ class PgJobsLedger:
 
     async def load(self) -> list[Job]:
         pool = await self._ready_pool()
-        jobs: list[Job] = []
         async with pool.connection() as conn:
             cur = await conn.execute("SELECT payload FROM jobs")
             rows = await cur.fetchall()
-        for row in rows:
-            try:
-                jobs.append(row_to_job(row))
-            except (KeyError, TypeError, ValueError) as exc:
-                log.warning("skipping an unreadable jobs row: %s", exc)
-        return jobs
+        return list(_jobs_from_rows(rows))
 
     async def load_one(self, job_id: str) -> Job | None:
         pool = await self._ready_pool()
@@ -160,13 +169,27 @@ class PgJobsLedger:
         async with pool.connection() as conn:
             cur = await conn.execute(query, params)
             rows = await cur.fetchall()
-        jobs: list[Job] = []
-        for row in rows:
-            try:
-                jobs.append(row_to_job(row))
-            except (KeyError, TypeError, ValueError) as exc:
-                log.warning("skipping an unreadable jobs row: %s", exc)
-        return tuple(jobs)
+        return _jobs_from_rows(rows)
+
+    async def unsettled_turns(self) -> tuple[Job, ...]:
+        """Every asked turn whose ending was never written — not the newest `MAX_JOBS` rows.
+
+        A dialogue turn is old news the moment the next document is queued, so the history
+        window is exactly the wrong question: one answer that never arrived must be found
+        under a hundred newer jobs, and the same turn must not be closed twice because two
+        replicas swept at once (`settle_turn` is the judge of that, this is the list).
+        """
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT payload FROM jobs WHERE state = ANY(%s::text[])"
+                " AND (payload->>'turn_question_seq')::integer > 0"
+                " AND coalesce(payload->>'turn_closed', 'false') <> 'true'"
+                " ORDER BY created_at, id",
+                ([state.value for state in TERMINAL_STATES],),
+            )
+            rows = await cur.fetchall()
+        return _jobs_from_rows(rows)
 
     async def save(self, job: Job, *, fencing: bool = False, strict: bool = False) -> bool:
         pool = await self._ready_pool()

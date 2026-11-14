@@ -29,7 +29,9 @@ from jobs_conformance import check_job_ledger
 from ocrrag_services import LOCAL_PRINCIPAL, IngestReport, PipelineService, Principal
 from ocrrag_services.jobs.journal import _dump
 from ocrrag_services.jobs.model import (
+    MAX_JOBS,
     TERMINAL_STATES,
+    AskTurn,
     Job,
     JobQueueFull,
     JobState,
@@ -100,10 +102,28 @@ def _job(n: object, *, created: datetime | None = None, state: JobState = JobSta
     )
 
 
+def _turn_job(n: object, *, created: datetime | None = None) -> Job:
+    """A dialogue turn whose question is already in the journal and not yet closed."""
+    job = _job(n, created=created, state=JobState.queued)
+    job.turn = AskTurn(session_id=f"{ACTOR}-s", query="что в акте?")
+    job.turn_question_seq = 1
+    return job
+
+
 def _expire_lease(job_id: str) -> None:
     with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute(
             "UPDATE jobs SET lease_until = now() - interval '1 second' WHERE id = %s",
+            (job_id,),
+        )
+
+
+def _abandon(job_id: str) -> None:
+    """The row a worker that died left: taken, lease expired, nothing running it."""
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE jobs SET state = 'running', lease_owner = 'gone',"
+            " lease_until = now() - interval '1 second' WHERE id = %s",
             (job_id,),
         )
 
@@ -198,6 +218,40 @@ async def test_the_sweeper_gives_up_at_the_attempt_cap(ledger: PgJobsLedger) -> 
     assert row.error is not None
     assert "3" in row.error
     assert all(unit.state is UnitState.failed for unit in row.units)
+
+
+async def test_the_sweeper_leaves_a_gave_up_turn_for_the_journal(ledger: PgJobsLedger) -> None:
+    """A turn is not replayed, so the journal still owes the question its ending.
+
+    `reset_interrupted` gives the turn up and `unsettled_turns` names it: that is what the
+    sweeper's closing pass reads, and a sweep that left the row invisible here would leave
+    the question waiting until a restart.
+    """
+    job = _turn_job("sweep-turn", created=datetime(2000, 1, 2, tzinfo=UTC))
+    await ledger.admit(job, 10_000, 0)
+    _abandon(job.id)
+    await ledger.sweep(3)
+    row = await ledger.load_one(job.id)
+    assert row is not None
+    assert row.state is JobState.failed
+    assert row.turn_question_seq == 1
+    assert row.turn_closed is False, "the ending was claimed without being written"
+    assert job.id in {owed.id for owed in await ledger.unsettled_turns()}
+
+
+async def test_an_orphan_turn_is_found_under_a_hundred_newer_jobs(
+    ledger: PgJobsLedger,
+) -> None:
+    """The turn waiting for its ending is the old row: a history window would lose it."""
+    orphan = _turn_job("orphan-turn", created=datetime(2020, 1, 1, tzinfo=UTC))
+    orphan.state = JobState.failed
+    await ledger.save(orphan, strict=True)
+    for index in range(MAX_JOBS + 1):
+        newer = _job(f"newer-{index:03d}", state=JobState.done)
+        await ledger.save(newer, strict=True)
+    owed = {job.id for job in await ledger.unsettled_turns()}
+    assert orphan.id in owed
+    assert not any(job_id.startswith(f"{ACTOR}-newer-") for job_id in owed)
 
 
 async def test_an_exact_global_limit_refuses_the_next_submission(
