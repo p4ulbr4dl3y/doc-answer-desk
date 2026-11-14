@@ -977,6 +977,22 @@ def test_ask_accepts_the_search_window(tmp_path: Path) -> None:
     assert 1 < len(wider["answer"]["citations"]) <= 5
 
 
+def test_a_citation_carries_its_window_as_plain_text(tmp_path: Path) -> None:
+    """D3: a dock that has only `snippet` re-cuts markup and glues a table's rows together."""
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        answer = client.post("/ask", json={"query": "акт"}).json()
+
+    citations = answer["answer"]["citations"]
+    assert citations
+    # The window is cut from plain text on the server, so the field is filled for every
+    # citation written now; a record from before the field has "" and the client falls back.
+    for citation in citations:
+        assert citation["snippet_plain"] == citation["snippet"]
+        assert "<td" not in citation["snippet_plain"]
+        assert citation["table_row"] is None
+
+
 def test_ask_window_is_bounded(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         too_small = client.post("/ask", json={"query": "акт", "k": 0})

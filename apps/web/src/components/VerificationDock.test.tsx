@@ -288,3 +288,36 @@ describe('VerificationDock', () => {
     expect(screen.getByRole('link', { name: /Открыть страницу/ })).toBeInTheDocument()
   })
 })
+
+describe('VerificationDock with a fragment cut from plain text', () => {
+  it('prints the rows of a table as rows, not as one glued paragraph', () => {
+    // D3 of the fragment audit: the dock had only `snippet`, went through the compatibility
+    // path, and the legacy path glues a line that ends mid-sentence to the next one - so
+    // the row mark `|` of the second record landed at the end of the first.
+    const table = citation({
+      snippet:
+        '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400\n| Февраль 2026\u00a0·\u00a096 400',
+      snippet_plain:
+        '| Период\u00a0·\u00a0Сумма\n| Январь 2026\u00a0·\u00a096 400\n| Февраль 2026\u00a0·\u00a096 400',
+    })
+    dock({ open: [table], activeKey: citationKey(table) })
+
+    const passage = screen.getByRole('blockquote', { hidden: true })
+    const lines = (passage.textContent ?? '').split('\n').map((line) => line.trim())
+
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toContain('Период')
+    expect(lines[1]).toContain('Январь 2026')
+    expect(lines[2]).toContain('Февраль 2026')
+  })
+
+  it('still renders a citation recorded before the field existed', () => {
+    // An old dialogue carries markup in `snippet` and nothing in `snippet_plain`: the dock
+    // keeps the compatibility path, and the reader still gets the words, not the `<td>`.
+    const old = citation({ snippet: '<table><tr><td>Долг</td><td>307</td></tr></table>' })
+    dock({ open: [old], activeKey: citationKey(old) })
+
+    expect(screen.getByRole('blockquote', { hidden: true }).textContent).toContain('307')
+    expect(screen.getByRole('blockquote', { hidden: true }).textContent).not.toContain('<td')
+  })
+})

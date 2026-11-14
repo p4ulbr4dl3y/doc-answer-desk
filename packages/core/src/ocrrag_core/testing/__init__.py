@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ocrrag_core.ports import PluginDeps
 
+from ..plain import plain_text
 from ..ports import Store
 from ..types import (
     Answer,
@@ -589,6 +590,7 @@ class FakeAnswerer:
                 page_from=hit.chunk.page_from,
                 page_to=hit.chunk.page_to,
                 snippet=hit.chunk.text,
+                snippet_plain=plain_text(hit.chunk.text),
                 source=hit.source,
                 block_ids=hit.chunk.block_ids,
             )

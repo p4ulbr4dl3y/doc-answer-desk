@@ -16,6 +16,7 @@ const CITATION: Citation = {
   page_from: 2,
   page_to: 2,
   snippet: 'оплата в течение 30 дней',
+  snippet_plain: 'оплата в течение 30 дней',
   source: 'upload:счёт.pdf',
   block_ids: [],
 }

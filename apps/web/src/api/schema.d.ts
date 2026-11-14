@@ -1308,6 +1308,8 @@ export interface components {
             page_to: number;
             snippet: string;
             /** @default  */
+            snippet_plain: string;
+            /** @default  */
             source: string;
             table_row?: components["schemas"]["TableRowWindow"] | null;
         };

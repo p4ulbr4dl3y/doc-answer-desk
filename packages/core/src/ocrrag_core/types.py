@@ -364,6 +364,12 @@ class Citation(Spec):
     # page: the reader checks one statement against one passage. Cut at sentence bounds and
     # bounded by `SNIPPET_CHARS`; an ellipsis on either side says the window was trimmed.
     snippet: str
+    # The same window cut from plain text, so a screen prints lines instead of re-cutting
+    # markup: a table row is `<td>` soup in `snippet`, and a client that glues it back
+    # together loses which value stood under which heading (ADR-0031, ADR-0118). Empty on
+    # every citation recorded before the field existed - those still read through the
+    # client's compatibility path, which is why the default is "" and not the snippet.
+    snippet_plain: str = ""
     source: str = ""
     # The blocks of the cited chunk: the link between a citation and the scan it came
     # from. Empty for records written before the field existed (ADR-0035), or for a

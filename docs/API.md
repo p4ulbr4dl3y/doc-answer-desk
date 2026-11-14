@@ -369,11 +369,13 @@ score_kind, source, snippet, table, table_row}`. `score_kind` (`cosine`, `lexica
 
 `answer` - `{text, citations[], grounding, refused, truncated, steps[], escalation, attrs}`:
 
-- `citations[]` - `{document_id, chunk_id, page_from, page_to, snippet, source, block_ids[],
-  table_row}`; `source` - тот же uri документа, что у хита; `block_ids` связывает цитату с
-  блоком скана, пустой список значит «подсветки нет»; `table_row` - `{header[], cells[]}` той
-  же строки таблицы, что показывает `snippet` (ADR-0118), `null` у прозы и у цитат, которые
-  собрал плагин-answerer;
+- `citations[]` - `{document_id, chunk_id, page_from, page_to, snippet, snippet_plain,
+  source, block_ids[], table_row}`; `source` - тот же uri документа, что у хита;
+  `block_ids` связывает цитату с блоком скана, пустой список значит «подсветки нет»;
+  `snippet_plain` - то же окно, разрезанное из обычного текста (строки таблицы остаются
+  строками), пустое у записей, сделанных до появления поля; `table_row` -
+  `{header[], rows[][], index, total}` тех строк, которые показывает `snippet` (ADR-0118),
+  `null` у прозы и у цитат, которые собрал плагин-answerer;
 - `refused` - утверждение answerer о корпусе, а не догадка по формулировке: `true` -
   ответа в корпусе нет, `false` - ответ есть, `null` - answerer не сказал;
 - `truncated` - модель упёрлась в лимит токенов; `grounding` - `answerer`, если цитаты
