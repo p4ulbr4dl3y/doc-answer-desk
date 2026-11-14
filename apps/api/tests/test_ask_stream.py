@@ -14,6 +14,7 @@ import pytest
 from litestar.testing import TestClient
 from ocrrag_api import AuthSettings, create_app
 from ocrrag_api.routes.ask import _follow
+from ocrrag_api.routes.common import _stream_turn
 from ocrrag_core import (
     AnswerCompleted,
     AnswerDelta,
@@ -712,3 +713,25 @@ def _ending(message: object):  # type: ignore[no-untyped-def]
         return message
 
     return last_ending
+
+
+async def test_an_unexpected_crash_ends_the_stream_with_a_frame_not_a_reset(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Only the project's own errors were caught: anything else left through the task
+    # group, the body was cut mid-stream and the client saw a reset connection.
+    def encode(event: object) -> tuple[str, str]:
+        return "delta", json.dumps({"text": getattr(event, "text", "")})
+
+    async def run(sink) -> None:  # type: ignore[no-untyped-def]
+        sink(AnswerDelta(text="начало"))
+        raise KeyError("postgresql://ocrrag:s3cret@db/ocrrag")
+
+    frames = [frame async for frame in _stream_turn(run, encode)]  # type: ignore[arg-type]
+
+    assert [frame["event"] for frame in frames] == ["delta", "error"]
+    closing = json.loads(frames[-1]["data"])
+    assert closing["code"] == "InternalError"
+    # The cause is for the operator's log, not for whoever is reading the stream.
+    assert "s3cret" not in frames[-1]["data"]
+    assert "a streamed turn crashed" in caplog.text

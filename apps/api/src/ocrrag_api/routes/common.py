@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
 from typing import Annotated, Final
@@ -29,6 +30,10 @@ STREAM_BUFFER: Final[int] = 256
 # A proxy drops a silent stream. A comment frame costs nothing and says "still working"
 # while the model is thinking, which is exactly the gap a model call produces.
 STREAM_HEARTBEAT_S: Final[float] = 10.0
+# The code of the closing frame for a turn that died of something nobody typed.
+CRASHED: Final[str] = "InternalError"
+
+log = logging.getLogger(__name__)
 
 DocumentId = Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)]
 # How hard a re-read should look (ADR-0094): the engine's own choice, or its best reading.
@@ -44,11 +49,11 @@ def _error_frame(exc: OcrRagError) -> dict[str, str]:
     """The last frame of a failed turn: a client sees why, not a truncated stream."""
     # A queued turn's ending is the journal's word, not this class's name: `TurnEnded`
     # carries `Cancelled` or `Interrupted` so a reloaded screen shows the same reason.
-    code = getattr(exc, "code", "") or type(exc).__name__
-    return {
-        "event": "error",
-        "data": _json({"code": code, "message": str(exc)}),
-    }
+    return _frame(getattr(exc, "code", "") or type(exc).__name__, str(exc))
+
+
+def _frame(code: str, message: str) -> dict[str, str]:
+    return {"event": "error", "data": _json({"code": code, "message": message})}
 
 
 def _tag_value(tag: str) -> str:
@@ -88,7 +93,7 @@ async def _stream_turn(
     unsubscribes from it and the work continues, and stopping it is `POST /ask/stop`.
     """
     send, receive = anyio.create_memory_object_stream[ProgressEvent](STREAM_BUFFER)
-    failure: list[OcrRagError] = []
+    failure: list[dict[str, str]] = []
     terminal: list[ProgressEvent] = []
 
     def emit(event: ProgressEvent) -> None:
@@ -111,7 +116,14 @@ async def _stream_turn(
         except OcrRagError as exc:
             # The response already started, so the status code cannot say this. Keep the
             # error until the consumer has drained the events that did make it out.
-            failure.append(exc)
+            failure.append(_error_frame(exc))
+        except Exception:  # boundary: the reply is already a stream, end it with a frame
+            # Anything else used to leave through the task group: the stream was cut
+            # mid-frame and the connection reset, which a client cannot tell from a
+            # network fault. The reader gets a closing frame; the cause goes to the log,
+            # not into the frame — an unexpected exception's text is not a public message.
+            log.exception("a streamed turn crashed")
+            failure.append(_frame(CRASHED, "the answer could not be completed"))
         finally:
             send.close()
 
@@ -145,5 +157,5 @@ async def _stream_turn(
         for event in terminal if not failure else ():
             name, data = encode(event)
             yield {"event": name, "data": data}
-        for exc in failure:
-            yield _error_frame(exc)
+        for frame in failure:
+            yield frame
