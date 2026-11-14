@@ -128,21 +128,21 @@ describe('TablePreview', () => {
     expect(screen.getByRole('table')).toBeInTheDocument()
   })
 
-  it('говорит зрячему читателю, что перед ним фрагмент', () => {
-    // И5: окно из хвоста таблицы не должно выглядеть как вся таблица.
+  it('tells a sighted reader this is a fragment', () => {
+    // И5: a window from the tail of a table must not look like the whole table.
     render(<TablePreview rows={ROWS} index={5} total={12} />)
     expect(screen.getByText('строка 6 из 12')).toBeInTheDocument()
   })
 
-  it('говорит, что шапки нет, словами на экране, а не только в aria-label', () => {
-    // Без шапки читатель видит два безымянных значения и не знает, почему у них нет имён.
+  it('says there is no heading on screen, not only in aria-label', () => {
+    // Without a heading the reader sees two unnamed values and no reason why they have no names.
     const body = [row([cell('Сыр'), cell('228')]), row([cell('Молоко'), cell('96')])]
     render(<TablePreview rows={body} />)
     expect(screen.getByText('без заголовков')).toBeInTheDocument()
   })
 
-  it('не подписывает таблицу, показанную целиком с шапкой', () => {
-    // Подпись под каждым нормальным превью была бы шумом: это не фрагмент.
+  it('leaves a table shown whole, heading included, unlabelled', () => {
+    // A note under every ordinary preview would be noise: that is not a fragment.
     // `ROWS` has more body rows than `max`, so the «ещё N строк» line is there — the test
     // must look for the fragment note itself, not for the word «строк», which that line
     // legitimately contains.

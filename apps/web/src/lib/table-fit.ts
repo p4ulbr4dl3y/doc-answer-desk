@@ -268,6 +268,7 @@ export function previewPairs(
   return rows.flatMap((row, index) => {
     if (index === headerIndex) return []
     const record = row.cells.flatMap((cell, at) => {
+      // A blank field is not a value; see the note above `previewPairs`.
       if (cell.text.trim() === '') return []
       const column = starts[index]?.[at] ?? at
       return [

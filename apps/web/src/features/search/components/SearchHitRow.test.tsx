@@ -227,9 +227,10 @@ describe('SearchHitRow, with a window of table rows on the wire', () => {
     expect(screen.queryByRole('button', { name: /Скопировать/ })).toBeNull()
   })
 
-  it('не уводит в документ, если клик завершил выделение', async () => {
-    // Читатель протащил мышью по фрагменту, чтобы скопировать фразу: отпускание кнопки
-    // приходит кликом на ссылку, и переход выбросил бы выделение (прототип плана).
+  it('does not open the document when the click ended a selection', async () => {
+    // The reader dragged across the fragment to copy a phrase: the button coming up arrives
+    // as a click on the link, and navigating away would throw the selection out (the plan's
+    // prototype).
     const spy = vi.spyOn(window, 'getSelection').mockReturnValue({
       isCollapsed: false,
       toString: () => 'Оплата вносится',
@@ -244,7 +245,7 @@ describe('SearchHitRow, with a window of table rows on the wire', () => {
     spy.mockRestore()
   })
 
-  it('уводит в документ обычным кликом без выделения', async () => {
+  it('opens the document on an ordinary click with nothing selected', async () => {
     const spy = vi.spyOn(window, 'getSelection').mockReturnValue({
       isCollapsed: true,
       toString: () => '',
@@ -259,9 +260,9 @@ describe('SearchHitRow, with a window of table rows on the wire', () => {
     spy.mockRestore()
   })
 
-  it('держит текст фрагмента выше покрытия ссылки', () => {
-    // `::after` ссылки растянут на всю строку и принимает указатель; без поднятия текста
-    // перетаскивание начинало бы переход, а не выделение.
+  it('keeps the fragment text above the link cover', () => {
+    // The link's `::after` stretches over the whole row and takes the pointer; without lifting
+    // the text a drag would start a navigation instead of a selection.
     const { container } = render(
       <SearchHitRow hit={hit()} document={DOC} file={undefined} query="" />,
     )

@@ -100,19 +100,19 @@ export function captionOf(
   return labels.length > 0 ? labels.join(', ') : 'без заголовков'
 }
 
-/** Разделитель частей подписи — тот же, что между ячейками в тексте фрагмента. */
+/** The separator between parts of the note: the same one the fragment text uses. */
 const NOTE_DIVIDER = ' · '
 
 /**
- * Что подписать под окном таблицы, чтобы оно не выдавало себя за всю таблицу.
+ * What to print under a table window so it does not pass itself off as the whole table.
  *
- * `index` — номер первой строки окна в таблице (0 — окно начинается с начала), `total` —
- * сколько строк в таблице всего, `headed` — напечатала ли таблица шапку. Пустая строка
- * означает «подписывать нечего»: окно с начала и с шапкой — это не фрагмент, а таблица, и
- * подпись под ней была бы шумом.
+ * `index` is the number of the window's first row in the table (0 — the window starts at the
+ * beginning), `total` is how many rows the table has, `headed` — whether the table printed a
+ * heading. An empty string means there is nothing to say: a window from the start, with its
+ * heading, is not a fragment, and a note under it would be noise.
  *
- * «Без заголовков» печатается зрячему читателю, а не только в `aria-label`: четыре
- * безымянных значения без объяснения выглядят как поломка, а не как таблица без шапки.
+ * "Без заголовков" is printed for a sighted reader, not only in `aria-label`: four unnamed
+ * values with no explanation read as a breakage rather than as a table without a heading.
  */
 export function fragmentNote({
   index,
@@ -125,8 +125,8 @@ export function fragmentNote({
 }): string {
   const parts: string[] = []
   if (index > 0) {
-    // «строка 6 из 12» — номер строки человеческий, с единицы. Без `total` номер всё равно
-    // полезен: он говорит, что выше было ещё что-то.
+    // `index` counts from zero, a reader counts from one. Without `total` the number is still
+    // worth printing: it says there was something above.
     parts.push(total && total > 0 ? `строка ${index + 1} из ${total}` : `строка ${index + 1}`)
   }
   if (!headed) parts.push('без заголовков')

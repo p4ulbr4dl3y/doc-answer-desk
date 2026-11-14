@@ -60,9 +60,9 @@ export function TablePreview({
   rows: readonly TableRow[]
   query?: string
   max?: number
-  /** Номер первой строки окна в таблице: 0 — окно начинается с начала. */
+  /** The number of the window's first row in the table: 0 starts at the beginning. */
   index?: number
-  /** Сколько строк в таблице всего, если сервер это знает. */
+  /** How many rows the whole table has, when the server knows. */
   total?: number
   className?: string
 }) {
@@ -90,8 +90,8 @@ export function TablePreview({
   // rows as records and five as a grid would make `max` depend on the width of the box.
   const shownRows = header ? [header, ...shown] : shown
   const pairs = grid ? null : previewPairs(shownRows, header ? 0 : -1, columns, size.width)
-  // Подпись говорит, что перед читателем фрагмент, а не таблица: с какой строки он начат и
-  // есть ли у него шапка. Пустая строка — подписывать нечего.
+  // The note says the reader is looking at a fragment, not at the table: where it starts and
+  // whether it has a heading. An empty string means there is nothing to say.
   const note = fragmentNote({ index, total, headed: Boolean(header) })
 
   if (rows.length === 0) return null
@@ -197,8 +197,8 @@ export function TablePreview({
         )}
       </div>
       {note ? (
-        // Тот же вид, что у «ещё N строк» ниже: две подписи под одним превью не должны
-        // выглядеть по-разному. `note` уже сложен словами, поэтому `plural` не нужен.
+        // The same shape as the "ещё N строк" line below: two notes under one preview must
+        // not look like two different things. `note` is already phrased, so no `plural`.
         <p className="mt-1 text-center font-mono text-caption text-ink-faint">{note}</p>
       ) : null}
       {hidden > 0 ? (
