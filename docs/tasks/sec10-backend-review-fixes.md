@@ -20,7 +20,7 @@ scope:
   - docs/API.md
   - docs/SECURITY.md
   - docs/multi-node.md
-  - docs/adr/0118-review-fixes-audit-auth-queue.md
+  - docs/adr/0119-review-fixes-audit-auth-queue.md
   - docs/ADR_INDEX.md
   - docs/OPEN_TASKS.md
   - docs/tasks/sec10-backend-review-fixes.md
@@ -47,7 +47,7 @@ dod:
 Внешнее ревью бэкенда (`apps/api`, `apps/worker`, `services`) и его перепроверка на
 исполняемых воспроизведениях дали список расхождений между тем, что обещают ADR и
 docstring'и, и тем, что делает код. Реестр — `docs/SECURITY.md` §4, F-22…F-29; решения —
-`docs/adr/0118-review-fixes-audit-auth-queue.md`.
+`docs/adr/0119-review-fixes-audit-auth-queue.md`.
 
 ## Границы
 
@@ -70,7 +70,7 @@ docstring'и, и тем, что делает код. Реестр — `docs/SECU
   - ходы диалога не ждут ingest: у исполнителя две полосы (ingest и ходы), в каждой —
     одно задание за раз.
   - мелочи ревью: неотловленные исключения в SSE-ходе, устаревшие docstring'и.
-- Не входит (решения записаны в ADR-0118 как отложенные, с причиной):
+- Не входит (решения записаны в ADR-0119 как отложенные, с причиной):
   - серверная сессия вместо «ключ в cookie» (перепроектирование ADR-0074 §4);
   - общий для узлов лимитер (ADR-0073 §7 — принятое решение);
   - перевод `Job.units` на дельты журнала.

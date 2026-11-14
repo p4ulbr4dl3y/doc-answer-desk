@@ -9,7 +9,7 @@ header. The one exception is the ``auth`` class: a failed authentication has no 
 principal yet, so its bucket is keyed by the client address (``public_client_ip``) and
 exists to make guessing tokens expensive (ADR-0074 §5). The public sign-in routes
 (``POST /auth/refresh``, ``POST /auth/logout``) are charged to the same bucket on every
-call, failed or not: they are reachable without a token (ADR-0118 §2). Memory is bounded
+call, failed or not: they are reachable without a token (ADR-0119 §2). Memory is bounded
 twice: a full bucket carries no state and is swept once its refill would restore it, and
 the map never grows past ``max_buckets`` (the least recently used bucket is dropped first).
 

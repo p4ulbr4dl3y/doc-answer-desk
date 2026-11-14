@@ -4,7 +4,7 @@ Kept out of `job_registry` so the god-file gate stays honest. `claim_loop` is wh
 several replicas one queue: it claims the oldest queued job with `FOR UPDATE SKIP LOCKED`
 (the wake event makes a local insert instant, the poll covers other nodes) and runs one
 ingest and one turn at a time — one worker per node and per lane (ADR-0073 §9,
-ADR-0118 §5). `sweep_loop` is the crash path: a job
+ADR-0119 §5). `sweep_loop` is the crash path: a job
 whose lease expired is queued again, a queue that already reached the attempt cap fails
 honestly, and a dialogue turn it gave up (never replayed) is closed in the journal by
 whichever replica can write one. `heartbeat` refreshes a running job's lease and surfaces

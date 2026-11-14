@@ -1,4 +1,4 @@
-"""A question does not wait for somebody's documents (ADR-0118 §5).
+"""A question does not wait for somebody's documents (ADR-0119 §5).
 
 One worker ran the queue in the order it was filled, so a turn asked behind a long ingest
 answered when the ingest was over: the headroom a turn has at admission bought it a row,

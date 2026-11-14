@@ -1,5 +1,5 @@
 """Two writers on one row of the Postgres ledger, in the order that used to lose (F-27),
-and the two lanes one queue is claimed by (ADR-0118 §5).
+and the two lanes one queue is claimed by (ADR-0119 §5).
 
 Each race here is driven, not waited for: one side's transaction is held open by the
 test, the other side runs against it, and the outcome is read after both committed. No
