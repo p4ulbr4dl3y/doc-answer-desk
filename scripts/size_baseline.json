@@ -1,7 +1,9 @@
 {
-  "packages/core/src/ocrrag_core/testing/__init__.py": 722,
-  "packages/core/src/ocrrag_core/types.py": 626,
+  "packages/core/src/ocrrag_core/pipeline.py": 508,
+  "packages/core/src/ocrrag_core/testing/__init__.py": 742,
+  "packages/core/src/ocrrag_core/types.py": 628,
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
+  "packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py": 855,
   "scripts/arch_check.py": 1889,
   "scripts/colab_eval_remote.py": 658,
   "scripts/eval_colab.py": 686,
