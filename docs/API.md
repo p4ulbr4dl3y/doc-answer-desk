@@ -55,6 +55,14 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 в JSON, чтобы вкладка держала его в памяти. После reload тот же `POST` использует cookie
 без Authorization и возвращает bearer вкладке. CLI/API bearer-контракт не меняется.
 
+`POST /v1/auth/logout` завершает браузерную сессию: гасит refresh-cookie (`Max-Age=0`) и
+отвечает `204`. Ни bearer, ни CSRF-заголовок не нужны — вкладка, уже потерявшая ключ,
+должна иметь возможность выйти, а сделать этим вызовом можно только одно: лишить cookie
+самого себя. Ключ при этом не отзывается (он может работать в CLI); отзыв —
+`DELETE /v1/keys/{id}`. Оба маршрута публичны, поэтому guard их не видит и бюджет `auth`
+(неудачные входы с одного адреса, ADR-0074 §5) они списывают сами: каждый отказ
+`refresh` и каждый `logout` стоит одну единицу, при исчерпании — `429` + `Retry-After`.
+
 | scope | что открывает |
 |---|---|
 | `ask` | `POST /v1/ask`, `POST /v1/ask/stream`, `GET /v1/ask/stream`, `POST /v1/ask/stop`, доступность и отправка отзыва на собственный ответ |
@@ -83,6 +91,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 | `GET` | `/v1/me` | `{kind, scopes, name}` |
 | `GET` | `/v1/auth/csrf` | `{csrf_token}` + double-submit cookie |
 | `POST` | `/v1/auth/refresh` | `X-Ocrrag-CSRF` + bearer при первичном входе (далее cookie); ответ: `{access_token}` + HttpOnly cookie |
+| `POST` | `/v1/auth/logout` | `204`, refresh-cookie погашена; ключ не отзывается |
 
 `/v1/readyz` не верит тому, что lifespan когда-то прошёл: он задаёт пайплайну вопрос,
 который тот обязан вычислить (страницы документа `0000…`), и ждёт не дольше двух секунд.

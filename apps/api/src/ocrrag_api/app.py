@@ -81,14 +81,7 @@ from .edge import EdgeSettings, edge_middleware
 from .logging import _ensure_request_id, install_redaction, request_id_middleware
 from .openapi import openapi_config
 from .private_fs import parse_worker_enabled, staging_root, upload_slots_from_env
-from .ratelimit import (
-    RateLimiter,
-    RateLimitSettings,
-    RouteClass,
-    is_docs_path,
-    public_client_ip,
-    route_class,
-)
+from .ratelimit import RateLimiter, RateLimitSettings, is_docs_path, route_class
 from .routes.common import _stream_turn as _stream_turn
 from .routes.errors import (
     _client_error,
@@ -113,6 +106,7 @@ from .routes.errors import (
 )
 from .routes.health import readyz as readyz
 from .routes.jobs import _stream_jobs as _stream_jobs
+from .throttle import charge_failed_auth, rate_limited
 from .versioning import (
     deprecation_headers,
     is_versioned,
@@ -217,6 +211,7 @@ def create_app(
                     chat=app.state.chat,
                 )
                 app.state.audit = audit_log
+                app.state.limiter = limiter
                 yield
                 tasks.cancel_scope.cancel()
         finally:
@@ -379,7 +374,7 @@ def _guard(
         try:
             principal = await authenticator.authenticate(request)
         except Unauthenticated:
-            refusal = _charge_failed_auth(request, limiter)
+            refusal = charge_failed_auth(request, limiter)
             if refusal is not None:
                 return refusal
             raise
@@ -395,44 +390,9 @@ def _guard(
         # The message names no limit and no bucket: a caller learns when to retry, not
         # how to map the deployment's budget.
         request.state.rate_limited = True
-        return _rate_limited(retry_after)
+        return rate_limited(retry_after)
 
     return authenticate
-
-
-def _charge_failed_auth(
-    request: Request, limiter: RateLimiter
-) -> Response[dict[str, object]] | None:
-    """Charge one failed authentication to the client address; answer 429 when spent.
-
-    `None` means "let the 401 through": either the budget is not spent, or the caller has
-    no public address to charge (loopback CLI, a probe inside the compose network, a test
-    transport). The 401 itself is raised by the caller, so a refusal keeps the shape a
-    client already knows - the throttle only replaces it once the address is out of budget.
-    """
-    # Edge middleware has already replaced the socket peer with the validated client IP.
-    # Never inspect X-Forwarded-For here: doing so would re-open the trust decision.
-    address = public_client_ip(request.scope.get("client"), None)
-    if address is None:
-        return None
-    retry_after = limiter.check(f"ip:{address}", RouteClass.auth)
-    if retry_after is None:
-        return None
-    request.state.rate_limited = True
-    return _rate_limited(retry_after)
-
-
-def _rate_limited(retry_after: int) -> Response[dict[str, object]]:
-    """One 429 shape for both budgets.
-
-    The message names no limit and no bucket: a caller learns when to retry, not how to
-    map the deployment's budget.
-    """
-    return Response(
-        {"error": {"code": "RateLimited", "message": "too many requests; retry later"}},
-        status_code=429,
-        headers={"Retry-After": str(retry_after)},
-    )
 
 
 def _count_usage(keys: KeyStoreLike) -> Callable[[Request], Awaitable[None]]:

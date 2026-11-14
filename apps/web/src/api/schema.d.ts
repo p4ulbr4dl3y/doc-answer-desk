@@ -20,7 +20,8 @@ export interface paths {
          *     A dialogue still gets its ending in the journal — the use case closes a failed or
          *     cancelled turn — but a caller that waits for the answer has no way to lose it, so
          *     there is no reason to queue it. It does have to respect the queue's one rule: a
-         *     dialogue asks one question at a time, whichever transport the second one arrives on.
+         *     dialogue asks one question at a time, whichever transport the second one arrives on,
+         *     which is what `inline_turn` claims for the length of the answer.
          */
         post: operations["ask"];
         delete?: never;
@@ -130,6 +131,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout
+         * @description End the browser session: expire the refresh cookie this origin holds.
+         *
+         *     Without this route "sign out" was a client-side gesture: the tab forgot its key, the
+         *     cookie lived on for up to ninety days, and the next page load traded it for the key
+         *     again (F-25). No credential is required — a tab that already lost its key must still
+         *     be able to sign out, and the only thing a caller can do here is drop its own cookie —
+         *     and no CSRF token either: a forged call signs the reader out and nothing more, while
+         *     a sign-out that fails because a helper cookie expired leaves the session alive. The
+         *     key itself is not revoked: it is the reader's API key and may be in use elsewhere;
+         *     revoking is `DELETE /keys/{id}`.
+         *
+         *     The call is charged to the address's `auth` budget like a failed sign-in, so a
+         *     public route that writes a journal row cannot be driven at the speed of the network.
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -142,6 +175,11 @@ export interface paths {
         /**
          * Refresh
          * @description Validate a bearer (initial login) or refresh cookie and return it to tab memory.
+         *
+         *     This is a public path, so the guard never charges it: every refusal below goes
+         *     through `_refused`, which spends the caller's failed-authentication budget and
+         *     answers 429 once it is gone (F-23). Without that this route was the one place a
+         *     credential could be guessed at the speed of the network.
          */
         post: operations["refresh"];
         delete?: never;
@@ -2470,6 +2508,35 @@ export interface operations {
             };
         };
     };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": null;
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     refresh: {
         parameters: {
             query?: never;
@@ -2490,6 +2557,15 @@ export interface operations {
             };
             /** @description the bearer token is missing, unknown, revoked or expired */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
