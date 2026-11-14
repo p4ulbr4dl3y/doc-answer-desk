@@ -20,7 +20,7 @@
 | Фаза | Готово | Осталось |
 |---|---|---|
 | ADR-0118 | принят | — |
-| 0. Данные | `core-table-row-window` в ревью (`review`): окно `{header, rows[], index, total}` на проводе поиска и авто-цитаты, гейты зелёные | 2 задачи (`core-cell-keeps-its-place`, `web-snippet-wire-plain`) |
+| 0. Данные | `core-table-row-window` (`review`): окно `{header, rows[], index, total}` на проводе поиска и авто-цитаты; `core-cell-keeps-its-place` (`review`): пустая ячейка держит место, NBSP значения не рвётся | 1 задача (`web-snippet-wire-plain`) |
 | 1. Превью | — | 2 задачи (новая форма окна) |
 | 2. Поиск и цитата | `web-table-row-wire` есть карточкой (`planned`) | 3 задачи |
 | 3. Телефон и края | `web-table-pairs` рисуется в макете | 2 задачи |

@@ -98,16 +98,47 @@ def table_grid(table: TableData) -> list[list[str]]:
     ]
 
 
+# What stands in a cell of the printed row. It is a non-breaking space, not a dash: a dash
+# is the document's assertion that there was no number ("—", "н/д" are read as empties on
+# the way in and are the adapter's vocabulary, ADR-0100), and a cell that merely says
+# nothing must not borrow that assertion. A space would keep the column and vanish on the
+# eye; NBSP keeps the column and is visibly a hole.
+EMPTY_CELL: Final = "\u00a0"
+
+
+def table_lines(table: TableData) -> list[list[str]]:
+    """The table as rows of cells: an empty cell keeps its place, a trailing hole goes.
+
+    The defect this holds shut: the cells of a row were joined with the empty ones dropped,
+    so a date under «Срок оплаты» slid left into «Пеня» the moment the penalty of that month
+    was blank - four headings over three values, and every one of them under the wrong
+    name. An empty cell is a cell of its row, so it holds its place.
+
+    The holes at the *end* of a row are dropped: a table narrower than its widest row has
+    no last columns, and a row of holes where the table simply ended is not a record.
+    """
+    lines: list[list[str]] = []
+    for values in table_grid(table):
+        cells = list(values)
+        while cells and not cells[-1]:
+            cells.pop()
+        if not cells:
+            continue
+        lines.append([value if value else EMPTY_CELL for value in cells])
+    return lines
+
+
 def table_rows(table: TableData, *, marked: bool = True) -> list[str]:
-    """Every row of `table` as a line: its cells, divided, empty cells dropped.
+    """Every row of `table` as a line: its cells, divided, an empty cell holding its place.
 
     A merged cell repeats its value over the area it covers rather than leaving the rest
-    blank: a citation window shows one row, and a row whose heading was a `rowspan` above
-    it read as a number under nothing.
+    blank: a fragment shows rows of one table, and a row whose heading was a `rowspan` above
+    it read as a number under nothing. An empty cell stays for the same reason from the
+    other side (ADR-0118, rule 3).
     """
     rows: list[str] = []
-    for values in table_grid(table):
-        line = CELL_DIVIDER.join(value for value in values if value)
+    for cells in table_lines(table):
+        line = CELL_DIVIDER.join(cells)
         if line:
             rows.append(f"{ROW_MARK}{line}" if marked else line)
     return rows
@@ -224,6 +255,11 @@ def _closed_table(tail: str) -> str:
     middle of its last cell still reads as the values that made it into the chunk. OCR drops
     closing tags often enough that they are the normal case: `<tr><td>A<td>B` is one row of
     two cells, not one cell holding `AB`.
+
+    A closing tag the source did write is written on once: it is not the walk's business to
+    repeat it, and a repeated `</td>` ends the cell before the text that followed it, which
+    is how a row came back with a hole in the middle and every value after it one column to
+    the right.
     """
     out: list[str] = []
     in_row = False
@@ -234,8 +270,16 @@ def _closed_table(tail: str) -> str:
         position = match.end()
         token = match.group(0)
         name = (match.group(1) or "").lower()
-        closing = token.startswith("</")
-        if name == "tr":
+        if token.startswith("</"):
+            # A close the walk already wrote is not written twice; a stray one that closes
+            # nothing is dropped rather than trusted.
+            if name in {"td", "th"} and in_cell:
+                out.append("</td>")
+                in_cell = False
+            elif name == "tr" and in_row:
+                out.append("</tr>")
+                in_row, in_cell = False, False
+        elif name == "tr":
             if in_cell:
                 out.append("</td>")
             if in_row:
@@ -252,18 +296,13 @@ def _closed_table(tail: str) -> str:
             in_cell = True
         elif name == "br":
             out.append("<br/>")
-        elif closing:
-            # A closing tag the walk already wrote is not written twice; a stray one that
-            # matches nothing is dropped rather than trusted.
-            if name in {"td", "th"} and in_cell:
-                out.append("</td>")
-                in_cell = False
-            elif name == "tr" and in_row:
-                out.append("</tr>")
-                in_row, in_cell = False, False
         else:
             out.append(_INNER_TAG_RE.sub("", token))
-    out.append(tail[position:])
+    rest = tail[position:]
+    # Text after the last tag is the body of the cell that tag opened. It used to be kept
+    # outside the invented `</td>`, which left a hole in the row and pushed every value
+    # after the cut one column to the right.
+    out.append(rest)
     if in_cell:
         out.append("</td>")
     if in_row:

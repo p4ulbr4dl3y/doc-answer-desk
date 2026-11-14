@@ -37,6 +37,7 @@ from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
 from .plain import (
     CELL_DIVIDER,
+    EMPTY_CELL,
     ROW_MARK,
     plain_block,
     plain_document,
@@ -138,6 +139,7 @@ from .types import (
 __all__ = [
     "CELL_DIVIDER",
     "ELLIPSIS",
+    "EMPTY_CELL",
     "LEAD_CHARS",
     "MAX_TITLE_LENGTH",
     "NULL_TRACER",

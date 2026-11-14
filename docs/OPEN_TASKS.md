@@ -13,11 +13,12 @@
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (33)
+## review (34)
 
 | Задача | Owner в карточке |
 |---|---|
 | [contract-store-document-arrival](tasks/contract-store-document-arrival.md) | arena |
+| [core-cell-keeps-its-place](tasks/core-cell-keeps-its-place.md) | session-core |
 | [core-table-row-window](tasks/core-table-row-window.md) | session-core |
 | [d6-restore-safety](tasks/d6-restore-safety.md) | arena |
 | [labs-mlx-servers](tasks/labs-mlx-servers.md) | session-mlx |
