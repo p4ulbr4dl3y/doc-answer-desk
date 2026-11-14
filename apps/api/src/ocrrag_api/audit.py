@@ -99,6 +99,10 @@ async def record_operation(
 # content and document bytes never become the resource: identifiers and volumes only.
 _JOURNALED: Final[tuple[tuple[str, str, str, str], ...]] = (
     ("POST", "/ask/stream", "ask", ASK),
+    # The two paths a turn added: joining a running one replays the answer, and stopping
+    # it ends work someone else asked for — both are operations, not page loads.
+    ("GET", "/ask/stream", "ask", ASK),
+    ("POST", "/ask/stop", "ask", ASK),
     ("POST", "/ask", "ask", ASK),
     ("POST", "/search", "search", SEARCH),
     ("POST", "/ingest", "ingest", INGEST),

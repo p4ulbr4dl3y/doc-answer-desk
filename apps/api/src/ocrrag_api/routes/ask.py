@@ -32,7 +32,7 @@ from ocrrag_core import (
     StoreFilter,
 )
 from ocrrag_services import AssistantMessage, ChatService, Principal, TurnReplay
-from ocrrag_services.jobs import TERMINAL_STATES, Job, TurnRunning
+from ocrrag_services.jobs import TERMINAL_STATES, Job
 from ocrrag_services.use_cases.checks import check_query
 
 from ..ask_schemas import AskRequest, AskResponse, TurnStopRequest, TurnStopResponse
@@ -108,7 +108,8 @@ async def ask(
     A dialogue still gets its ending in the journal — the use case closes a failed or
     cancelled turn — but a caller that waits for the answer has no way to lose it, so
     there is no reason to queue it. It does have to respect the queue's one rule: a
-    dialogue asks one question at a time, whichever transport the second one arrives on.
+    dialogue asks one question at a time, whichever transport the second one arrives on,
+    which is what `inline_turn` claims for the length of the answer.
     """
     flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
     escalate = data.escalation == "auto"
@@ -122,20 +123,20 @@ async def ask(
         await _check_preconditions(state.chat, principal, data.session)
         # Waiting for the answer here does not make it a different kind of turn: the
         # dialogue may already be thinking, and two answers interleaved in one journal is
-        # exactly what the queued transport refuses.
-        if await state.jobs.turn_for_session(principal, data.session) is not None:
-            raise TurnRunning(f"session {data.session!r} already has a turn in flight")
-        answer = await state.chat.ask(
-            principal,
-            data.session,
-            data.query,
-            k=data.k,
-            candidates=data.candidates,
-            max_per_document=data.max_per_document,
-            flt=flt,
-            escalate=escalate,
-            on_recorded=recorded,
-        )
+        # exactly what the queued transport refuses. The claim closes both directions —
+        # a queued turn submitted meanwhile is refused as well.
+        async with state.jobs.inline_turn(principal, data.session):
+            answer = await state.chat.ask(
+                principal,
+                data.session,
+                data.query,
+                k=data.k,
+                candidates=data.candidates,
+                max_per_document=data.max_per_document,
+                flt=flt,
+                escalate=escalate,
+                on_recorded=recorded,
+            )
     else:
         answer = await state.service.ask(
             principal,

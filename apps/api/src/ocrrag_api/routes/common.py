@@ -82,8 +82,10 @@ async def _stream_turn(
     bounded memory stream bridges the two and the producer never blocks: an event that does
     not fit is dropped, except the final `answer`, which is kept aside and always delivered.
     An idle stream sends a comment frame so a proxy does not take silence for a dead
-    connection. Closing the generator (a disconnect) exits the task group, which cancels
-    the turn: a closed tab stops work instead of leaving an orphan.
+    connection. Closing the generator (a disconnect) exits the task group. What that
+    means depends on the turn: a question without a dialogue is worked here and dies with
+    the request, while a dialogue turn is a job in the ledger (ADR-0117) — a closed tab
+    unsubscribes from it and the work continues, and stopping it is `POST /ask/stop`.
     """
     send, receive = anyio.create_memory_object_stream[ProgressEvent](STREAM_BUFFER)
     failure: list[OcrRagError] = []

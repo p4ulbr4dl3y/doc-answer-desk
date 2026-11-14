@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import logging
 import secrets
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 import anyio
@@ -235,6 +236,7 @@ class TurnQueue:
     _leases: bool
     _turn_lock: anyio.Lock
     _watches: dict[str, TurnWatch]
+    _inline: set[tuple[str, str]]
 
     async def submit_turn(
         self,
@@ -263,6 +265,8 @@ class TurnQueue:
         if self._chat is None:
             raise ConfigError("this queue has no chat service: it cannot run turns")
         async with self._turn_lock:
+            if self._streaming_inline(principal, session_id):
+                raise TurnRunning(f"session {session_id!r} already has a turn in flight")
             active = await self.turn_for_session(principal, session_id)
             if active is not None:
                 raise TurnRunning(f"session {session_id!r} already has a turn in flight")
@@ -283,6 +287,38 @@ class TurnQueue:
             _refresh_progress(job)
             await self._admit(job, turn=True)
         return job
+
+    @asynccontextmanager
+    async def inline_turn(self, principal: Principal, session_id: str) -> AsyncIterator[None]:
+        """Take the dialogue for an answer that is returned inside the request.
+
+        `POST /ask` waits for its answer instead of queueing it, so it leaves no row the
+        ledger could refuse a second turn on. It is still the same rule — one question per
+        dialogue — as far as this process can see, and claiming it under the same lock as
+        `submit_turn` is what makes the rule hold: whoever asks second, whichever
+        transport, is refused. A second replica cannot see this claim; a buffered answer
+        that has to be cancellable from another node is a queued turn, and the caller
+        picks it by using `POST /ask/stream`.
+        """
+        key = (principal.subject, session_id)
+        async with self._turn_lock:
+            if self._streaming_inline(principal, session_id) or (
+                await self.turn_for_session(principal, session_id) is not None
+            ):
+                raise TurnRunning(f"session {session_id!r} already has a turn in flight")
+            self._inline.add(key)
+        try:
+            yield
+        finally:
+            self._inline.discard(key)
+
+    def _streaming_inline(self, principal: Principal, session_id: str) -> bool:
+        """Is a buffered turn of this dialogue answering in this process right now?"""
+        return any(
+            session == session_id
+            and (principal.sees_every_session() or subject == principal.subject)
+            for subject, session in self._inline
+        )
 
     async def turn_for_session(self, principal: Principal, session_id: str) -> Job | None:
         """The turn this dialogue is still waiting for, if any.

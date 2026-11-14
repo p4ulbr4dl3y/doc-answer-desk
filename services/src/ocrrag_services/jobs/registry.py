@@ -91,6 +91,9 @@ class JobRegistry(TurnQueue):
         self._scopes: dict[str, anyio.CancelScope] = {}
         # The live edge of a running turn, by job: followers come and go, the work does not.
         self._watches: dict[str, TurnWatch] = {}
+        # Dialogue turns that answer inside their request (`POST /ask`): no ledger row, so
+        # the queue remembers them here — see `TurnQueue.inline_turn`.
+        self._inline: set[tuple[str, str]] = set()
         # The unit in flight, by job: its key and the scope that aborts only that file.
         self._unit_scopes: dict[str, tuple[str, anyio.CancelScope]] = {}
         # One durability backend: the file journal (one JSON document per job), or the

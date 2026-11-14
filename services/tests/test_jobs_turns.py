@@ -300,6 +300,30 @@ async def test_a_dialogue_asks_one_question_at_a_time(tmp_path: Path) -> None:
     assert [event.text for event in events if isinstance(event, UserMessage)] == ["первый"]
 
 
+async def test_a_buffered_answer_holds_the_dialogue_like_a_queued_one(tmp_path: Path) -> None:
+    """`POST /ask` answers inside its request, so it leaves no row to refuse a second turn.
+
+    The dialogue is still one question at a time: while the buffered answer runs, a queued
+    turn for the same dialogue is refused, and the refusal ends with the answer — or the
+    next question would wait forever on a turn nobody can see.
+    """
+    async with anyio.create_task_group() as tasks:
+        pipeline = await PipelineService.open(_spec(tmp_path), registry=_registry(FakeAnswerer()))
+        chat = ChatService.attach(pipeline, tmp_path / "sessions")
+        registry = await JobRegistry.open(pipeline, tasks, root=tmp_path / "jobs", chat=chat)
+
+        async with registry.inline_turn(LOCAL_PRINCIPAL, "s1"):
+            with pytest.raises(TurnRunning):
+                await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="второй")
+            with pytest.raises(TurnRunning):
+                async with registry.inline_turn(LOCAL_PRINCIPAL, "s1"):
+                    pass
+        # Released: the dialogue is free again, and another dialogue never was blocked.
+        async with registry.inline_turn(LOCAL_PRINCIPAL, "s2"):
+            await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="третий")
+        tasks.cancel_scope.cancel()
+
+
 async def test_an_interrupted_turn_is_closed_and_never_asked_again(tmp_path: Path) -> None:
     """A process that dies owes the journal an ending, not a second question."""
     sessions = tmp_path / "sessions"

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -168,12 +170,19 @@ async def test_a_buffered_question_waits_for_the_turn_in_flight() -> None:
     async def turn_for_session(principal: object, session: str) -> object:
         return SimpleNamespace(id="job-1")
 
+    @asynccontextmanager
+    async def inline_turn(principal: object, session: str) -> AsyncIterator[None]:
+        # The registry's claim: it refuses when the dialogue is already thinking.
+        if await turn_for_session(principal, session) is not None:
+            raise TurnRunning(f"session {session!r} already has a turn in flight")
+        yield
+
     async def no_answer(*args: object, **kwargs: object) -> object:
         asked.append(str(args[1]))
         raise AssertionError("the second question was asked")
 
     state = SimpleNamespace(
-        jobs=SimpleNamespace(turn_for_session=turn_for_session),
+        jobs=SimpleNamespace(turn_for_session=turn_for_session, inline_turn=inline_turn),
         chat=SimpleNamespace(check_session=check_session, ask=no_answer),
     )
 
