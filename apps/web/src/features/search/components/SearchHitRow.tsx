@@ -5,7 +5,10 @@ import type { DocumentRef } from '@/api/queries'
 import type { SearchHit } from '@/api/types'
 import { highlight } from '@/lib/document'
 import { pageLabel } from '@/lib/format'
-import { tidyPassage } from '@/lib/snippet'
+import { windowRows } from '@/lib/page-table'
+import { tidyPassage, withoutTableRows } from '@/lib/snippet'
+
+import { TablePreview } from '@/components/TablePreview'
 
 /** The matched words, marked the way the product marks text: a highlighter sweep. */
 function Snippet({ text, query }: { text: string; query: string }) {
@@ -64,7 +67,16 @@ export function SearchHitRow({
   // The server cut the window from plain text; a hit recorded before it did carries the
   // markup in `snippet`, and `tidyPassage` only repairs the column wrap either way.
   const window = hit.snippet_plain || hit.snippet || hit.text_plain || hit.text
-  const text = useMemo(() => tidyPassage(window), [window])
+  // A window that is a table is drawn as the grid it is, and its rows leave the paragraph:
+  // printing both says the same numbers twice, the second time without their headings. The
+  // heading and the prose around the table stay — they are what the text alone can say.
+  // `table_row` is null on an old server, prose, and a table the parser did not split; all
+  // three take the old path unchanged (ADR-0118).
+  const table = useMemo(() => (hit.table_row ? windowRows(hit.table_row) : []), [hit.table_row])
+  const text = useMemo(
+    () => tidyPassage(table.length > 0 ? withoutTableRows(window) : window),
+    [window, table.length],
+  )
 
   return (
     <li className="row-lift group relative px-4 py-4">
@@ -101,12 +113,21 @@ export function SearchHitRow({
             {file}
           </p>
         ) : null}
+        {table.length > 0 ? (
+          // The grid is the fragment. A row that prints `| 1 · Сыр · 228` beside it would be
+          // the same evidence in the shape this change removed.
+          <div className="mt-2">
+            <TablePreview rows={table} query={marking} />
+          </div>
+        ) : null}
         {/* `pre-line`, not `normal`: the cleaned fragment keeps a line per table row, and
             that line is the only thing that says where one row of numbers ends. A wrapped
             sentence is one line of text and flows as one. */}
-        <p className="prose-text mt-2 whitespace-pre-line break-words">
-          <Snippet text={text} query={marking} />
-        </p>
+        {text ? (
+          <p className="prose-text mt-2 whitespace-pre-line break-words">
+            <Snippet text={text} query={marking} />
+          </p>
+        ) : null}
         {/* A row of a table is not a sentence, and the divider between its cells is not one
             either: «Наименование · Сумма · Арендная плата · 120 000» read as prose is four
             values in a row with nothing saying which column is which. The label says what

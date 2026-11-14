@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SearchHit } from '@/api/types'
@@ -111,5 +111,86 @@ describe('SearchHitRow, on a table', () => {
     render(<SearchHitRow hit={hit()} document={DOC} file={undefined} query="оплата" />)
 
     expect(screen.queryByText('Строка таблицы')).not.toBeInTheDocument()
+  })
+})
+
+describe('SearchHitRow, with a window of table rows on the wire', () => {
+  const WINDOW = {
+    header: ['Период', 'Сумма, руб.', 'Срок оплаты'],
+    rows: [
+      ['Январь 2026', '96 400', '05.02.2026'],
+      ['Февраль 2026', '96 400', '05.03.2026'],
+    ],
+    index: 0,
+    total: 12,
+  }
+  const ROWS_TEXT =
+    '| Период\u00a0·\u00a0Сумма, руб.\u00a0·\u00a0Срок оплаты\n' +
+    '| Январь 2026\u00a0·\u00a096 400\u00a0·\u00a005.02.2026\n' +
+    '| Февраль 2026\u00a0·\u00a096 400\u00a0·\u00a005.03.2026'
+
+  it('draws the rows as a grid instead of a paragraph of dividers', () => {
+    render(
+      <SearchHitRow
+        hit={hit({ table: true, snippet_plain: ROWS_TEXT, table_row: WINDOW })}
+        document={DOC}
+        file={undefined}
+        query="февраль"
+      />,
+    )
+
+    const table = screen.getByRole('table')
+    // The heading is the grid's first row: a number under nothing is the defect this fixes.
+    expect(within(table).getByText('Сумма, руб.')).toBeInTheDocument()
+    // The matched word is marked inside the cell, so the cell's text is in two nodes: the
+    // visible sentence is what a reader reads, and the mark is how the product marks a hit.
+    expect(within(table).getByText('Февраль')).toBeInTheDocument()
+    expect(table.textContent).toContain('2026')
+    // No line of `| …` is printed beside it: the same evidence twice is worse than once.
+    expect(screen.queryByText(/^\|\s/u)).toBeNull()
+  })
+
+  it('keeps the prose that stood around the table', () => {
+    // A window can hold the heading above the table and the sentence after it; only the
+    // rows belong to the grid.
+    const mixed =
+      'Арендная плата по договору\n' +
+      '| Период\u00a0·\u00a0Сумма\n' +
+      '| Январь\u00a0·\u00a096 400\n' +
+      'Оплата до 5-го числа'
+    render(
+      <SearchHitRow
+        hit={hit({ table: true, snippet_plain: mixed, table_row: WINDOW })}
+        document={DOC}
+        file={undefined}
+        query=""
+      />,
+    )
+
+    // The two prose lines stay, and the `| ` rows between them are gone. `textContent`
+    // because `pre-line` keeps a newline between the lines, so they are separate nodes.
+    const prose = screen.getByText(
+      (_, node) =>
+        node?.tagName === 'P' &&
+        (node.textContent ?? '').includes('Арендная плата по договору') === true,
+    )
+    expect(prose.textContent).toContain('Оплата до 5-го числа')
+    expect(prose.textContent).not.toContain('| ')
+  })
+
+  it('keeps the old text exactly when the server sent no window', () => {
+    // An old server, prose, or a table the parser did not split: `table_row` is null and
+    // the row must look the way it looked before this change.
+    render(
+      <SearchHitRow
+        hit={hit({ table: true, snippet_plain: ROWS_TEXT, table_row: null })}
+        document={DOC}
+        file={undefined}
+        query=""
+      />,
+    )
+
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.getByText(/Срок оплаты/u)).toBeInTheDocument()
   })
 })
