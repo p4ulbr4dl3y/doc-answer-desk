@@ -223,22 +223,28 @@ class ChatService:
         except OcrRagError as exc:
             await self.close_turn(session_id, question.seq, type(exc).__name__)
             raise
-        await self._journal_steps(session_id, events)
-        recorded = await self._log.append(
-            session_id,
-            AssistantMessage(
-                text=answer.text,
-                citations=answer.citations,
-                body=answer.body,
-                # A completed answer must keep the identity of its own question even
-                # when concurrent turns interleave in this append-only journal. Store it
-                # in the existing attrs envelope so old journal readers remain compatible.
-                attrs={**answer.attrs, "ocrrag.question_seq": str(question.seq)},
-                grounding=answer.grounding,
-                refused=answer.refused,
-                escalation=answer.escalation,
-            ),
-        )
+        try:
+            await self._journal_steps(session_id, events)
+            recorded = await self._log.append(
+                session_id,
+                AssistantMessage(
+                    text=answer.text,
+                    citations=answer.citations,
+                    body=answer.body,
+                    # A completed answer must keep the identity of its own question even
+                    # when concurrent turns interleave in this append-only journal. Store
+                    # it in the existing attrs envelope so old readers stay compatible.
+                    attrs={**answer.attrs, "ocrrag.question_seq": str(question.seq)},
+                    grounding=answer.grounding,
+                    refused=answer.refused,
+                    escalation=answer.escalation,
+                ),
+            )
+        except OcrRagError as exc:
+            # The answer could not be written even though it exists. The turn is over
+            # anyway: a question whose ending is missing waits forever on every reload.
+            await self.close_turn(session_id, question.seq, type(exc).__name__)
+            raise
         if on_recorded is not None:
             on_recorded(question.seq, recorded.seq)
         return answer

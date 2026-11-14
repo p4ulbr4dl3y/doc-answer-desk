@@ -45,6 +45,7 @@ from ocrrag_services.jobs import (
     UnitState,
 )
 from ocrrag_services.jobs.store import FileLedger
+from ocrrag_services.jobs.turns import WATCH_BUFFER
 from ocrrag_session_jsonl import AssistantMessage, SessionLog, UserMessage
 
 SPEC = """
@@ -152,7 +153,9 @@ async def test_a_failed_turn_says_so_in_the_dialogue(tmp_path: Path) -> None:
 
     assert settled.state is JobState.failed
     assert settled.error == "TransientError: model is down"
-    assert settled.turn_closed is True
+    # Not claimed here: the registry only asserts "closed" where it saw the ending written,
+    # and a turn that fails while writing that ending must be left for the orphan pass.
+    assert settled.turn_closed is False
     events = await _events(sessions, "s1")
     assert sum(isinstance(event, UserMessage) for event in events) == 1
     assert isinstance(events[-1], AssistantMessage)
@@ -175,7 +178,10 @@ async def test_a_cancelled_turn_is_closed_and_the_question_stays_once(tmp_path: 
         tasks.cancel_scope.cancel()
 
     assert settled.state is JobState.cancelled
-    assert settled.turn_closed is True
+    assert settled.turn_closed is False
+    # Nobody is left listening to a turn that is over: a watch kept here would leak a
+    # buffer per turn, and a follower that joined it would wait for frames forever.
+    assert registry.watch(job.id) is None
     events = await _events(sessions, "s1")
     assert sum(isinstance(event, UserMessage) for event in events) == 1
     assert isinstance(events[-1], AssistantMessage)
@@ -309,6 +315,25 @@ def test_a_follower_that_arrives_late_is_told_what_it_missed() -> None:
     assert text == "В акте сказано"
     watch.publish(AnswerDelta(text=" это."))
     assert live.receive_nowait() == AnswerDelta(text=" это.")
+
+
+def test_a_follower_that_cannot_keep_up_learns_that_its_stream_ended() -> None:
+    """A dropped follower is closed, not abandoned: the answer is waiting in the journal.
+
+    Discarding the sender and leaving the receiver open is a follower whose `async for`
+    never ends — the response hangs with the answer already on disk.
+    """
+    watch = TurnWatch()
+    _, _, live = watch.join()
+    for _ in range(WATCH_BUFFER + 1):
+        watch.publish(AnswerDelta(text="."))
+
+    async def drain() -> list[ProgressEvent]:
+        return [event async for event in live]
+
+    seen = anyio.run(drain)
+    assert watch.finished is False, "the turn is still running; only this follower is gone"
+    assert len(seen) == WATCH_BUFFER
 
 
 def test_a_late_follower_does_not_get_a_second_copy_of_a_long_answer() -> None:

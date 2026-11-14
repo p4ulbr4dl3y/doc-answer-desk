@@ -148,6 +148,41 @@ def test_stopping_a_dialogue_nothing_is_waiting_for_is_not_an_error(tmp_path: Pa
     assert attached.json()["error"]["code"] == "NotFound"
 
 
+@pytest.mark.anyio
+async def test_a_buffered_question_waits_for_the_turn_in_flight() -> None:
+    """One dialogue, one answer: the transport does not change the rule.
+
+    `POST /ask` waits for its answer instead of queueing, but the dialogue it writes to
+    may already be thinking. Two answers interleaved in one journal is the defect, and a
+    second transport is not a licence for it.
+    """
+    from ocrrag_api.ask_schemas import AskRequest
+    from ocrrag_api.routes.ask import ask
+    from ocrrag_services.jobs import TurnRunning
+
+    asked: list[str] = []
+
+    async def check_session(principal: object, session: str) -> None:
+        return None
+
+    async def turn_for_session(principal: object, session: str) -> object:
+        return SimpleNamespace(id="job-1")
+
+    async def no_answer(*args: object, **kwargs: object) -> object:
+        asked.append(str(args[1]))
+        raise AssertionError("the second question was asked")
+
+    state = SimpleNamespace(
+        jobs=SimpleNamespace(turn_for_session=turn_for_session),
+        chat=SimpleNamespace(check_session=check_session, ask=no_answer),
+    )
+
+    with pytest.raises(TurnRunning):
+        await ask.fn(AskRequest(query="а когда", session="s1"), LOCAL_PRINCIPAL, state)  # type: ignore[arg-type]
+
+    assert asked == []
+
+
 def test_a_foreign_dialogue_cannot_be_stopped_or_watched(tmp_path: Path) -> None:
     """A stranger sees no turn and cannot stop one: `false` and 404, never a 403 oracle."""
     with _token_client(tmp_path) as client:
@@ -407,6 +442,82 @@ async def test_a_reloaded_screen_hears_the_steps_it_missed() -> None:
     completed = seen[-1]
     assert isinstance(completed, AnswerCompleted)
     assert completed.answer.text == "В акте подписано."
+
+
+@pytest.mark.anyio
+async def test_a_turn_running_on_another_node_is_followed_through_the_ledger() -> None:
+    """No local watch means no live frames, not an endless wait (ADR-0117).
+
+    The turn was admitted here but claimed by a worker elsewhere: this process has no
+    watch to read, so the ledger is the only thing that says the turn is over, and the
+    journal is the only thing that says what it answered.
+    """
+    from ocrrag_services import AssistantMessage
+    from ocrrag_services.jobs import JobState
+
+    ending = AssistantMessage(text="В акте подписано.", attrs={"ocrrag.question_seq": "3"})
+    state = SimpleNamespace(
+        jobs=_WatchJobs(
+            None, SimpleNamespace(turn_question_seq=3, state=JobState.done, error=None)
+        ),
+        chat=SimpleNamespace(last_ending=_ending(ending)),
+    )
+
+    seen = []
+    with anyio.fail_after(5):
+        await _follow(state, LOCAL_PRINCIPAL, "s1", "job-1", seen.append)  # type: ignore[arg-type]
+
+    assert [type(event).__name__ for event in seen] == ["AnswerCompleted"]
+
+
+@pytest.mark.anyio
+async def test_a_follower_whose_frames_stopped_waits_for_the_ledger() -> None:
+    """A slow follower is dropped, and a dropped follower must still hear the ending.
+
+    Its stream closes while the turn is still running here. Ending the response there
+    would lose the answer silently; the ledger is what it falls back on.
+    """
+    from ocrrag_services import AssistantMessage
+    from ocrrag_services.jobs import JobState, TurnWatch
+
+    class _SlowJobs(_WatchJobs):
+        """A watch that never finishes, over a turn that ends on the second look."""
+
+        def __init__(self, watch: object) -> None:
+            super().__init__(watch, None)
+            self.looks = 0
+
+        async def get(self, job_id: str) -> object:
+            self.looks += 1
+            running = SimpleNamespace(turn_question_seq=3, state=None, error=None)
+            done = SimpleNamespace(turn_question_seq=3, state=JobState.done, error=None)
+            return running if self.looks < 2 else done
+
+    ending = AssistantMessage(text="В акте подписано.", attrs={"ocrrag.question_seq": "3"})
+    watch = TurnWatch()
+    jobs = _SlowJobs(watch)
+    jobs._job = None
+    state = SimpleNamespace(
+        jobs=jobs,
+        chat=SimpleNamespace(last_ending=_ending(ending)),
+    )
+    # The follower's stream ends the way a dropped one does: the watch filled its buffer
+    # and closed it, while the turn it belongs to is still running.
+    from ocrrag_services.jobs.turns import WATCH_BUFFER
+
+    assert watch.join()[2] is not None
+    for _ in range(WATCH_BUFFER + 1):
+        watch.publish(AnswerDelta(text="."))
+
+    seen = []
+    with anyio.fail_after(5):
+        await _follow(state, LOCAL_PRINCIPAL, "s1", "job-1", seen.append)  # type: ignore[arg-type]
+
+    assert watch.finished is False
+    # The frames it did hold are forwarded, and the ending comes from the journal.
+    assert {type(event).__name__ for event in seen[:-1]} == {"AnswerDelta"}
+    assert isinstance(seen[-1], AnswerCompleted)
+    assert seen[-1].answer.text == "В акте подписано."
 
 
 def _ending(message: object):  # type: ignore[no-untyped-def]

@@ -295,10 +295,15 @@ export function useLiveAsk() {
       } catch (cause) {
         if (inFlight.current !== controller) return null
         if (options.quietNotFound && cause instanceof ApiError && cause.status === 404) {
-          // Nothing is in flight for this dialogue: the journal is the answer, and a
-          // screen that opened a question it does not own must not shout about it.
+          // Nothing is in flight for this dialogue. The journal is the answer — but it may
+          // have been read before the turn's ending was written, and this screen does not
+          // poll: one refetch here is what turns «Ответ не получен» into the answer that
+          // is already on disk.
           setLive(null)
           setPending(false)
+          if (body.session) {
+            void client.invalidateQueries({ queryKey: sessionKeys.one(body.session) })
+          }
           return null
         }
         if (isCancelled(cause) || (cause instanceof ApiError && cause.code === 'Cancelled')) {

@@ -197,9 +197,11 @@ class JobRegistry(TurnQueue):
         budget = MAX_PENDING_JOBS + (MAX_PENDING_TURNS if turn else 0)
         await self._ledger.admit(job, budget, _pending_count(self._jobs.values()))
         await self._prune()
-        if turn:
-            # Registered before the worker starts: the follower that asked for the turn
-            # attaches to this watch, and the first frames must not land before it exists.
+        if turn and not self._leases:
+            # Registered before the worker starts, but only where the turn will actually
+            # run: a watch belongs to the node whose process emits the frames. On a
+            # cluster another node may claim the turn, and a local watch would then never
+            # be fed and never be closed, which is a follower waiting forever.
             self._watches[job.id] = TurnWatch()
         if self._leases:
             self._wake.set()
@@ -328,7 +330,15 @@ class JobRegistry(TurnQueue):
             # A job cancelled while it waited for the lock never starts. In Postgres mode
             # the claim path hands over an already-`running` row, so it skips the guard.
             if not claimed and job.state is not JobState.queued:
+                # Cancelled while it waited for the lock: nothing runs. A follower has to
+                # hear that, or it waits for frames that will never come.
+                self._close_watch(job.id)
                 return
+            if job.turn is not None:
+                # The claim path (another node's admission, or a restart's restoration)
+                # arrives here without a watch: the follower on *this* node listens to the
+                # ledger instead, and the one that can see frames gets this one.
+                self._watches.setdefault(job.id, TurnWatch())
             with anyio.CancelScope() as scope:
                 self._scopes[job.id] = scope
                 try:
@@ -391,9 +401,13 @@ class JobRegistry(TurnQueue):
                         self._jobs.pop(job.id, None)
                     # A follower reads the frames it holds and then its stream ends; the
                     # answer itself is already in the dialogue journal.
-                    watch = self._watches.pop(job.id, None)
-                    if watch is not None:
-                        watch.finish()
+                    self._close_watch(job.id)
+
+    def _close_watch(self, job_id: str) -> None:
+        """End every follower of this turn: the frames are done, the answer is journaled."""
+        watch = self._watches.pop(job_id, None)
+        if watch is not None:
+            watch.finish()
 
     async def _ingest(self, job: Job) -> None:
         """One job at a time: an ingest reads documents, a turn asks a question."""

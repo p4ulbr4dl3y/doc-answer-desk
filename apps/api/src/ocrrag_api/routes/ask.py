@@ -32,7 +32,7 @@ from ocrrag_core import (
     StoreFilter,
 )
 from ocrrag_services import AssistantMessage, ChatService, Principal
-from ocrrag_services.jobs import TERMINAL_STATES, Job
+from ocrrag_services.jobs import TERMINAL_STATES, Job, TurnRunning
 from ocrrag_services.use_cases.checks import check_query
 
 from ..ask_schemas import AskRequest, AskResponse, TurnStopRequest, TurnStopResponse
@@ -106,7 +106,8 @@ async def ask(
 
     A dialogue still gets its ending in the journal — the use case closes a failed or
     cancelled turn — but a caller that waits for the answer has no way to lose it, so
-    there is no reason to queue it.
+    there is no reason to queue it. It does have to respect the queue's one rule: a
+    dialogue asks one question at a time, whichever transport the second one arrives on.
     """
     flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
     escalate = data.escalation == "auto"
@@ -117,6 +118,12 @@ async def ask(
         question_seq, message_seq = question, message
 
     if data.session:
+        await _check_preconditions(state.chat, principal, data.session)
+        # Waiting for the answer here does not make it a different kind of turn: the
+        # dialogue may already be thinking, and two answers interleaved in one journal is
+        # exactly what the queued transport refuses.
+        if await state.jobs.turn_for_session(principal, data.session) is not None:
+            raise TurnRunning(f"session {data.session!r} already has a turn in flight")
         answer = await state.chat.ask(
             principal,
             data.session,
@@ -306,10 +313,28 @@ async def _follow(
             sink(event)
         if text:
             sink(AnswerDelta(text=text))
-        async for event in live:
-            # The model's last word is not the record: the journal write is.
-            if not isinstance(event, AnswerCompleted):
-                sink(event)
+        async with anyio.create_task_group() as tg:
+
+            async def drain() -> None:
+                async for event in live:
+                    # The model's last word is not the record: the journal write is.
+                    if not isinstance(event, AnswerCompleted):
+                        sink(event)
+                if not watch.finished:
+                    # The frames ended because this follower was too slow to keep up, not
+                    # because the turn ended. The ledger is the remaining witness, and the
+                    # journal already holds whatever the model said in the meantime.
+                    await _await_settled(state, job_id)
+                tg.cancel_scope.cancel()
+
+            async def witness() -> None:
+                # A process that dies mid-turn never closes its watch. The ledger is what
+                # tells this follower the turn is over, whichever process ran it.
+                await _await_settled(state, job_id)
+                tg.cancel_scope.cancel()
+
+            tg.start_soon(drain)
+            tg.start_soon(witness)
     else:
         await _await_settled(state, job_id)
     job = await state.jobs.get(job_id)

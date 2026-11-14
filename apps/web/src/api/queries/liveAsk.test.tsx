@@ -276,10 +276,12 @@ describe('a turn joined after a reload', () => {
     expect(result.current.live?.startedAt).toBe(askedAt)
   })
 
-  it('says nothing when no turn is in flight', async () => {
+  it('says nothing when no turn is in flight, and re-reads the journal once', async () => {
     stream.status = 404
+    const client = freshClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
 
-    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(client) })
     await act(async () => {
       await result.current.attach('s1', 'сроки оплаты')
     })
@@ -289,5 +291,9 @@ describe('a turn joined after a reload', () => {
     expect(result.current.live).toBeNull()
     expect(result.current.error).toBeNull()
     expect(result.current.pending).toBe(false)
+    // …but the journal may have been read before the turn wrote its ending, and this
+    // screen does not poll: one refetch is the difference between the answer and a
+    // dialogue that says it never came.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.one('s1') })
   })
 })

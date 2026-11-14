@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionScreen } from './SessionScreen'
 
 const state = vi.hoisted(() => ({
+  sessionId: 'session-1',
   live: null as unknown,
   shown: [] as unknown[],
   /** The dialogues this screen asked to rejoin, the question, and when it was asked. */
@@ -12,7 +13,7 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('@tanstack/react-router', () => ({
-  useParams: () => ({ sessionId: 'session-1' }),
+  useParams: () => ({ sessionId: state.sessionId }),
   useSearch: () => ({}),
   useNavigate: () => () => undefined,
 }))
@@ -150,6 +151,7 @@ function message(
 }
 
 beforeEach(() => {
+  state.sessionId = 'session-1'
   state.attached = []
 })
 
@@ -182,6 +184,25 @@ describe('SessionScreen', () => {
     render(<SessionScreen />)
 
     expect(state.attached).toEqual([])
+  })
+
+  it('joins the next dialogue even when its question has the same number', () => {
+    state.live = null
+    state.shown = [message(4, 'user', QUESTION)]
+    const { rerender } = render(<SessionScreen />)
+    expect(state.attached).toHaveLength(1)
+
+    // A command-palette jump reuses this route without remounting, and every dialogue
+    // numbers its own messages: remembering the join by sequence alone would skip the
+    // second dialogue's turn and leave it on screen as an unanswered question.
+    state.sessionId = 'session-2'
+    state.shown = [message(4, 'user', 'а сколько стоит сыр?')]
+    rerender(<SessionScreen />)
+
+    expect(state.attached).toEqual([
+      ['session-1', QUESTION, Date.parse('2026-11-14T09:00:00Z')],
+      ['session-2', 'а сколько стоит сыр?', Date.parse('2026-11-14T09:00:00Z')],
+    ])
   })
 
   it('still calls a dialogue with no turn and no journal empty', () => {

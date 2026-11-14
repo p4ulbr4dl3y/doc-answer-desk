@@ -82,6 +82,12 @@ dod:
 | `one-turn-per-dialogue` | `test_a_dialogue_asks_one_question_at_a_time` |
 | `interrupted-turn-is-closed-not-replayed` | `test_an_interrupted_turn_is_closed_and_not_asked_again` |
 | `foreign-turn-is-not-stoppable` | `test_a_foreign_dialogue_cannot_be_stopped_or_watched` |
+| `a-follower-survives-a-missing-watch` | `test_a_turn_running_on_another_node_is_followed_through_the_ledger`, `test_a_follower_whose_frames_stopped_waits_for_the_ledger` |
+| `a-slow-follower-is-told-its-stream-ended` | `test_a_follower_that_cannot_keep_up_learns_that_its_stream_ended` |
+| `a-turn-that-cannot-write-its-answer-is-still-closed` | `test_a_failed_turn_says_so_in_the_dialogue` |
+| `one-question-at-a-time-on-every-transport` | `test_a_buffered_question_waits_for_the_turn_in_flight` |
+| `a-reload-refetches-the-journal-once` | `liveAsk.test.tsx: says nothing when no turn is in flight, and re-reads the journal once` |
+| `the-join-is-remembered-per-dialogue` | `SessionScreen.test.tsx: joins the next dialogue even when its question has the same number` |
 
 ## Что осталось
 
@@ -91,3 +97,22 @@ dod:
   `SessionInfo`, сейчас экран узнаёт о ходе, только открыв диалог.
 - Старый встроенный поток для хода с диалогом удалён; `POST /ask` (без стрима) для
   сессионного вопроса теперь буферизует тот же ход.
+
+## Известные дефекты (разведка 2026-11-14)
+
+Найдены разведкой по коду, не исправлены — нужны отдельные задачи:
+
+- **pg: один ход на диалог держится только на process-local lock** (`turns.py:244`):
+  `pg.admit` не проверяет `session_id`, две реплики API принимают два хода. Нужен
+  уникальный частичный индекс по активным `kind=ask`.
+- **pg: sweeper не закрывает журнал хода** (`cluster.py:55`): после `reset_interrupted`
+  вопрос остаётся без окончания до рестарта процесса с `chat=`.
+- **`_close_orphan_turns` читает не весь леджер** (`turns.py:335`, `MAX_JOBS=100`).
+- **Кросс-нодовый подписчик не видит шагов**: реплея из журнала нет, только `AnswerCompleted`.
+- **`admit` без компенсации**: отказ `forget_overflow` после вставки оставляет ход в очереди
+  при 500 у клиента.
+- **Frontend**: `'stopped'` кладётся поверх уже пришедшего ответа; «Повторить» у
+  присоединённого хода отправляет attach-body без `k`/документов/эскалации; после reload в
+  глубоком проходе теряется `firstRefusal`; реплей режет голову на 4000 символов (дырка в
+  середине превью); часы глубокого прохода после reload стартуют с нуля; `role="status"` не
+  объявляет смену стадии.

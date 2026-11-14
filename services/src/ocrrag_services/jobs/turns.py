@@ -105,14 +105,23 @@ class TurnWatch:
         """Join the live edge only: a caller that does not need the part it missed."""
         return self.join()[2]
 
+    @property
+    def finished(self) -> bool:
+        """Whether the turn itself is over here, as opposed to this follower being gone."""
+        return self._finished
+
     def publish(self, event: ProgressEvent) -> None:
         self._remember(event)
         for send in tuple(self._subscribers):
             try:
                 send.send_nowait(event)
             except (anyio.WouldBlock, anyio.ClosedResourceError, anyio.BrokenResourceError):
-                # Slow or gone: stop feeding this one instead of failing the turn.
+                # Slow or gone: stop feeding this one instead of failing the turn. The
+                # stream is closed, not abandoned: a follower that is dropped must be able
+                # to tell "my frames ended" from "the turn ended", and wait on the ledger
+                # for the answer the journal already holds.
                 self._subscribers.discard(send)
+                send.close()
 
     def _remember(self, event: ProgressEvent) -> None:
         """Keep the part of the turn a late follower cannot get from anywhere else."""
@@ -184,9 +193,10 @@ async def run_turn(registry: JobRegistry, job: Job) -> None:
             on_question=question,
         )
     except BaseException:
-        # The use case closed the journal turn with the reason it failed; recording that
-        # here means the next startup does not look for an ending that already exists.
-        job.turn_closed = job.turn_question_seq > 0
+        # The use case closes the journal turn with the reason it failed, but it can also
+        # fail while writing that very ending. Inferring "closed" from a recorded question
+        # would then leave a turn that waits forever, because the orphan pass trusts this
+        # flag. Leaving it false costs one idempotent `close_turn` at the next startup.
         raise
     finally:
         live = registry.watch(job.id)

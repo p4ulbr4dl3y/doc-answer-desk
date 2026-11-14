@@ -126,14 +126,20 @@ export function SessionScreen() {
    * journal and nothing after it: that is not a failed turn, it may still be queued, so
    * the screen joins it instead of asking again. A `404` says nothing is in flight, and
    * the notice under the question takes over.
+   *
+   * The attempt is remembered per question, not per screen: a dialogue reached from the
+   * command palette reuses this route without remounting, and sequences restart at one in
+   * every dialogue, so the wrong memory would either skip the join or repeat it forever.
    */
-  const attachTried = useRef<number | null>(null)
+  const attachTried = useRef<string | null>(null)
   const attach = ask.attach
   useEffect(() => {
     if (incomingQuery || ask.pending || ask.live) return
     const tail = turns.messages.at(-1)
-    if (!tail || tail.role !== 'user' || attachTried.current === tail.seq) return
-    attachTried.current = tail.seq
+    if (!tail || tail.role !== 'user') return
+    const key = `${sessionId}:${tail.seq}`
+    if (attachTried.current === key) return
+    attachTried.current = key
     // The question's own timestamp is when the wait began: the clock is the turn's, not
     // this screen's, so a reload resumes the wait where it was rather than at zero.
     const startedAt = Date.parse(tail.ts)
