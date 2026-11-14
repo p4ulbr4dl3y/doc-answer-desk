@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { LiveTurn } from '@/api/queries'
-import type { SessionMessage } from '@/api/types'
+import type { Citation, SessionMessage } from '@/api/types'
 
 import { ChatMessages, LiveAnswer } from './Chat'
 
@@ -357,6 +357,52 @@ describe('LiveAnswer and a turn joined after a reload', () => {
       screen.getByRole('button', { name: 'Повторить' }).click()
     })
     expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('LiveAnswer renders the answer the server laid out', () => {
+  it('draws the body that arrived, not a second reading of the log', () => {
+    // The log carries the id and the body is what the server decided to show. Reading the
+    // log again while the turn is live drew a source the journal record would not have:
+    // one turn, two layouts, depending on whether the page had been reloaded.
+    const chunk = '3f9c1d2e7b6a4c50'
+    const citation: Citation = {
+      document_id: 'doc-1',
+      chunk_id: chunk,
+      claim: 'Срок аренды 3 года.',
+      document_title: 'Договор аренды',
+      page_count: 5,
+      page_from: 5,
+      page_to: 5,
+      snippet: 'срок аренды 3 года',
+      source: 'upload:договор.pdf',
+      block_ids: [],
+    }
+    showLive(
+      liveTurn({
+        text: `Срок аренды 3 года [${chunk}].`,
+        phase: 'done',
+        messageSeq: 5,
+        questionSeq: 2,
+        answer: {
+          namespace: 'default',
+          session: 's1',
+          message_seq: 5,
+          question_seq: 2,
+          answer: {
+            text: `Срок аренды 3 года [${chunk}].`,
+            body: [{ kind: 'text', number: 0, text: 'Срок аренды 3 года.' }],
+            citations: [citation],
+            grounding: 'answerer',
+            steps: [],
+            truncated: false,
+          },
+        },
+      }),
+    )
+
+    expect(screen.getByText('Срок аренды 3 года.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Открыть источник 1' })).not.toBeInTheDocument()
   })
 })
 

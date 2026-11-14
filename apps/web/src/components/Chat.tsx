@@ -222,6 +222,10 @@ export function LiveAnswer({
       {text ? (
         <Answer
           text={text}
+          // The answer that arrived is laid out by the server (ADR-0078); only the words still
+          // streaming have no layout yet. Re-parsing the log after the answer landed would
+          // read the same turn two ways: once live, once again after a reload.
+          body={answer?.body ?? []}
           citations={answer?.citations ?? []}
           documents={documents}
           onSelect={onSelect}
