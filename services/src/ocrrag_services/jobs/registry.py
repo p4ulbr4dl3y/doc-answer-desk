@@ -1,10 +1,10 @@
-"""The queue and the worker: admission, cancellation, retry and one job at a time.
+"""The queue and the worker: admission, cancellation, retry and one job per lane at a time.
 
 OCR costs seconds per page, so `POST /ingest` cannot run inside a request. Jobs are
 durable (`jobs_store`: one versioned JSON document per job, or the `jobs` table behind
-`OCRAG_JOBS_BACKEND=pg`), one worker runs per node at a time, and the next process —
-or, in Postgres mode, any replica — picks up what was queued or running. One node, one
-worker, no broker (ADR-0018, ADR-0033). In Postgres mode a claim is
+`OCRAG_JOBS_BACKEND=pg`), a node runs one ingest and one turn at a time, and the next
+process — or, in Postgres mode, any replica — picks up what was queued or running. One
+node, one worker per lane, no broker (ADR-0018, ADR-0033). In Postgres mode a claim is
 `FOR UPDATE SKIP LOCKED` with a 30 s lease the writer heartbeats; a node that lost its
 lease can no longer write the row, and `MAX_PENDING_JOBS` is counted across the cluster.
 """
@@ -68,7 +68,7 @@ def _pending_count(jobs: Iterable[Job]) -> int:
 
 
 class JobRegistry(TurnQueue):
-    """Jobs live in memory and are journalled to disk; the lock makes ingest sequential."""
+    """Jobs live in memory and are journalled to disk; a lock per lane makes each sequential."""
 
     def __init__(
         self,
@@ -84,7 +84,7 @@ class JobRegistry(TurnQueue):
         # Where a queued turn writes its answer; `None` on a node that only ingests.
         self._chat = chat
         self._jobs: dict[str, Job] = {}
-        self._lock = anyio.Lock()
+        self._lanes = (anyio.Lock(), anyio.Lock())  # ingest, turns: one of each at a time
         # Turns are serialized per dialogue, not per queue: this one lock guards the
         # "does this dialogue already have a turn" question and the submit behind it.
         self._turn_lock = anyio.Lock()
@@ -339,7 +339,7 @@ class JobRegistry(TurnQueue):
         return tuple(owned[:MAX_JOBS])
 
     async def _run(self, job: Job, *, claimed: bool = False) -> None:
-        async with self._lock:
+        async with self._lanes[job.turn is not None]:
             # A job cancelled while it waited for the lock never starts. In Postgres mode
             # the claim path hands over an already-`running` row, so it skips the guard.
             if not claimed and job.state is not JobState.queued:
@@ -423,7 +423,7 @@ class JobRegistry(TurnQueue):
             watch.finish()
 
     async def _ingest(self, job: Job) -> None:
-        """One job at a time: an ingest reads documents, a turn asks a question."""
+        """One job per lane at a time: an ingest reads documents, a turn asks a question."""
         if job.turn is not None:
             await run_turn(self, job)
             return

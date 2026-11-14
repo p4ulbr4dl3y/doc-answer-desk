@@ -9,7 +9,7 @@ import { defineConfig } from 'vitest/config'
 // Litestar process, so the client never needs CORS or an absolute base URL. The regex is
 // explicit because the SPA owns the rest of the URL space (`/chat`, `/corpus`, `/queue`).
 const API_PATHS =
-  /^\/(v1\/)?(ask|auth|audit|search|ingest|jobs|documents|sources|sessions|keys|info|me|healthz|readyz|schema)/
+  /^\/(v1\/)?(ask|audit|auth|search|ingest|jobs|documents|sources|sessions|feedback|error-reports|keys|info|me|healthz|readyz|schema)(\/|$)/
 const apiTarget = process.env.OCRAG_API ?? 'http://127.0.0.1:8000'
 
 /**

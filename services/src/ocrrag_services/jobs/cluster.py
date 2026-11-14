@@ -3,7 +3,8 @@
 Kept out of `job_registry` so the god-file gate stays honest. `claim_loop` is what makes
 several replicas one queue: it claims the oldest queued job with `FOR UPDATE SKIP LOCKED`
 (the wake event makes a local insert instant, the poll covers other nodes) and runs one
-job at a time — one worker per node (ADR-0073 §9). `sweep_loop` is the crash path: a job
+ingest and one turn at a time — one worker per node and per lane (ADR-0073 §9,
+ADR-0119 §5). `sweep_loop` is the crash path: a job
 whose lease expired is queued again, a queue that already reached the attempt cap fails
 honestly, and a dialogue turn it gave up (never replayed) is closed in the journal by
 whichever replica can write one. `heartbeat` refreshes a running job's lease and surfaces
@@ -29,26 +30,42 @@ CLAIM_POLL_SECONDS = 2.0
 
 
 async def claim_loop(registry: Any, *, poll_seconds: float = CLAIM_POLL_SECONDS) -> None:
-    """Claim and run queued work, one job at a time.
+    """Claim and run queued work: one lane for ingest, one for dialogue turns.
+
+    One loop claimed the oldest row whatever it was and ran it to the end, so a question
+    asked behind a hundred-page scan waited for the scan — the headroom a turn has at
+    admission (ADR-0117 §6) bought it a place in the queue and nothing else. Each lane
+    now claims only its own kind and runs one job at a time, so a node works on one
+    ingest and one turn at once. A node without a chat service cannot answer, so it does
+    not claim turns at all: they stay queued for a node that can.
 
     `registry` is the `JobRegistry` being served; it is typed as `Any` to keep
     this module free of an import cycle with `job_registry`.
     """
+    async with anyio.create_task_group() as lanes:
+        lanes.start_soon(_claim_lane, registry, False, poll_seconds)
+        if registry._chat is not None:
+            lanes.start_soon(_claim_lane, registry, True, poll_seconds)
+
+
+async def _claim_lane(registry: Any, turns: bool, poll_seconds: float) -> None:
     while True:
         try:
-            job = await registry._ledger.claim_next(LEASE_SECONDS)
+            job = await registry._ledger.claim_next(LEASE_SECONDS, turns=turns)
         except Exception:
-            log.exception("cannot claim the next ingest job")
+            log.exception("cannot claim the next %s job", "turn" if turns else "ingest")
             await anyio.sleep(poll_seconds)
             continue
         if job is not None:
             registry._jobs[job.id] = job
             await registry._run(job, claimed=True)
             continue
-        # anyio's Event has no clear(): arm a fresh one for the next window. A submit
-        # that lands between the claim and the arm sets the old event and is picked up
-        # by the poll instead — a wake is a hint, the poll is the guarantee.
-        registry._wake = anyio.Event()
+        # anyio's Event has no clear(): a spent one is replaced, and both lanes wait on
+        # whichever is current. A submit that lands between the claim and the wait sets
+        # an event nobody holds and is picked up by the poll instead — a wake is a hint,
+        # the poll is the guarantee.
+        if registry._wake.is_set():
+            registry._wake = anyio.Event()
         with anyio.move_on_after(poll_seconds):
             await registry._wake.wait()
 

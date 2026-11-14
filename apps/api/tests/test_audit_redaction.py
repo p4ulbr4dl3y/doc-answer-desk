@@ -62,6 +62,56 @@ def test_redact_scrubs_tokens_dsn_and_authorization() -> None:
     assert redact("plain line without secrets") == "plain line without secrets"
 
 
+DSN = "postgresql://ocrrag_keys:s3cret-pass@db:5432/ocrrag"
+
+
+class _DriverError(Exception):
+    """What a database driver raises: the connection string is part of its message."""
+
+
+def test_an_exception_argument_is_scrubbed_like_a_string(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # F-29: only arguments that were already `str` used to be scrubbed, and the most
+    # common way a secret reaches a log is `log.warning("…: %s", exc)`.
+    install_redaction()
+    logger = logging.getLogger("ocrrag.test.redaction.exc")
+    with caplog.at_level(logging.INFO):
+        logger.warning("keys backend failed: %s", _DriverError(f"connection to {DSN} refused"))
+        logger.warning("opened %(dsn)s", {"dsn": _DriverError(DSN)})
+        logger.warning("pool=%r attempts=%d", {"password": "hunter2"}, 3)
+
+    assert "s3cret-pass" not in caplog.text
+    assert "hunter2" not in caplog.text
+    assert "attempts=3" in caplog.text, "what is not a secret is still logged"
+    assert caplog.text.count("[REDACTED]") == 3
+
+
+def test_a_traceback_is_scrubbed_too(caplog: pytest.LogCaptureFixture) -> None:
+    install_redaction()
+    logger = logging.getLogger("ocrrag.test.redaction.traceback")
+    with caplog.at_level(logging.INFO):
+        try:
+            raise _DriverError(f"connection to {DSN} refused")
+        except _DriverError:
+            logger.exception("cannot open the keys store")
+
+    assert "Traceback" in caplog.text, "the traceback is kept, only the secret goes"
+    assert "_DriverError" in caplog.text
+    assert "s3cret-pass" not in caplog.text
+
+
+def test_arguments_that_do_not_fit_the_format_are_left_to_logging() -> None:
+    # A caller's bug, not the filter's: logging reports it at emit time, and the filter
+    # must not turn that report into an exception inside every logger call.
+    record = logging.LogRecord(
+        "ocrrag.test", logging.WARNING, __file__, 1, "one %s two %s", ("only-one",), None
+    )
+
+    assert RedactionFilter().filter(record) is True
+    assert record.args == ("only-one",)
+
+
 def test_filter_is_installed_once_and_stamps_request_id(caplog: pytest.LogCaptureFixture) -> None:
     install_redaction()
     install_redaction()

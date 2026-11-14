@@ -5,7 +5,7 @@ from __future__ import annotations
 import hmac
 import secrets
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from litestar import Request, Response, get, post
 from litestar.datastructures import State
@@ -13,6 +13,7 @@ from ocrrag_services import Unauthenticated
 
 from ..auth import Authenticator
 from ..openapi import errors
+from ..throttle import charge_failed_auth
 
 SESSION_COOKIE = "ocrrag.refresh"
 CSRF_COOKIE = "ocrrag.csrf"
@@ -65,20 +66,26 @@ async def csrf(request: Request) -> Response[dict[str, str]]:
     return response
 
 
-@post("/auth/refresh", status_code=200, responses=errors(401))
+@post("/auth/refresh", status_code=200, responses=errors(401, 429))
 async def refresh(request: Request, state: State) -> Response[Any]:
-    """Validate a bearer (initial login) or refresh cookie and return it to tab memory."""
+    """Validate a bearer (initial login) or refresh cookie and return it to tab memory.
+
+    This is a public path, so the guard never charges it: every refusal below goes
+    through `_refused`, which spends the caller's failed-authentication budget and
+    answers 429 once it is gone (F-23). Without that this route was the one place a
+    credential could be guessed at the speed of the network.
+    """
     csrf_cookie = request.cookies.get(CSRF_COOKIE, "")
     csrf_header = request.headers.get(CSRF_HEADER, "")
     if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
-        raise Unauthenticated("CSRF validation failed")
+        return _refused(request, state, message="CSRF validation failed", clear=False)
 
     scheme, _, supplied = request.headers.get("authorization", "").partition(" ")
     token = supplied.strip() if scheme.lower() == "bearer" else ""
     if not token:
         token = request.cookies.get(SESSION_COOKIE, "")
     if not token:
-        return _unauthorized(request)
+        return _refused(request, state)
 
     authenticator: Authenticator = state.authenticator
     try:
@@ -87,7 +94,7 @@ async def refresh(request: Request, state: State) -> Response[Any]:
         key_id = getattr(request.state, "key_id", None)
         if key_id is not None:
             state.keyring.count_refusal(key_id)
-        return _unauthorized(request)
+        return _refused(request, state)
 
     expiry: datetime | None = getattr(request.state, "auth_expires_at", None)
     max_age = REFRESH_MAX_AGE_S
@@ -101,11 +108,50 @@ async def refresh(request: Request, state: State) -> Response[Any]:
     return response
 
 
-def _unauthorized(request: Request) -> Response[Any]:
+@post("/auth/logout", status_code=204, responses=errors(429))
+async def logout(request: Request, state: State) -> Response[None]:
+    """End the browser session: expire the refresh cookie this origin holds.
+
+    Without this route "sign out" was a client-side gesture: the tab forgot its key, the
+    cookie lived on for up to ninety days, and the next page load traded it for the key
+    again (F-25). No credential is required — a tab that already lost its key must still
+    be able to sign out, and the only thing a caller can do here is drop its own cookie —
+    and no CSRF token either: a forged call signs the reader out and nothing more, while
+    a sign-out that fails because a helper cookie expired leaves the session alive. The
+    key itself is not revoked: it is the reader's API key and may be in use elsewhere;
+    revoking is `DELETE /keys/{id}`.
+
+    The call is charged to the address's `auth` budget like a failed sign-in, so a
+    public route that writes a journal row cannot be driven at the speed of the network.
+    """
+    refusal = charge_failed_auth(request, state.limiter)
+    if refusal is not None:
+        # The 429 carries its own status and envelope; only the declared success is empty.
+        return cast("Response[None]", refusal)
+    response: Response[None] = Response(
+        None, status_code=204, headers={"Cache-Control": "no-store"}
+    )
+    _clear_cookie(response, SESSION_COOKIE)
+    response.delete_cookie(key=CSRF_COOKIE, path="/")
+    return response
+
+
+def _refused(
+    request: Request,
+    state: State,
+    *,
+    message: str = "a valid key is required",
+    clear: bool = True,
+) -> Response[Any]:
+    """The 401 of a failed sign-in, or the 429 that replaces it once the budget is spent."""
+    throttled = charge_failed_auth(request, state.limiter)
+    if throttled is not None:
+        return throttled
     response = Response(
-        {"error": {"code": "Unauthenticated", "message": "a valid key is required"}},
+        {"error": {"code": "Unauthenticated", "message": message}},
         status_code=401,
         headers={"WWW-Authenticate": "Bearer"},
     )
-    _clear_cookie(response, SESSION_COOKIE)
+    if clear:
+        _clear_cookie(response, SESSION_COOKIE)
     return response

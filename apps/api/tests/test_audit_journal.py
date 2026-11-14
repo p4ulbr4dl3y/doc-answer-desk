@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from litestar.testing import TestClient
 from ocrrag_api import AuthSettings, create_app
+from ocrrag_api.audit import _match
 from ocrrag_core import Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
@@ -22,6 +23,7 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
+from ocrrag_services.audit import AuditEntry, AuditFailure
 
 SPEC = """
 version: "2"
@@ -194,3 +196,101 @@ def test_unauthorized_answer_still_carries_request_id(
         refused = client.get("/v1/documents", headers={"Authorization": "Bearer wrong"})
         assert refused.status_code == 401
         assert refused.headers.get("x-request-id"), "refusals are traceable too"
+
+
+class _RefusingJournal:
+    """Profile B with its database gone: every write raises, as `PgAuditStore` does."""
+
+    def __init__(self) -> None:
+        self.attempts = 0
+
+    async def append(self, entry: AuditEntry) -> None:
+        self.attempts += 1
+        raise AuditFailure("operations journal write failed: OperationalError")
+
+    async def list(self, **_: object) -> list[AuditEntry]:
+        return []
+
+    async def aclose(self) -> None:
+        return None
+
+
+def test_a_refused_audit_row_fails_the_request_before_any_byte_leaves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # ADR-0074 §8, profile B: an operation the journal cannot record is not served. The
+    # row used to be written after the body, so the caller already had the answer.
+    with _client(tmp_path, monkeypatch) as client:
+        journal = _RefusingJournal()
+        client.app.state.audit = journal
+
+        refused = client.post("/v1/search", json={"query": "акт"}, headers=_bearer())
+
+        assert refused.status_code == 503, refused.text
+        assert refused.headers["retry-after"].isdigit()
+        assert refused.headers.get("x-request-id"), "the refusal is traceable"
+        assert refused.json()["error"]["code"] == "AuditFailure"
+        assert "hits" not in refused.text, "the answer itself is withheld"
+        assert journal.attempts == 1
+
+        # The connection survives: the next request on it is answered, not reset.
+        assert client.get("/v1/healthz").status_code == 200
+        # Routes the journal ignores do not depend on it.
+        assert client.get("/v1/jobs", headers=_bearer()).status_code == 200
+        assert journal.attempts == 1
+
+
+def test_mutations_the_first_table_missed_are_journaled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _client(tmp_path, monkeypatch) as client:
+        headers = {**_bearer(), "X-Request-Id": "late-7"}
+        client.post("/v1/jobs/nope/cancel", headers=headers)
+        client.post("/v1/jobs/nope/retry", headers=headers)
+        client.delete("/v1/jobs/nope/units/0", headers=headers)
+        client.patch("/v1/sessions/nope", json={"title": "x"}, headers=headers)
+        client.delete("/v1/sessions/nope", headers=headers)
+        client.put("/v1/feedback/nope/1", json={"verdict": "up"}, headers=headers)
+        client.post("/v1/error-reports", json={}, headers=headers)
+        client.delete("/v1/error-reports/1", headers=headers)
+
+        mine = _audit(client, request_id="late-7", limit=50)
+        actions = {event["action"] for event in mine}
+        assert actions >= {
+            "job_cancel",
+            "job_retry",
+            "job_unit_skip",
+            "session_update",
+            "session_delete",
+            "feedback",
+            "error_report",
+            "error_report_delete",
+        }
+        by_action = {event["action"]: event for event in mine}
+        assert by_action["job_unit_skip"]["resource"] == "nope/units/0"
+        assert by_action["session_delete"]["resource"] == "nope"
+        # A refused or failed attempt is exactly what a journal is for.
+        assert all(event["result"] == f"http-{event['status']}" for event in mine)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "expected"),
+    [
+        ("GET", "/v1/documents/d1/pages/3/layout", ("search", "read_pages")),
+        ("PUT", "/v1/documents/d1/pages/3/layout", ("ingest", "update_meta")),
+        ("DELETE", "/v1/documents/d1/pages/3/layout", ("ingest", "update_meta")),
+        ("POST", "/v1/documents/d1/pages/3/recognize", ("search", "read_pages")),
+        ("POST", "/documents/d1/reread", ("ingest", "ingest")),
+        ("POST", "/v1/auth/refresh", ("auth", "login")),
+        ("POST", "/v1/auth/logout", ("auth", "logout")),
+        # A mutating route nobody listed is journaled under its first segment.
+        ("POST", "/v1/widgets/9/explode", ("widgets", "write")),
+        ("GET", "/v1/audit", None),
+        ("GET", "/v1/keys/audit", None),
+        ("GET", "/v1/jobs", None),
+    ],
+)
+def test_route_table_names_the_operation(
+    method: str, path: str, expected: tuple[str, str] | None
+) -> None:
+    assert _match(method, path) == expected

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { MeResponse } from '@/api/types'
-import { canManageAccess, canSignOut, clearSession, describeKey } from '@/lib/account'
+import { canManageAccess, canSignOut, clearSession, describeKey, signOut } from '@/lib/account'
 import { SCAN_TONE_KEY, THEME_KEY } from '@/lib/theme'
 import { getToken, setToken } from '@/lib/token'
 
@@ -54,6 +54,27 @@ describe('signing out', () => {
     expect(canSignOut(token)).toBe(true)
     expect(canSignOut(local)).toBe(false)
     expect(canSignOut(undefined)).toBe(false)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  // Order matters: the key is gone before the request, the reload comes after the server
+  // has expired the cookie — reloading first would trade the cookie for the key again.
+  it('forgets the key, ends the server session, and only then reloads', async () => {
+    setToken('secret-key')
+    const order: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      order.push(`${String(input)} key=${getToken() ?? 'none'}`)
+      return new Response(null, { status: 204 })
+    })
+    vi.stubGlobal('location', { replace: (to: string) => order.push(`reload ${to}`) })
+
+    await signOut()
+
+    expect(order).toEqual(['/v1/auth/logout key=none', 'reload /'])
   })
 
   it('drops the key and leaves the room as it was', () => {

@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
+import anyio
 import pytest
 from ocrrag_core import Citation, EscalationInfo, Turn
 from ocrrag_session_jsonl import (
     FALLBACK_TITLE_CHARS,
     FORMAT_VERSION,
     AssistantMessage,
+    Event,
     HitRef,
     SessionCorrupt,
     SessionError,
@@ -404,3 +406,35 @@ async def test_appending_tightens_an_existing_permissive_journal(
     await log.append("s1", UserMessage(seq=1, text="какой штраф?"))
 
     assert _mode(path) == 0o600, "an existing 0644 journal must not stay world-readable"
+
+
+async def test_append_unless_decides_and_writes_as_one_step(tmp_path: Path) -> None:
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+    await log.append("s", UserMessage(text="вопрос"))
+
+    def answered(events: Sequence[Event]) -> bool:
+        return any(isinstance(event, AssistantMessage) for event in events)
+
+    # Twenty closers at once: each reads, decides and appends. Done as three calls, more
+    # than one of them finds the dialogue unanswered.
+    results: list[Event | None] = []
+
+    async def close() -> None:
+        results.append(await log.append_unless("s", AssistantMessage(text=""), answered))
+
+    async with anyio.create_task_group() as tasks:
+        for _ in range(20):
+            tasks.start_soon(close)
+
+    written = [event for event in results if event is not None]
+    assert len(written) == 1, "one ending, however many asked"
+    events = await log.read("s")
+    assert [event.type for event in events] == ["session", "user", "assistant"]
+    assert written[0].seq == 2
+
+
+async def test_append_unless_on_a_missing_session_is_not_found(tmp_path: Path) -> None:
+    log = SessionLog(tmp_path)
+    with pytest.raises(SessionNotFound):
+        await log.append_unless("nope", AssistantMessage(text=""), lambda events: False)

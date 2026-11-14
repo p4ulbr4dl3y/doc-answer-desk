@@ -330,7 +330,7 @@ def public_paths(*, auth_off: bool) -> frozenset[str]:
     bind address anyway (`AuthSettings.check_bind` refuses `off` on a non-loopback host).
     """
     probes = (*PROBES, *(OPERATOR_PROBES if auth_off else ()))
-    browser_auth = ("/auth/csrf", "/auth/refresh")
+    browser_auth = ("/auth/csrf", "/auth/refresh", "/auth/logout")
     public = (*probes, *browser_auth)
     return frozenset({*public, *(canonical_path(path) for path in public)})
 

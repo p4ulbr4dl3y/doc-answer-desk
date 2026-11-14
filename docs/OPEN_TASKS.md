@@ -13,7 +13,7 @@
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (36)
+## review (44)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -38,6 +38,7 @@
 | [s2-lfm3-plain-adapter](tasks/s2-lfm3-plain-adapter.md) | session-2 |
 | [s2-qwen3-dpo-alignment](tasks/s2-qwen3-dpo-alignment.md) | session-2 |
 | [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
+| [sec10-backend-review-fixes](tasks/sec10-backend-review-fixes.md) | arena |
 | [sec4-untrusted-input](tasks/sec4-untrusted-input.md) | arena |
 | [web-action-cleanup](tasks/web-action-cleanup.md) | arena |
 | [web-action-icons](tasks/web-action-icons.md) | arena |
@@ -57,15 +58,15 @@
 | [web-table-preview-fit](tasks/web-table-preview-fit.md) | session-web |
 | [web-table-preview-mode](tasks/web-table-preview-mode.md) | session-web |
 | [web-table-preview-scan](tasks/web-table-preview-scan.md) | session-web |
+| [web-table-row-wire](tasks/web-table-row-wire.md) | session-web |
 | [web-table-workbench](tasks/web-table-workbench.md) | session-web |
 | [web-useful-actions](tasks/web-useful-actions.md) | arena |
 
-## planned (2)
+## planned (1)
 
 | Задача | Owner в карточке |
 |---|---|
 | [sec8-injection-defense](tasks/sec8-injection-defense.md) | arena |
-| [web-table-row-wire](tasks/web-table-row-wire.md) | session-web |
 
 ## proposed (0)
 

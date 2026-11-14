@@ -218,3 +218,29 @@ async def test_delete_cascades_events(log) -> None:
             "SELECT count(*) FROM session_events WHERE session_id = %s", (sid,)
         ).fetchone()
     assert rows[0] == 0
+
+
+async def test_append_unless_lets_one_of_two_replicas_write(pg_available: bool) -> None:
+    """Two processes closing one turn: the header lock makes the check and the write one."""
+    sid = session_id()
+    left, right = PgSessionLog(DSN), PgSessionLog(DSN)
+    try:
+        await left.start(sid, namespace="ns", pipeline_hash="hash")
+        await left.append(sid, UserMessage(text="вопрос"))
+
+        def answered(events) -> bool:  # type: ignore[no-untyped-def]
+            return any(isinstance(event, AssistantMessage) for event in events)
+
+        results = await asyncio.gather(
+            *(
+                replica.append_unless(sid, AssistantMessage(text=""), answered)
+                for replica in (left, right) * 10
+            )
+        )
+
+        assert sum(result is not None for result in results) == 1
+        events = await left.read(sid)
+        assert [event.type for event in events] == ["session", "user", "assistant"]
+    finally:
+        await left.aclose()
+        await right.aclose()

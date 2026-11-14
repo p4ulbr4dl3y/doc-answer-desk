@@ -295,12 +295,15 @@ class PgJobsLedger:
 
     # --- the cluster ----------------------------------------------------------
 
-    async def claim_next(self, lease_seconds: float) -> Job | None:
+    async def claim_next(self, lease_seconds: float, *, turns: bool | None = None) -> Job | None:
+        """The oldest queued job of one lane: turns, ingest, or (`None`) whichever is older."""
         pool = await self._ready_pool()
         async with pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 "SELECT id FROM jobs WHERE state = 'queued'"
-                " ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
+                " AND (%s::boolean IS NULL OR (payload->>'turn' IS NOT NULL) = %s::boolean)"
+                " ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
+                (turns, turns),
             )
             row = await cur.fetchone()
             if row is None:
@@ -329,29 +332,28 @@ class PgJobsLedger:
             return job
 
     async def sweep(self, max_attempts: int) -> int:
-        """Requeue leases that expired and give up queues that already died enough."""
+        """Requeue leases that expired and give up queues that already died enough.
+
+        The rows are chosen and locked by one statement. Choosing first and locking
+        after left a gap in which the owner's heartbeat renewed the lease and was told
+        it still owned the job, and the sweep then reset that job from under it — a
+        second worker ran the same files beside the first. `SKIP LOCKED` is the other
+        half: a row somebody is writing to this instant (a heartbeat, a save) is by
+        definition not abandoned, so the sweep passes over it instead of waiting to
+        judge it by a lease it read before the write.
+        """
         pool = await self._ready_pool()
         touched = 0
         async with pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
-                "SELECT id FROM jobs WHERE state = 'running'"
-                " AND lease_until IS NOT NULL AND lease_until < now()",
-            )
-            expired = [row["id"] for row in await cur.fetchall()]
-            cur = await conn.execute(
-                "SELECT id FROM jobs WHERE state = 'queued' AND lease_owner = ''"
-                " AND (payload->>'attempts')::integer >= %s",
+                "SELECT id, payload, state FROM jobs"
+                " WHERE (state = 'running' AND lease_until IS NOT NULL AND lease_until < now())"
+                "    OR (state = 'queued' AND lease_owner = ''"
+                "        AND (payload->>'attempts')::integer >= %s)"
+                " ORDER BY id FOR UPDATE SKIP LOCKED",
                 (max_attempts,),
             )
-            exhausted = [row["id"] for row in await cur.fetchall()]
-            for job_id in (*expired, *exhausted):
-                cur = await conn.execute(
-                    "SELECT payload FROM jobs WHERE id = %s FOR UPDATE",
-                    (job_id,),
-                )
-                row = await cur.fetchone()
-                if row is None:
-                    continue
+            for row in await cur.fetchall():
                 job = row_to_job(row)
                 if job.state not in (JobState.queued, JobState.running):
                     continue
@@ -366,7 +368,7 @@ class PgJobsLedger:
                         job.created_at,
                         jsonb(job),
                         job.id,
-                        "running" if job_id in expired else "queued",
+                        row["state"],
                     ),
                 )
                 touched += cur.rowcount

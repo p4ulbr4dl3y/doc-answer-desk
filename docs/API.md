@@ -55,6 +55,14 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 в JSON, чтобы вкладка держала его в памяти. После reload тот же `POST` использует cookie
 без Authorization и возвращает bearer вкладке. CLI/API bearer-контракт не меняется.
 
+`POST /v1/auth/logout` завершает браузерную сессию: гасит refresh-cookie (`Max-Age=0`) и
+отвечает `204`. Ни bearer, ни CSRF-заголовок не нужны — вкладка, уже потерявшая ключ,
+должна иметь возможность выйти, а сделать этим вызовом можно только одно: лишить cookie
+самого себя. Ключ при этом не отзывается (он может работать в CLI); отзыв —
+`DELETE /v1/keys/{id}`. Оба маршрута публичны, поэтому guard их не видит и бюджет `auth`
+(неудачные входы с одного адреса, ADR-0074 §5) они списывают сами: каждый отказ
+`refresh` и каждый `logout` стоит одну единицу, при исчерпании — `429` + `Retry-After`.
+
 | scope | что открывает |
 |---|---|
 | `ask` | `POST /v1/ask`, `POST /v1/ask/stream`, `GET /v1/ask/stream`, `POST /v1/ask/stop`, доступность и отправка отзыва на собственный ответ |
@@ -83,6 +91,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 | `GET` | `/v1/me` | `{kind, scopes, name}` |
 | `GET` | `/v1/auth/csrf` | `{csrf_token}` + double-submit cookie |
 | `POST` | `/v1/auth/refresh` | `X-Ocrrag-CSRF` + bearer при первичном входе (далее cookie); ответ: `{access_token}` + HttpOnly cookie |
+| `POST` | `/v1/auth/logout` | `204`, refresh-cookie погашена; ключ не отзывается |
 
 `/v1/readyz` не верит тому, что lifespan когда-то прошёл: он задаёт пайплайну вопрос,
 который тот обязан вычислить (страницы документа `0000…`), и ждёт не дольше двух секунд.
@@ -418,7 +427,9 @@ JSON-конверт ошибки, а не `200 text/event-stream`. Чужая с
 сервер отправляет последним кадром `event: error` с телом
 `{"code": "<тип ошибки>", "message": "<причина>"}` и закрывает соединение. Вопрос,
 который уже попал в журнал, финализируется assistant-событием с `attrs.error` = код
-ошибки: диалог не остаётся с ходом без ответа.
+ошибки: диалог не остаётся с ходом без ответа. Непредвиденный сбой (не из иерархии
+ошибок приложения) закрывает поток тем же кадром с `code` = `InternalError` и общим
+сообщением без текста исключения: причина остаётся в логе сервера.
 
 ## Сессии
 
@@ -538,15 +549,24 @@ revoked_at, last_used_at, usage}`. `status` - `active`, `expired` или `revoke
 журналируемую операцию `{request_id, at, subject, key_id, scope, action, resource, result,
 bytes, status}`. Параметры: `limit` (1–200, по умолчанию 50), `action`, `request_id`.
 Действия: `ingest`, `delete`, `update_meta`, чтения (`read_document`, `read_pages`,
-`read_raw`), `search`, `ask` и операции с ключами (`key_create`, `key_update`,
-`key_rotate`, `key_revoke`). В журнале только идентификаторы и объёмы - содержимого
-documents, запросов и тел загрузок там нет. Чтение самого журнала не журналируется.
+`read_raw`), `search`, `ask`, операции с ключами (`key_create`, `key_update`,
+`key_rotate`, `key_revoke`), с задачами (`job_cancel`, `job_retry`, `job_unit_skip`,
+`job_unit_rename`), с диалогами (`session_update`, `session_delete`), `feedback`,
+`error_report`, `error_report_delete`, вход и выход браузера (`login`, `logout`).
+Изменяющий маршрут, которого нет в таблице, журналируется как `write` со scope по первому
+сегменту пути: новый маршрут оставляет след в день выпуска, а не в день, когда его внесли
+в список. В журнале только идентификаторы и объёмы - содержимого documents, запросов и
+тел загрузок там нет. Чтение самого журнала не журналируется.
+
+Строка пишется, когда статус ответа известен, но до его первого байта; `bytes` — объявленная
+длина буферизованного ответа, для потока (SSE) — `0`, строка пишется при открытии потока.
 
 Бэкенд выбирается как у остальных журналов (ADR-0073 §3): `OCRAG_AUDIT_BACKEND=jsonl`
 (по умолчанию, файл `operations.jsonl` рядом с `keys.json`) или `pg` (таблица
 `audit.operations` под ролью `ocrrag_audit`, `OCRAG_AUDIT_DSN`). В профиле `jsonl` отказ
 записи - предупреждение, операция при этом выполняется; в профиле `pg` строка пишется в
-транзакции, а отказ отвечает `503` через существующий обработчик `TransientError`.
+транзакции, а отказ отвечает `503 {error: {code: "AuditFailure"}}` с `Retry-After` вместо
+ответа операции: тело, чтение которого не удалось записать, клиенту не уходит.
 Логи проходят через redaction-фильтр root logger'а: токены (`ocr_…`), значения `Bearer` и
 `Authorization`, userinfo DSN и пары `password`/`secret`/`token` заменяются на
 `[REDACTED]`, а в запись подставляется текущий `request_id`.
@@ -600,8 +620,9 @@ principal.
 `ValidationError`, `NotFound`, `MethodNotAllowed`, `PayloadTooLarge`,
 `UnsupportedMediaType`, `RateLimited`, `JobQueueFull`, `JobConflict`, `KeyInvalid`,
 `KeyConflict`, `LayoutConflict`, `LayoutInvalid`, `SourceGone`, `Unauthenticated`,
-`Forbidden`, `TransientError`, `DeadlineExceeded`. Переименование класса в зависимости не
-переименовывает провод: клиент ветвится по `code`, а не по `type(exc).__name__`.
+`Forbidden`, `TransientError`, `DeadlineExceeded`, `KeyStoreUnavailable`, `AuditFailure`.
+Переименование класса в зависимости не переименовывает провод: клиент ветвится по `code`,
+а не по `type(exc).__name__`.
 `fields[]` заполняется только тогда, когда виновато конкретное поле тела (`{field,
 message}`); у нечитаемого JSON список пуст, а `message` называет причину от парсера.
 
@@ -618,7 +639,7 @@ message}`); у нечитаемого JSON список пуст, а `message` �
 | `415` | `GET /v1/documents/{id}/raw`: исходные байты не PDF, PNG или JPEG |
 | `422` | `PermanentError`, например неподдерживаемый формат загрузки |
 | `429` | `RateLimited` - превышен лимит частоты; `JobQueueFull` - очередь заполнена. Оба с `Retry-After` |
-| `503` | `TransientError`, `DeadlineExceeded`; с `Retry-After` |
+| `503` | `TransientError`, `DeadlineExceeded`, `KeyStoreUnavailable` (хранилище ключей недоступно: ключ не проверен, а не отвергнут), `AuditFailure`; с `Retry-After` |
 
 `X-Request-ID` возвращается в каждом ответе - включая `404` и `405`, которые рождает
 роутер, не доходя до обработчика, - повторяется в логах и встречается строкой журнала

@@ -2,7 +2,8 @@
 
 The keys store keeps its own audit log (who minted or revoked which key); this module
 records everything else the corpus answers for: ingest, delete, metadata updates, reads
-of documents, pages and raw bytes, search, ask and key operations. One row per operation:
+of documents, pages and raw bytes, search, ask, dialogue, job, feedback, sign-in and key
+operations — the full vocabulary is the `ACTION_*` constants below. One row per operation:
 
 `request_id, at, subject, key_id, scope, action, resource, result, bytes, status`.
 
@@ -60,6 +61,22 @@ KEY_CREATE: Final[str] = "key_create"
 KEY_UPDATE: Final[str] = "key_update"
 KEY_ROTATE: Final[str] = "key_rotate"
 KEY_REVOKE: Final[str] = "key_revoke"
+# What the first table left out (sec10): work that is stopped, repeated or renamed after
+# it was submitted, a dialogue that is renamed or deleted, a verdict on an answer, an
+# error report, and a browser signing in or out. `WRITE` is the name of a mutating route
+# nobody named yet: a new route is journaled the day it ships, not the day it is listed.
+JOB_CANCEL: Final[str] = "job_cancel"
+JOB_RETRY: Final[str] = "job_retry"
+JOB_UNIT_SKIP: Final[str] = "job_unit_skip"
+JOB_UNIT_RENAME: Final[str] = "job_unit_rename"
+SESSION_UPDATE: Final[str] = "session_update"
+SESSION_DELETE: Final[str] = "session_delete"
+FEEDBACK: Final[str] = "feedback"
+ERROR_REPORT: Final[str] = "error_report"
+ERROR_REPORT_DELETE: Final[str] = "error_report_delete"
+LOGIN: Final[str] = "login"
+LOGOUT: Final[str] = "logout"
+WRITE: Final[str] = "write"
 
 _DDL: Final[tuple[str, ...]] = (
     """
@@ -85,9 +102,9 @@ _DDL: Final[tuple[str, ...]] = (
 class AuditFailure(TransientError):
     """The Postgres journal refused the row: the caller decides what that costs.
 
-    A `TransientError`, so the HTTP adapter answers 503 with `Retry-After` through
-    the existing handler: in profile B a lost audit row fails the request instead of
-    silently losing the trace (ADR-0074 §8)."""
+    A `TransientError`: the HTTP adapter writes the row before the reply leaves and
+    answers 503 with `Retry-After` when it cannot, so in profile B a lost audit row
+    fails the request instead of silently losing the trace (ADR-0074 §8)."""
 
 
 class AuditEntry(BaseModel):
@@ -329,16 +346,28 @@ __all__ = [
     "AUDIT_NAME",
     "DEFAULT_AUDIT_DSN",
     "DELETE",
+    "ERROR_REPORT",
+    "ERROR_REPORT_DELETE",
+    "FEEDBACK",
     "INGEST",
+    "JOB_CANCEL",
+    "JOB_RETRY",
+    "JOB_UNIT_RENAME",
+    "JOB_UNIT_SKIP",
     "KEY_CREATE",
     "KEY_REVOKE",
     "KEY_ROTATE",
     "KEY_UPDATE",
+    "LOGIN",
+    "LOGOUT",
     "READ_DOCUMENT",
     "READ_PAGES",
     "READ_RAW",
     "SEARCH",
+    "SESSION_DELETE",
+    "SESSION_UPDATE",
     "UPDATE_META",
+    "WRITE",
     "AuditEntry",
     "AuditFailure",
     "AuditStoreLike",

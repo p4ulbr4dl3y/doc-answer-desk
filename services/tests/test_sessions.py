@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import anyio
@@ -128,6 +128,14 @@ class MemorySessionStore:
         stored = event.model_copy(update={"seq": len(journal)})
         journal.append(stored)
         return stored
+
+    async def append_unless(
+        self, session_id: str, event: Event, taken: Callable[[Sequence[Event]], bool]
+    ) -> Event | None:
+        # One event loop and no await between the check and the write: that is the lock.
+        if taken(self._journal(session_id)):
+            return None
+        return await self.append(session_id, event)
 
     async def read(self, session_id: str) -> list[Event]:
         return list(self._journal(session_id))

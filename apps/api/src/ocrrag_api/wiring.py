@@ -18,7 +18,7 @@ from litestar.openapi.spec import SecurityRequirement
 from .openapi import BEARER
 from .routes.ask import ask, ask_stream, attach_turn, stop_turn
 from .routes.audit import read_audit
-from .routes.auth import csrf, refresh
+from .routes.auth import csrf, logout, refresh
 from .routes.documents import (
     batch_documents,
     delete_document,
@@ -70,7 +70,7 @@ RouteGroup = tuple[str, tuple[HTTPRouteHandler, ...], list[SecurityRequirement] 
 
 ROUTE_GROUPS: Final[tuple[RouteGroup, ...]] = (
     ("health", (healthz, readyz, info), None),
-    ("auth", (csrf, refresh), None),
+    ("auth", (csrf, refresh, logout), None),
     ("access", (me,), BEARER),
     (
         "feedback",

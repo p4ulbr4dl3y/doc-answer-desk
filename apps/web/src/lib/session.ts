@@ -55,6 +55,34 @@ export async function refreshSession(candidate?: string): Promise<string | null>
   return token
 }
 
+/** How long a sign-out waits for the server before leaving anyway. */
+const SIGN_OUT_TIMEOUT_MS = 5_000
+
+/**
+ * Ends the browser session on the server: the refresh cookie is HttpOnly, so only the
+ * server can expire it. Without this call "sign out" forgot the key in memory and the next
+ * page load traded the cookie for the same key again.
+ *
+ * The CSRF cookie is dropped here as well, whatever the server said: `restoreSession` only
+ * tries when it is present, so a sign-out that could not reach the server still does not
+ * sign the reader back in on reload. Returns whether the server confirmed.
+ */
+export async function endSession(): Promise<boolean> {
+  let confirmed = false
+  try {
+    const response = await fetch('/v1/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS),
+    })
+    confirmed = response.ok
+  } catch {
+    // Offline or timed out: leaving must not depend on the network.
+  }
+  if (typeof document !== 'undefined') document.cookie = 'ocrrag.csrf=; Path=/; Max-Age=0'
+  return confirmed
+}
+
 /** Called by the `/me` query before its first request, so reload restores the gate first. */
 function hasCsrfCookie(): boolean {
   if (typeof document === 'undefined') return false

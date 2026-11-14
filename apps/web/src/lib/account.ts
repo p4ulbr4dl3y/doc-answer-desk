@@ -9,10 +9,13 @@
  * theme and the scan tone are device preferences and stay; the key, the query cache, the
  * open streams and the blobs of pages belong to the key that fetched them and must not be
  * reachable after it is gone. The cheapest way to be sure of the last three is to reload the
- * document after the key is gone, which is what `signOut` does.
+ * document after the key is gone, which is what `signOut` does. The key also has a second
+ * home the page cannot reach — the HttpOnly refresh cookie — so `signOut` asks the server
+ * to expire it (`POST /v1/auth/logout`); otherwise the reload would sign the reader back in.
  */
 
 import type { MeResponse } from '@/api/types'
+import { endSession } from '@/lib/session'
 import { setToken } from '@/lib/token'
 
 /**
@@ -61,8 +64,14 @@ export function clearSession(): void {
 /**
  * Leaves. A reload, not a route change: a document that never unmounts cannot be trusted to
  * have forgotten an answer it fetched under a key the reader just gave up.
+ *
+ * The key goes first, so nothing more is fetched under it; then the server is asked to
+ * expire the refresh cookie — without that the reload would trade the cookie for the same
+ * key and the reader would still be signed in. The reload happens whether or not the server
+ * answered: `endSession` has already made sure this tab will not restore the session.
  */
-export function signOut(): void {
+export async function signOut(): Promise<void> {
   clearSession()
+  await endSession()
   window.location.replace('/')
 }
