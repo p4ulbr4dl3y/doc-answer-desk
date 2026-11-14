@@ -13,13 +13,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
+import anyio
 from ocrrag_core import (
     Answer,
     ConfigError,
     HitsFound,
+    OcrRagError,
     ProgressEvent,
     ProgressSink,
     Registry,
@@ -71,6 +74,9 @@ from .use_cases.checks import _check_range, check_filter, check_query, check_win
 
 if TYPE_CHECKING:
     from .feedback_pg import PgFeedbackStore
+
+
+CANCELLED = "Cancelled"
 
 
 class ChatService:
@@ -170,13 +176,18 @@ class ChatService:
         check_window(k, candidates)
         if max_per_document is not None:
             _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
-        started = await self._ensure_session(
-            principal, session_id, title or query.strip()[:TITLE_CHARS]
-        )
-        self._check_owner(session_id, started, principal)
-        self._check_identity(session_id, started, pipeline)
-        history = await self._log.history(session_id, limit=self._history_limit)
-        question = await self._log.append(session_id, UserMessage(text=query))
+        # Opening the dialogue and journaling the question are one step for a reader: a
+        # cancellation between them would leave a session header with no messages, and a
+        # list that opens onto an empty dialogue. Shielded writes are short - no model
+        # call lives here - so the stop a person pressed still lands at the next await.
+        with anyio.CancelScope(shield=True):
+            started = await self._ensure_session(
+                principal, session_id, title or query.strip()[:TITLE_CHARS]
+            )
+            self._check_owner(session_id, started, principal)
+            self._check_identity(session_id, started, pipeline)
+            history = await self._log.history(session_id, limit=self._history_limit)
+            question = await self._log.append(session_id, UserMessage(text=query))
         events: list[ProgressEvent] = []
 
         def report(event: ProgressEvent) -> None:
@@ -184,17 +195,27 @@ class ChatService:
             if progress is not None:
                 progress(event)
 
-        answer = await pipeline.ask(
-            principal,
-            query,
-            k=k,
-            candidates=candidates,
-            max_per_document=max_per_document,
-            flt=flt,
-            history=history,
-            escalate=escalate,
-            progress=report,
-        )
+        try:
+            answer = await pipeline.ask(
+                principal,
+                query,
+                k=k,
+                candidates=candidates,
+                max_per_document=max_per_document,
+                flt=flt,
+                history=history,
+                escalate=escalate,
+                progress=report,
+            )
+        except anyio.get_cancelled_exc_class():
+            # A stopped turn is a turn: the question is already in an append-only journal,
+            # and a reader has to see that it ended without an answer instead of finding a
+            # question that waits forever.
+            await self._close_turn(session_id, question.seq, CANCELLED)
+            raise
+        except OcrRagError as exc:
+            await self._close_turn(session_id, question.seq, type(exc).__name__)
+            raise
         await self._journal_steps(session_id, events)
         recorded = await self._log.append(
             session_id,
@@ -208,7 +229,6 @@ class ChatService:
                 attrs={**answer.attrs, "ocrrag.question_seq": str(question.seq)},
                 grounding=answer.grounding,
                 refused=answer.refused,
-                truncated=answer.truncated,
                 escalation=answer.escalation,
             ),
         )
@@ -366,6 +386,40 @@ class ChatService:
         if not events or not isinstance(events[0], SessionStarted):
             raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
         return events[0]
+
+    async def check_session(self, principal: Principal, session_id: str) -> None:
+        """Refuse a turn before its response starts, without creating the dialogue.
+
+        The streaming route has to answer `400`/`404` before the first byte, but a preflight
+        that *created* the session would leave an empty dialogue behind every caller that
+        aborts before its first question reaches the journal. A new id therefore has
+        nothing to check: ownership and index identity only exist once a header does.
+        """
+        pipeline = self._pipeline_required()
+        principal.require("ask")
+        try:
+            started = await self._read_started(session_id)
+        except SessionNotFound:
+            return
+        self._check_owner(session_id, started, principal)
+        self._check_identity(session_id, started, pipeline)
+
+    async def _close_turn(self, session_id: str, question_seq: int, code: str) -> None:
+        """Record the end of a turn that produced no answer.
+
+        Append-only journals cannot take the question back, so an assistant event carrying
+        `attrs.error` is the terminal state: a reloaded dialogue says the turn failed
+        instead of showing a question that is still waiting. Best effort and shielded: the
+        caller is already failing or being cancelled, and the code it raises stays its own.
+        """
+        with anyio.CancelScope(shield=True), suppress(OcrRagError):
+            await self._log.append(
+                session_id,
+                AssistantMessage(
+                    text="",
+                    attrs={"error": code, "ocrrag.question_seq": str(question_seq)},
+                ),
+            )
 
     def _check_identity(
         self, session_id: str, started: SessionStarted, pipeline: PipelineService

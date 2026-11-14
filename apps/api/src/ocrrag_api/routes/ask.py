@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from contextlib import suppress
 
 from litestar import Request, post
 from litestar.datastructures import State
@@ -22,8 +21,7 @@ from ocrrag_core import (
     StepStarted,
     StoreFilter,
 )
-from ocrrag_services import TITLE_CHARS, ChatService, PipelineService, Principal
-from ocrrag_services.sessions import AssistantMessage, UserMessage
+from ocrrag_services import ChatService, Principal
 from ocrrag_services.use_cases.checks import check_query
 
 from ..openapi import ASK_ERRORS, event_stream
@@ -74,43 +72,16 @@ async def ask(
     )
 
 
-async def _check_preconditions(
-    chat: ChatService,
-    principal: Principal,
-    session: str,
-    query: str,
-    pipeline: PipelineService,
-) -> None:
+async def _check_preconditions(chat: ChatService, principal: Principal, session: str) -> None:
     """Run the use case's own session checks before the response starts.
 
-    `ChatService.ask` repeats them once the generator runs, but by then a failure can no
-    longer change the status code. There is no public preflight method, so the route calls
-    the same steps instead of copying the owner and namespace rules and letting the two
-    transports drift.
+    `ChatService.check_session` repeats them once the generator runs, but by then a failure
+    can no longer change the status code. The route calls the use case instead of copying
+    the owner and namespace rules, so the two transports cannot drift - and the check
+    *reads*: a preflight that created the session would leave an empty dialogue behind
+    every caller that aborts before its first question is journaled.
     """
-    started = await chat._ensure_session(principal, session, query.strip()[:TITLE_CHARS])
-    chat._check_owner(session, started, principal)
-    chat._check_identity(session, started, pipeline)
-
-
-async def _finalize_failed_turn(chat: ChatService, session: str, exc: OcrRagError) -> None:
-    """Close a question a failed answerer left without an answer.
-
-    The journal is append-only, so the user event cannot be taken back. An assistant event
-    carrying `attrs.error` is the final state that stops a reader from seeing a dangling
-    turn. Best effort: the SSE `error` frame already tells the caller what happened.
-    """
-    with suppress(OcrRagError):
-        events = await chat._log.read(session)
-        if not events or not isinstance(events[-1], UserMessage):
-            return
-        await chat._log.append(
-            session,
-            AssistantMessage(
-                text="",
-                attrs={"error": type(exc).__name__},
-            ),
-        )
+    await chat.check_session(principal, session)
 
 
 @post(
@@ -147,7 +118,7 @@ async def ask_stream(
     session = data.session
 
     if session:
-        await _check_preconditions(state.chat, principal, session, data.query, state.service)
+        await _check_preconditions(state.chat, principal, session)
 
     escalate = data.escalation == "auto"
     question_seq = message_seq = 0
@@ -182,15 +153,15 @@ async def ask_stream(
                     escalate=escalate,
                     progress=sink,
                 )
-        except OcrRagError as exc:
-            # No exception message, query, path or session id is written to this log.
+        except OcrRagError:
+            # The turn is already closed in the journal by the use case that owned it; this
+            # line only records that the stream failed. No exception message, query, path or
+            # session id is written to this log.
             request_id = getattr(request.state, "request_id", "")
             fingerprint = hashlib.sha256(request_id.encode()).hexdigest()[:16]
             logging.getLogger("ocrrag.api.failures").warning(
                 "stream_failure request_hash=%s", fingerprint
             )
-            if session:
-                await _finalize_failed_turn(state.chat, session, exc)
             raise
 
     def encode(event: ProgressEvent) -> tuple[str, str]:

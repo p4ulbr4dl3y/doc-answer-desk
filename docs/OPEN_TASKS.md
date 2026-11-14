@@ -14,7 +14,7 @@
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (32)
+## review (31)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -25,7 +25,6 @@
 | [ocr-confidence-signals](tasks/ocr-confidence-signals.md) | arena |
 | [ocr-hybrid-page-safety](tasks/ocr-hybrid-page-safety.md) | arena |
 | [ocr-ingest-quality-gate](tasks/ocr-ingest-quality-gate.md) | arena |
-| [ocr-scan-preprocessing](tasks/ocr-scan-preprocessing.md) | arena |
 | [ocr-thorough-on-request](tasks/ocr-thorough-on-request.md) | arena |
 | [s1-colab-quality-suite](tasks/s1-colab-quality-suite.md) | session-1 |
 | [s1-connector-multi](tasks/s1-connector-multi.md) | arena |

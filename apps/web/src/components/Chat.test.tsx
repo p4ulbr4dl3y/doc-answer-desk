@@ -13,7 +13,6 @@ function messages(questionSeq: number | undefined): SessionMessage[] {
     citations: [],
     grounding: 'answerer' as const,
     steps: [],
-    truncated: false,
     ts: '',
   }
   return [
@@ -72,5 +71,70 @@ describe('ChatMessages question identity', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Спросить глубже' }))
     expect(ask).toHaveBeenCalledWith('Второй вопрос')
+  })
+})
+
+/** A turn the journal closed without an answer: the code is all the record kept. */
+function closedTurn(code: string): SessionMessage[] {
+  const common = { body: [], citations: [], grounding: 'answerer' as const, steps: [], ts: '' }
+  return [
+    { ...common, seq: 1, role: 'user', text: 'Первый вопрос' },
+    {
+      ...common,
+      seq: 2,
+      role: 'assistant',
+      text: '',
+      question_seq: 1,
+      attrs: { error: code, 'ocrrag.question_seq': '1' },
+    },
+  ] as SessionMessage[]
+}
+
+describe('ChatMessages unfinished turns', () => {
+  it('says what ended a failed turn and asks the same question again', async () => {
+    const ask = vi.fn()
+    render(
+      <ChatMessages
+        messages={closedTurn('TransientError')}
+        documents={new Map()}
+        onSelect={() => undefined}
+        onAsk={ask}
+      />,
+    )
+    expect(screen.getByText('Ответ не получен')).toBeInTheDocument()
+    expect(
+      screen.getByText('Модель или хранилище не ответили. Попробуйте ещё раз.'),
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить вопрос' }))
+    expect(ask).toHaveBeenCalledWith('Первый вопрос')
+  })
+
+  it('does not offer a retry on a stopped turn: the question is already journaled', () => {
+    render(
+      <ChatMessages
+        messages={closedTurn('Cancelled')}
+        documents={new Map()}
+        onSelect={() => undefined}
+        onAsk={() => undefined}
+      />,
+    )
+    expect(screen.getByText('Ответ остановлен')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Повторить вопрос' })).not.toBeInTheDocument()
+  })
+
+  it('names a question that never got a turn instead of leaving it unanswered', async () => {
+    const ask = vi.fn()
+    const common = { body: [], citations: [], grounding: 'answerer' as const, steps: [], ts: '' }
+    render(
+      <ChatMessages
+        messages={[{ ...common, seq: 1, role: 'user', text: 'Первый вопрос' }] as SessionMessage[]}
+        documents={new Map()}
+        onSelect={() => undefined}
+        onAsk={ask}
+      />,
+    )
+    expect(screen.getByText('Ответ не получен')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить вопрос' }))
+    expect(ask).toHaveBeenCalledWith('Первый вопрос')
   })
 })

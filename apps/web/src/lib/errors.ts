@@ -158,6 +158,13 @@ const BY_CODE: Record<string, string> = {
   ValidationError: 'Проверьте введённые данные и повторите.',
   UnprocessableEntity: 'Сервер не принял эти данные. Проверьте их и повторите.',
   StreamEnded: 'Ответ не пришёл. Попробуйте ещё раз.',
+  // A turn the journal closed without an answer names the code that ended it, so a
+  // reloaded dialogue can say the same thing the live screen did.
+  Cancelled: 'Вы остановили ответ.',
+  TransientError: 'Модель или хранилище не ответили. Попробуйте ещё раз.',
+  LlmFailed: 'Модель не ответила. Попробуйте ещё раз.',
+  StoreUnavailable: 'Хранилище недоступно. Попробуйте ещё раз.',
+  OcrTimeout: 'Разбор страниц не успел. Попробуйте ещё раз.',
   KeyConflict: 'Такое имя ключа уже занято — выберите другое.',
   KeyInvalid: 'Ключ не сохранён: проверьте имя, права и срок.',
   LayoutConflict: 'Страницу уже изменили в другом месте — откройте её заново.',
@@ -170,6 +177,19 @@ const BY_CODE: Record<string, string> = {
   PayloadTooLarge: 'Файл слишком большой.',
   UnsupportedMediaType: 'Этот формат не поддерживается.',
   MethodNotAllowed: 'Это действие здесь недоступно.',
+}
+
+/**
+ * The sentence for a bare error code, when the code is all a record kept.
+ *
+ * A journal entry for a failed turn stores `attrs.error` - the class name - and no message:
+ * the message belongs to the request that is already over, and replaying it after a reload
+ * would read as a fresh failure. `null` means this build has no wording for the code, and
+ * the caller picks its own general sentence.
+ */
+export function describeCode(code: string | undefined): string | null {
+  if (!code) return null
+  return BY_CODE[code] ?? null
 }
 
 /**

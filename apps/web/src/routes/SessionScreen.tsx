@@ -171,11 +171,13 @@ export function SessionScreen() {
     }
   }
 
-  /** Stopping is not a failure: the live turn goes away and the question comes back. */
+  /**
+   * Stopping is not a failure and not a lost question: the server closes the turn in the
+   * journal, the screen keeps the preview until that record arrives, and the field stays
+   * as the reader left it rather than filling itself with the question above.
+   */
   function stop() {
-    const query = ask.live?.query
     ask.cancel()
-    if (query && !text.trim()) setText(query)
   }
 
   return (
@@ -224,7 +226,7 @@ export function SessionScreen() {
         ) : null}
 
         <SessionNotices
-          showSession={!ask.live && !incomingQuery}
+          showSession={!turns.live && !incomingQuery}
           pending={detail.isPending}
           hasSessionError={detail.isError}
           sessionError={detail.error}
@@ -234,7 +236,7 @@ export function SessionScreen() {
           onRetryCorpus={() => void corpus.refetch()}
         />
 
-        {detail.data || ask.live || incomingQuery ? (
+        {detail.data || turns.live || incomingQuery ? (
           <>
             {detail.hasNextPage ? (
               <div>
@@ -255,12 +257,12 @@ export function SessionScreen() {
                 dock's edge. */}
             <div
               ref={messagesRef}
-              className={`flex flex-col gap-6 [overflow-anchor:none] ${ask.live ? 'pb-6' : ''}`}
+              className={`flex flex-col gap-6 [overflow-anchor:none] ${turns.live ? 'pb-6' : ''}`}
             >
               {/* The live turn is the dialogue while it runs: an empty journal
                   under it is not an empty dialogue, and «Диалог пуст» above the
                   question would lie. */}
-              {turns.shown.length > 0 || !ask.live ? (
+              {turns.shown.length > 0 || !turns.live ? (
                 <ChatMessages
                   messages={turns.shown}
                   feedback={feedback}
@@ -271,9 +273,9 @@ export function SessionScreen() {
                   onAsk={(question) => void again(question)}
                 />
               ) : null}
-              {ask.live ? (
+              {turns.live ? (
                 <LiveAnswer
-                  turn={ask.live}
+                  turn={turns.live}
                   feedback={feedback}
                   documents={sources.documents}
                   onSelect={tabs.openCitation}
@@ -281,7 +283,7 @@ export function SessionScreen() {
                   canEscalate={canEscalate}
                   onAsk={(question) => void again(question)}
                   onRetry={() => {
-                    const turn = ask.live
+                    const turn = turns.live
                     if (!turn) return
                     // The same request, not a rebuilt one: a retry after a turn that went
                     // silent must not quietly change what is being asked.

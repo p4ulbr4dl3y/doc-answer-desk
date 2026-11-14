@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+import anyio
 import pytest
 from ocrrag_core import (
     Answer,
@@ -18,6 +19,7 @@ from ocrrag_core import (
     Registry,
     StepStarted,
     StoreFilter,
+    TransientError,
     Turn,
 )
 from ocrrag_core.testing import (
@@ -696,7 +698,6 @@ class FlaggedAnswerer(FakeAnswerer):
         return answer.model_copy(
             update={
                 "refused": True,
-                "truncated": True,
                 "grounding": "auto",
                 "escalation": EscalationInfo(
                     answerer="deep",
@@ -711,7 +712,7 @@ class FlaggedAnswerer(FakeAnswerer):
 
 
 async def test_answer_verdicts_and_empty_steps_survive_a_reload(tmp_path: Path) -> None:
-    """A reloaded turn says the same thing a live one did: refusal, cut, deep search."""
+    """A reloaded turn says the same thing a live one did: refusal, deep search."""
     document = tmp_path / "act.txt"
     document.write_text("Акт подписан директором.", encoding="utf-8")
     sessions = tmp_path / "sessions"
@@ -728,7 +729,6 @@ async def test_answer_verdicts_and_empty_steps_survive_a_reload(tmp_path: Path) 
     stored = events[-1]
     assert isinstance(stored, AssistantMessage)
     assert stored.refused is True
-    assert stored.truncated is True
     assert stored.grounding == "auto"
     assert stored.escalation == answer.escalation
     assert stored.attrs == {"model": "fake", "ocrrag.question_seq": "1"}
@@ -736,7 +736,6 @@ async def test_answer_verdicts_and_empty_steps_survive_a_reload(tmp_path: Path) 
     detail = await chat.read_session(LOCAL_PRINCIPAL, "s1")
     message = detail.messages[-1]
     assert message.refused is True
-    assert message.truncated is True
     assert message.grounding == "auto"
     assert message.escalation == answer.escalation
     assert message.attrs == {"model": "fake", "ocrrag.question_seq": "1"}
@@ -1029,3 +1028,90 @@ async def test_a_recorded_answer_is_named_when_it_is_read(tmp_path: Path) -> Non
         ("act.txt", 1),
         ("", 0),
     ]
+
+
+class _FailingAnswerer(FakeAnswerer):
+    """A model that accepts the turn and then breaks."""
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        raise TransientError("model is unavailable")
+
+
+class _BlockingAnswerer(FakeAnswerer):
+    """A model that never finishes, so a stop lands in the middle of the turn."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = anyio.Event()
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        self.started.set()
+        await anyio.sleep_forever()
+
+
+async def test_a_failed_turn_is_closed_with_the_code_that_ended_it(tmp_path: Path) -> None:
+    """The journal is append-only: a turn with no answer still needs a terminal record."""
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(_FailingAnswerer())
+    ) as chat:
+        with pytest.raises(TransientError):
+            await chat.ask(LOCAL_PRINCIPAL, "s1", "кто подписал акт")
+
+        detail = await chat.read_session(LOCAL_PRINCIPAL, "s1")
+
+    assert [message.role for message in detail.messages] == ["user", "assistant"]
+    closed = detail.messages[1]
+    assert closed.text == ""
+    assert closed.attrs["error"] == "TransientError"
+    # The link is what lets a screen offer the same question again, not another one.
+    assert closed.question_seq == detail.messages[0].seq
+
+
+async def test_a_stopped_turn_is_closed_by_the_journal(tmp_path: Path) -> None:
+    """A reader who stops a turn leaves a closed turn, not a question that waits forever."""
+    sessions = tmp_path / "sessions"
+    answerer = _BlockingAnswerer()
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(answerer)
+    ) as chat:
+        with anyio.move_on_after(5):
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(chat.ask, LOCAL_PRINCIPAL, "s1", "кто подписал акт")
+                await answerer.started.wait()
+                tasks.cancel_scope.cancel()
+
+        events = await SessionLog(sessions).read("s1")
+
+    assert [event.type for event in events] == ["session", "user", "assistant"]
+    assert events[-1].attrs["error"] == "Cancelled"
+    assert events[-1].attrs["ocrrag.question_seq"] == "1"
+
+
+async def test_the_preflight_does_not_create_a_dialogue(tmp_path: Path) -> None:
+    """Only a turn opens a dialogue: an aborted request must not leave an empty one."""
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.check_session(LOCAL_PRINCIPAL, "fresh")
+
+        assert await chat.list_sessions(LOCAL_PRINCIPAL) == ()
+
+    assert not (sessions / "fresh.jsonl").exists()
+
+
+async def test_the_preflight_refuses_a_foreign_session_without_writing(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    reader = Principal(subject="token:reader", scopes=frozenset({"sessions:read"}), kind="token")
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(ALICE, "s1", "вопрос")
+
+        with pytest.raises(SessionNotFound):
+            await chat.check_session(BOB, "s1")
+        with pytest.raises(Forbidden, match="ask"):
+            await chat.check_session(reader, "s1")
+
+        assert len(await SessionLog(sessions).read("s1")) == 3

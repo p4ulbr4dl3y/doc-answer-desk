@@ -4,6 +4,7 @@ import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { sessionKeys } from '@/api/keys'
 import type { AskStreamEvent } from '@/api/stream'
 import { useLiveAsk } from '@/api/queries/sessions'
 
@@ -147,5 +148,32 @@ describe('a stream draws once per frame', () => {
 
     await frame()
     expect(result.current.live?.text).toBe('Оплата')
+  })
+})
+
+describe('a stop', () => {
+  it('keeps the turn on screen and re-reads the journal that closes it', async () => {
+    // A second event keeps the stream open: the stop has to land mid-turn, not after it.
+    stream.events = [
+      { type: 'delta', text: 'Договор говорит об оплате' },
+      { type: 'delta', text: ' двумя частями' },
+    ]
+    const client = freshClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(client) })
+    await act(async () => {
+      void result.current.ask({ query: 'сроки оплаты', session: 's1' })
+    })
+    await nextEvent()
+
+    await act(async () => {
+      result.current.cancel()
+    })
+
+    // The question must not vanish under the reader's hands: the server closes the turn
+    // in the journal, and this frozen preview stands in until that record is read back.
+    expect(result.current.live?.phase).toBe('stopped')
+    expect(result.current.live?.query).toBe('сроки оплаты')
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.one('s1') })
   })
 })

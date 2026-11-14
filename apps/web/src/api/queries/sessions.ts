@@ -72,7 +72,7 @@ export type LiveTurn = {
   deep: { startedAt: number } | null
   /** The last moment the stream said anything: a silent stream is a stuck turn. */
   lastEventAt: number
-  phase: 'streaming' | 'done'
+  phase: 'streaming' | 'done' | 'stopped'
   messageSeq: number
   questionSeq: number
   answer: AskResponse | null
@@ -113,30 +113,53 @@ function withHits(steps: LiveStep[], event: Extract<AskStreamEvent, { type: 'hit
  * Ask one question and watch the turn: steps arrive, then text, then the whole answer.
  *
  * The streamed text is a preview; `answer` is the truth. Keeping both means a client that
- * missed every delta still ends with exactly what the journal recorded. Aborting clears
- * the preview and reports nothing: a stopped turn is not a failure.
+ * missed every delta still ends with exactly what the journal recorded. A stop freezes the
+ * preview instead of clearing it: the server closes the turn in the journal, and until
+ * that record arrives the screen must not pretend the question was never asked.
  */
 export function useLiveAsk() {
   const client = useQueryClient()
   const inFlight = useRef<AbortController | null>(null)
+  const asked = useRef<string | null>(null)
   const [live, setLive] = useState<LiveTurn | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [pending, setPending] = useState(false)
 
-  useEffect(() => () => inFlight.current?.abort(), [])
+  // StrictMode mounts, unmounts and remounts a screen in development. Aborting in that
+  // unmount would kill the question the screen had just started, and the journal would
+  // keep a turn nobody asked to stop. The abort therefore waits one microtask: a real
+  // unmount has no second mount to cancel it, a StrictMode one does.
+  const mounted = useRef(0)
+  useEffect(() => {
+    mounted.current += 1
+    const generation = mounted.current
+    return () => {
+      queueMicrotask(() => {
+        if (mounted.current !== generation) return
+        inFlight.current?.abort()
+      })
+    }
+  }, [])
 
   const cancel = useCallback(() => {
+    const stopped = inFlight.current !== null
     inFlight.current?.abort()
     inFlight.current = null
     setPending(false)
-    setLive(null)
-  }, [])
+    setLive((prev) => (stopped && prev ? { ...prev, phase: 'stopped' } : null))
+    // The stop is journaled by the server, so the dialogue has to be read again to show
+    // the record it wrote instead of the frozen preview.
+    if (asked.current) {
+      void client.invalidateQueries({ queryKey: sessionKeys.one(asked.current) })
+    }
+  }, [client])
 
   const ask = useCallback(
     async (body: AskStreamBody): Promise<AskResponse | null> => {
       inFlight.current?.abort()
       const controller = new AbortController()
       inFlight.current = controller
+      asked.current = body.session ?? null
       setError(null)
       setPending(true)
       setLive({
@@ -256,6 +279,11 @@ export function useLiveAsk() {
         setLive(null)
         if (isCancelled(cause)) return null
         setError(cause)
+        // A failed turn is journaled too, with the code that ended it: the dialogue says
+        // what happened after a reload even though this screen shows the notice now.
+        if (body.session) {
+          void client.invalidateQueries({ queryKey: sessionKeys.one(body.session) })
+        }
         // The caller restores the question: a failure is not a delivered answer.
         throw cause
       } finally {

@@ -48,6 +48,7 @@ vi.mock('@/api/queries', () => ({
 vi.mock('@/features/session/hooks/useSessionTurns', () => ({
   useSessionTurns: () => ({
     shown: state.shown,
+    live: state.live,
     fromLive: [],
     outline: [],
     session: { title: 'Диалог', started_at: '2026-11-01T08:00:00Z' },

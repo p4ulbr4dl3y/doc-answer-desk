@@ -5,6 +5,7 @@ import { Answer } from './Answer'
 import { Feedback } from './Feedback'
 import type { DocumentRef } from './Answer'
 import { LiveSteps } from './LiveSteps'
+import { TurnNotice } from './TurnNotice'
 import { EmptyState } from './ui'
 
 /**
@@ -81,10 +82,27 @@ export function ChatMessages({
     <ol className="space-y-8">
       {messages.map((message, index) => {
         const question = questionBefore(messages, index)
+        // The journal closes a turn that produced no answer with the code that ended it,
+        // and a question with nothing after it is a turn an older build left open. Both
+        // read the same way: what happened, and how to ask again.
+        const failure = message.role === 'assistant' ? message.attrs?.error : undefined
+        const unanswered = message.role === 'user' && index === messages.length - 1
         return (
           <li key={message.seq} id={`turn-${message.seq}`} className="scroll-mt-[6.5rem]">
             {message.role === 'user' ? (
-              <Question text={message.text} />
+              <>
+                <Question text={message.text} />
+                {unanswered ? (
+                  <div className="mt-3">
+                    <TurnNotice onRetry={onAsk ? () => onAsk(message.text) : undefined} />
+                  </div>
+                ) : null}
+              </>
+            ) : failure ? (
+              <TurnNotice
+                code={failure}
+                onRetry={onAsk && question ? () => onAsk(question) : undefined}
+              />
             ) : (
               <>
                 <Answer
@@ -94,7 +112,6 @@ export function ChatMessages({
                   documents={documents}
                   onSelect={onSelect}
                   activeKeys={activeKeys}
-                  truncated={message.truncated}
                   refused={message.refused ?? undefined}
                   escalation={message.escalation}
                   canEscalate={canEscalate && question.length > 0}
@@ -172,7 +189,6 @@ export function LiveAnswer({
           documents={documents}
           onSelect={onSelect}
           activeKeys={activeKeys}
-          truncated={answer?.truncated}
           refused={refused}
           escalation={deep}
           canEscalate={canEscalate}
@@ -180,6 +196,10 @@ export function LiveAnswer({
           onRetry={onRetry ?? (onAsk ? () => onAsk(turn.query) : undefined)}
         />
       ) : null}
+      {/* A stop is immediate: the journal record that replaces this preview is written by
+          the server after the disconnect, and the reader must not watch a dead turn while
+          it travels. */}
+      {turn.phase === 'stopped' ? <TurnNotice code="Cancelled" /> : null}
       {feedback &&
       turn.phase === 'done' &&
       turn.answer &&

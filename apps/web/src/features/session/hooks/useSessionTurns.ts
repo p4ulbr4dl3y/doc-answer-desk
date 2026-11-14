@@ -25,9 +25,14 @@ export function useSessionTurns({
   )
   const session = pages?.[0]?.session
   const lastSeq = messages.at(-1)?.seq
+  // A stopped turn is closed by the journal. Until that record arrives the screen keeps
+  // the frozen preview - the question must not vanish under the reader's hands - and once
+  // it does, the dialogue is the truth and the preview would be a second copy of the turn.
+  const settled = live?.phase === 'stopped' && messages.at(-1)?.attrs?.error !== undefined
+  const tail = settled ? null : live
   // The live turn takes the tail's place until the next question; see `withoutLivePair`.
-  const shown = useMemo(() => withoutLivePair(messages, live), [messages, live])
-  const fromLive = useMemo(() => liveCitations(live), [live])
+  const shown = useMemo(() => withoutLivePair(messages, tail), [messages, tail])
+  const fromLive = useMemo(() => liveCitations(tail), [tail])
   const questionsBefore = pages?.at(-1)?.questions_before ?? 0
 
   const outline = useMemo(
@@ -47,7 +52,17 @@ export function useSessionTurns({
   // until the page is reloaded would be no dock at all.
   const citationsPresent =
     shown.some((message) => message.role === 'assistant' && message.citations.length > 0) ||
-    (live?.answer?.answer?.citations.length ?? 0) > 0
+    (tail?.answer?.answer?.citations.length ?? 0) > 0
 
-  return { pages, messages, session, lastSeq, shown, fromLive, outline, citationsPresent }
+  return {
+    pages,
+    messages,
+    session,
+    lastSeq,
+    shown,
+    live: tail,
+    fromLive,
+    outline,
+    citationsPresent,
+  }
 }
