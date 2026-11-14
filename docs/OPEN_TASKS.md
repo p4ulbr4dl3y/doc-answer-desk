@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (4)
+## doing (5)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -13,8 +13,9 @@
 | [s1-ocr-reliability](tasks/s1-ocr-reliability.md) | session-1 |
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
+| [s2-turn-orphans](tasks/s2-turn-orphans.md) | session-2 |
 
-## review (31)
+## review (32)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -25,6 +26,7 @@
 | [ocr-confidence-signals](tasks/ocr-confidence-signals.md) | arena |
 | [ocr-hybrid-page-safety](tasks/ocr-hybrid-page-safety.md) | arena |
 | [ocr-ingest-quality-gate](tasks/ocr-ingest-quality-gate.md) | arena |
+| [ocr-scan-preprocessing](tasks/ocr-scan-preprocessing.md) | arena |
 | [ocr-thorough-on-request](tasks/ocr-thorough-on-request.md) | arena |
 | [s1-colab-quality-suite](tasks/s1-colab-quality-suite.md) | session-1 |
 | [s1-connector-multi](tasks/s1-connector-multi.md) | arena |
