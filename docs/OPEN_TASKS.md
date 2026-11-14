@@ -14,7 +14,7 @@
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (32)
+## review (33)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -37,6 +37,7 @@
 | [s2-lfm3-plain-adapter](tasks/s2-lfm3-plain-adapter.md) | session-2 |
 | [s2-qwen3-dpo-alignment](tasks/s2-qwen3-dpo-alignment.md) | session-2 |
 | [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
+| [sec10-backend-review-fixes](tasks/sec10-backend-review-fixes.md) | arena |
 | [sec4-untrusted-input](tasks/sec4-untrusted-input.md) | arena |
 | [web-action-cleanup](tasks/web-action-cleanup.md) | arena |
 | [web-action-icons](tasks/web-action-icons.md) | arena |
