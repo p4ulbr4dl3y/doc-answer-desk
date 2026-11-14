@@ -2,7 +2,9 @@
 
 Three fragments and two decoders: what a query needs and what a row means. They live
 here so `pg.py` stays a description of the state machine rather than a scroll of SQL,
-and so the one place that decodes a jsonb payload has a name (`_jobs_from_rows`).
+and so the one place that decodes a jsonb payload has a name (`_jobs_from_rows`). The
+fragments are `LiteralString`, not `str`: psycopg accepts only a literal as query text,
+and a constant that crosses a module boundary loses that narrowing unless it says so.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ import os
 import secrets
 import socket
 from collections.abc import Sequence
-from typing import Any, Final
+from typing import Any, Final, LiteralString
 
 from .model import Job
 from .pg_schema import row_to_job
@@ -21,10 +23,10 @@ log = logging.getLogger(__name__)
 
 # One admission serializer per database: count-then-insert must not lose decisions
 # between replicas (the last-admin rule used the same shape for keys).
-_ADMIT_LOCK: Final[str] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:jobs:admit'))"
-_PENDING: Final[str] = "state IN ('queued', 'running')"
+_ADMIT_LOCK: Final[LiteralString] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:jobs:admit'))"
+_PENDING: Final[LiteralString] = "state IN ('queued', 'running')"
 # What peers asked for, as the row has it now; an absent key leaves the writer's value.
-_KEEP_REQUESTS: Final[str] = (
+_KEEP_REQUESTS: Final[LiteralString] = (
     "jsonb_strip_nulls(jsonb_build_object("
     "'cancel_requested', CASE WHEN payload->>'cancel_requested' = 'true' THEN true END,"
     " 'skip_requested', payload->'skip_requested',"
