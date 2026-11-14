@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ocrrag_core import (
     CELL_DIVIDER,
+    EMPTY_CELL,
     ROW_MARK,
     Block,
     Document,
@@ -19,7 +20,10 @@ from ocrrag_core import (
     plain_document,
     plain_markup,
     plain_text,
+    table_grid,
+    table_head,
     table_rows,
+    tables_of,
 )
 
 ROW = "<table><tr><td>Долг</td><td>307</td><td>269</td></tr></table>"
@@ -56,9 +60,11 @@ def test_a_table_nested_in_a_paragraph_keeps_the_words_around_it() -> None:
     assert plain_text(text) == f"Таблица 1.\n{rows}\nВсего по разделу."
 
 
-def test_an_empty_cell_does_not_open_a_row_with_a_divider() -> None:
+def test_a_leading_empty_cell_keeps_the_column_it_opens() -> None:
+    # The corner of a two-level header is empty and its column is still the first one: the
+    # value must not slide into it. What a *trailing* hole does is the next test's business.
     assert plain_text("<table><tr><th></th><th>31 декабря</th></tr></table>") == (
-        f"{ROW_MARK}31 декабря"
+        f"{ROW_MARK}{EMPTY_CELL}{CELL_DIVIDER}31 декабря"
     )
 
 
@@ -100,12 +106,16 @@ def test_a_document_reads_block_after_block_page_after_page() -> None:
     ]
 
 
-def test_table_rows_divides_cells_and_drops_the_empty_ones() -> None:
+def test_table_rows_divides_cells_and_holds_the_empty_one_in_place() -> None:
+    """Dropping the hole moved `B` under `A`'s neighbour: three values read as two (ADR-0118)."""
     (table,) = parse_tables("<table><tr><td>A</td><td></td><td>B</td></tr></table>")
 
-    assert table_rows(table) == [f"{ROW_MARK}A{CELL_DIVIDER}B"]
+    assert table_rows(table) == [f"{ROW_MARK}A{CELL_DIVIDER}{EMPTY_CELL}{CELL_DIVIDER}B"]
     # Without the mark the same row is what a spreadsheet column wants.
-    assert table_rows(table, marked=False) == [f"A{CELL_DIVIDER}B"]
+    assert table_rows(table, marked=False) == [f"A{CELL_DIVIDER}{EMPTY_CELL}{CELL_DIVIDER}B"]
+    # A hole at the end of a row is not a column: the table simply ended there.
+    (short,) = parse_tables("<table><tr><td>A</td><td>B</td><td></td></tr></table>")
+    assert table_rows(short) == [f"{ROW_MARK}A{CELL_DIVIDER}B"]
 
 
 def test_a_row_says_it_is_a_row_of_a_table_and_not_a_sentence() -> None:
@@ -136,3 +146,112 @@ def test_a_column_span_repeats_across_the_columns_it_covers() -> None:
 def test_a_row_with_no_body_cell_keeps_the_row_out_of_the_text() -> None:
     # A row of empty cells was never a record; its mark alone would be punctuation.
     assert plain_text("<table><tr><td></td><td> </td></tr></table>") == ""
+
+
+def test_the_grid_repeats_a_merged_cell_over_the_area_it_covers() -> None:
+    (table,) = parse_tables(
+        "<table>"
+        '<tr><td rowspan="2">Аренда</td><td>120 000</td></tr>'
+        "<tr><td>240 000</td></tr>"
+        "</table>"
+    )
+
+    assert table_grid(table) == [["Аренда", "120 000"], ["Аренда", "240 000"]]
+
+
+def test_tables_of_finds_a_whole_table_a_cut_one_and_the_one_inside_a_paragraph() -> None:
+    whole = "<table><tr><td>Долг</td><td>307</td></tr></table>"
+    cut = "10. Задолженность\n<table><tr><td>Резерв</td><td>12"
+
+    assert [table.rows[0].cells[0].text for table in tables_of(f"{whole} и {whole}")] == [
+        "Долг",
+        "Долг",
+    ]
+    # The tail of a chunk is a table the cut left open, and it is still a table: a screen
+    # that draws rows needs the same rows the text printed.
+    assert [table.rows[0].cells[0].text for table in tables_of(cut)] == ["Резерв"]
+    assert tables_of("Просто абзац без таблиц.") == []
+
+
+def test_tables_of_and_plain_text_agree_about_where_a_table_is() -> None:
+    text = f"Таблица 1. {ROW} Всего по разделу."
+
+    body = plain_text(text)
+
+    for table in tables_of(text):
+        for row in table_rows(table):
+            assert row in body
+
+
+def test_a_row_flagged_as_a_header_names_the_columns() -> None:
+    (table,) = parse_tables(
+        "<table><tr><th>Наименование</th><th>Сумма</th></tr>"
+        "<tr><td>Аренда</td><td>120 000</td></tr></table>"
+    )
+
+    assert table_head(table) == ("Наименование", "Сумма")
+
+
+def test_an_unflagged_first_row_names_columns_when_it_says_no_values() -> None:
+    (table,) = parse_tables(
+        "<table><tr><td>Показатель</td><td>Сумма</td></tr>"
+        "<tr><td>Долг</td><td>307</td></tr>"
+        "<tr><td>Резерв</td><td>12</td></tr></table>"
+    )
+
+    assert table_head(table) == ("Показатель", "Сумма")
+
+
+def test_a_first_row_of_values_is_data_and_the_table_has_no_header() -> None:
+    # Nothing above the numbers names them: "Сыр" is not a column called "Сыр", it is what
+    # the column holds. A table whose first row says "Сыр | 228" is the first record of a
+    # table, and printing it as a heading would put "Сыр" over a column of cheese.
+    (table,) = parse_tables(
+        "<table><tr><td>Сыр</td><td>228</td></tr><tr><td>Яблоки</td><td>43</td></tr></table>"
+    )
+
+    assert table_head(table) == ()
+
+
+def test_one_row_is_its_own_record_and_not_a_header() -> None:
+    (table,) = parse_tables("<table><tr><td>Аренда</td><td>120 000</td></tr></table>")
+
+    assert table_head(table) == ()
+
+
+def test_an_empty_cell_in_the_middle_keeps_its_column() -> None:
+    """D1: four headings over three values put the date under «Пеня» (ADR-0118, rule 3)."""
+    text = (
+        "<table>"
+        "<tr><th>Период</th><th>Сумма</th><th>Пеня</th><th>Срок оплаты</th></tr>"
+        "<tr><td>Январь 2026</td><td>96 400</td><td></td><td>05.02.2026</td></tr>"
+        "</table>"
+    )
+
+    rows = plain_text(text).splitlines()
+    header = rows[0].split(CELL_DIVIDER)
+    values = rows[1].split(CELL_DIVIDER)
+
+    # The date is still the fourth value, under the fourth heading.
+    assert len(values) == len(header) == 4
+    assert values[0].removeprefix(ROW_MARK) == "Январь 2026"
+    assert values[2] == EMPTY_CELL
+    assert values[3] == "05.02.2026"
+
+
+def test_a_row_of_nothing_but_empty_cells_is_not_a_record() -> None:
+    assert plain_text("<table><tr><td></td><td> </td></tr></table>") == ""
+
+
+def test_the_window_and_the_text_agree_about_an_empty_cell() -> None:
+    table = (
+        "<table><tr><th>Сумма</th><th>Пеня</th><th>Срок</th></tr>"
+        "<tr><td>96 400</td><td></td><td>05.02.2026</td></tr></table>"
+    )
+    (parsed,) = parse_tables(table)
+
+    line = table_rows(parsed)[1]
+
+    # `table_row_window` finds a row by comparing what it prints, so a cell the text holds
+    # open must be held open by the structure too, or the row would not be found at all.
+    assert line in plain_text(table)

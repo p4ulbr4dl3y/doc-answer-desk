@@ -150,3 +150,51 @@ export function columnAligns(
     return column.length > 0 && column.every(Boolean) ? 'right' : 'left'
   })
 }
+
+/**
+ * How a preview lays out the columns of a table in a box that may be narrower than the table.
+ *
+ * A table on a page fills the width it is given; a preview stands in a citation panel 304 px
+ * wide and in a search row 574 px wide, and the same table must be readable in both. The
+ * rule is one measurement, not a column count: a column that hugs its content keeps its own
+ * width (a number, a date, a short heading), one column of words takes the room that is left
+ * and wraps inside it, and when even that does not fit the box scrolls sideways with its
+ * edge shaded.
+ *
+ * The defect this replaces: `repeat(N, minmax(0, 1fr))` divided the box evenly, so the `№`
+ * column of one digit took as much room as the product's name and, on eight columns, every
+ * cell was drawn 69 px wide over a 130 px text (D8 of the fragment audit).
+ */
+export type PreviewColumn = { kind: ColumnKind; width: string }
+
+/** The longest a column of words is allowed to be before it wraps: about 8 rem. */
+export const FLOW_MAX = '8rem'
+
+/** One column of a preview: `hug` takes its own width, `flow` wraps into the room left. */
+export function previewColumns(
+  rows: readonly TableRow[],
+  starts: readonly (readonly number[])[],
+  width: number,
+): PreviewColumn[] {
+  const kinds = columnKinds(rows, starts, width)
+  // The one column of prose takes the surplus, and only up to the width a column of words
+  // stays readable at: a bare `1fr` would let one name column eat the whole box and push
+  // every number out of view on a wide screen.
+  const slack = slackColumn(rows, starts, width)
+  return kinds.map((kind, index) => ({
+    kind,
+    // `min-content` is the narrowest a column can be without cutting a value - for a number
+    // that is the whole number, so it never wraps. `minmax` is the same floor with a ceiling.
+    width:
+      kind === 'hug'
+        ? 'min-content'
+        : index === slack
+          ? 'minmax(min-content, 1fr)'
+          : `minmax(min-content, ${FLOW_MAX})`,
+  }))
+}
+
+/** The preview's grid template: measured columns, the last one taking the room left. */
+export function previewTemplate(columns: readonly PreviewColumn[]): string {
+  return columns.length > 0 ? columns.map((column) => column.width).join(' ') : 'minmax(0, 1fr)'
+}

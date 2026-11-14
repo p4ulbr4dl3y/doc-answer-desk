@@ -101,9 +101,10 @@ export function VerificationDock({
   const pageRange = active ? pageLabel(active.page_from, active.page_to) : ''
   const quoted = useMemo(
     () =>
-      // `citation.snippet` is already cut from plain text on the server; a citation written
-      // before that only has the markup, and `snippetText` takes the compatibility path.
-      active ? stripLeadingName(snippetText(active.snippet), name) : '',
+      // `snippet_plain` is the window cut from plain text; `snippet` may be markup on a
+      // citation recorded before the field existed, and `snippetText` only then takes the
+      // compatibility path - a table row stays rows instead of being glued into a paragraph.
+      active ? stripLeadingName(snippetText(active.snippet, active.snippet_plain), name) : '',
     [active, name],
   )
   useEffect(() => {

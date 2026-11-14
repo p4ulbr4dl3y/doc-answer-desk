@@ -71,7 +71,7 @@ def plain_markup(text: str) -> str:
 ROW_MARK: Final = "| "
 
 
-def _table_grid(table: TableData) -> list[list[str]]:
+def table_grid(table: TableData) -> list[list[str]]:
     """The table as a rectangle, each merged cell's value repeated over the area it covers.
 
     `rowspan`/`colspan` are stored as declared, so the rows of the data are not the rows of
@@ -98,19 +98,138 @@ def _table_grid(table: TableData) -> list[list[str]]:
     ]
 
 
+# What stands in a cell of the printed row. It is a non-breaking space, not a dash: a dash
+# is the document's assertion that there was no number ("—", "н/д" are read as empties on
+# the way in and are the adapter's vocabulary, ADR-0100), and a cell that merely says
+# nothing must not borrow that assertion. A space would keep the column and vanish on the
+# eye; NBSP keeps the column and is visibly a hole.
+EMPTY_CELL: Final = "\u00a0"
+
+
+def table_lines(table: TableData) -> list[list[str]]:
+    """The table as rows of cells: an empty cell keeps its place, a trailing hole goes.
+
+    The defect this holds shut: the cells of a row were joined with the empty ones dropped,
+    so a date under «Срок оплаты» slid left into «Пеня» the moment the penalty of that month
+    was blank - four headings over three values, and every one of them under the wrong
+    name. An empty cell is a cell of its row, so it holds its place.
+
+    The holes at the *end* of a row are dropped: a table narrower than its widest row has
+    no last columns, and a row of holes where the table simply ended is not a record.
+    """
+    lines: list[list[str]] = []
+    for values in table_grid(table):
+        cells = list(values)
+        while cells and not cells[-1]:
+            cells.pop()
+        if not cells:
+            continue
+        lines.append([value if value else EMPTY_CELL for value in cells])
+    return lines
+
+
 def table_rows(table: TableData, *, marked: bool = True) -> list[str]:
-    """Every row of `table` as a line: its cells, divided, empty cells dropped.
+    """Every row of `table` as a line: its cells, divided, an empty cell holding its place.
 
     A merged cell repeats its value over the area it covers rather than leaving the rest
-    blank: a citation window shows one row, and a row whose heading was a `rowspan` above
-    it read as a number under nothing.
+    blank: a fragment shows rows of one table, and a row whose heading was a `rowspan` above
+    it read as a number under nothing. An empty cell stays for the same reason from the
+    other side (ADR-0118, rule 3).
     """
     rows: list[str] = []
-    for values in _table_grid(table):
-        line = CELL_DIVIDER.join(value for value in values if value)
+    for cells in table_lines(table):
+        line = CELL_DIVIDER.join(cells)
         if line:
             rows.append(f"{ROW_MARK}{line}" if marked else line)
     return rows
+
+
+def _split_tables(text: str) -> list[tuple[str, tuple[TableData, ...]]]:
+    """`text` cut into prose and tables, in reading order.
+
+    One walk, so that the words a reader sees and the tables a screen draws come from the
+    same reading: a table closed in the source, a table still running where the chunk was
+    cut, and the prose between them. `plain_text` and `tables_of` both read this walk, which
+    is why a row of a fragment cannot land in one and be missing from the other.
+    """
+    parts: list[tuple[str, tuple[TableData, ...]]] = []
+    position = 0
+    for match in TABLE_RE.finditer(text):
+        parts.append((plain_markup(text[position : match.start()]), ()))
+        parts.append(("", parse_tables(match.group(0))))
+        position = match.end()
+    tail = text[position:]
+    opening = ROW_START_RE.search(tail)
+    if opening is None:
+        parts.append((plain_markup(tail), ()))
+        return parts
+    parts.append((plain_markup(tail[: opening.start()]), ()))
+    parts.append(("", parse_tables(_closed_table(tail[opening.start() :]))))
+    return parts
+
+
+def tables_of(text: str) -> list[TableData]:
+    """Every table `text` carries, in reading order, whole or cut by the chunk budget.
+
+    The same walk `plain_text` makes: a caller that needs the structure of the rows it
+    prints does not parse the markup a second time and reach a different answer.
+    """
+    return [table for _, tables in _split_tables(text) for table in tables]
+
+
+# A cell that says a value rather than a name, for the header rule below.
+#
+# `apps/web/src/lib/number.ts` answers this on screen with `readNumber`, which knows the
+# units and the scale a document writes a number in. The core asks a smaller question -
+# could this cell be the name of a column? - and it answers it without a vocabulary: a cell
+# that carries no word carries a value. "307", "12,5 %", "(12 000)", a dash and the row of
+# dots under a bar are all values; "Сумма", "Показатель", "шт." are names. Which words a
+# document writes where a number would have stood is the document's business and the
+# adapter's vocabulary, not the core's (ADR-0056, ARCH033).
+#
+# What that costs: a table whose body writes a unit in every cell ("120 000 руб.") reads as
+# a table of names, gets no header row, and prints exactly as it printed before this rule
+# existed. Nothing regresses; the tables whose numbers are bare get the headings they lacked.
+_LETTER_RE: Final = re.compile(r"[^\W\d_]", re.UNICODE)
+
+
+def _says_value(cell: str) -> bool:
+    """Whether `cell` could stand in a column of values rather than name one."""
+    text = cell.strip()
+    return bool(text) and not _LETTER_RE.search(text)
+
+
+def table_head(table: TableData) -> tuple[str, ...]:
+    """The row that names the columns of `table`, or `()` when the table has no header.
+
+    Two rules, in the order the screen applies them (`apps/web/src/lib/page-table.ts`): the
+    engine's own flags on the first row decide first, because OCR reads a bold row as `<th>`
+    and that is the best evidence there is; failing that, the first row names the columns
+    when every cell of it that says anything says a word and at least one column under it
+    says only values. "Продукт | Цена" over rows of numbers is a header; "Сыр | 228" over
+    "Яблоки | 43" is the first row of a table of words and numbers and has no header -
+    nothing above the numbers names them, and calling "Сыр" a column name is worse than
+    saying there is none.
+
+    The first row alone is the header: a two-level header (`2025` over `I | II | III | IV`)
+    keeps its second level as body, the same way the screen draws it.
+    """
+    grid = table_grid(table)
+    if len(grid) < 2:
+        return ()
+    first = grid[0]
+    named = {at for at, value in enumerate(first) if value}
+    if not named:
+        return ()
+    if any(cell.header for cell in table.rows[0].cells):
+        return tuple(value for value in first if value)
+    if any(_says_value(first[at]) for at in named):
+        return ()
+    for column in named:
+        below = [row[column] for row in grid[1:] if column < len(row) and row[column]]
+        if below and all(_says_value(value) for value in below):
+            return tuple(value for value in first if value)
+    return ()
 
 
 def plain_text(text: str) -> str:
@@ -121,30 +240,12 @@ def plain_text(text: str) -> str:
     where one value ended.
     """
     parts: list[str] = []
-    position = 0
-    for match in TABLE_RE.finditer(text):
-        parts.append(plain_markup(text[position : match.start()]))
-        rows = [row for table in parse_tables(match.group(0)) for row in table_rows(table)]
-        parts.append("\n".join(rows))
-        position = match.end()
-    parts.append(_plain_tail(text[position:]))
+    for prose, tables in _split_tables(text):
+        if prose:
+            parts.append(prose)
+        if tables:
+            parts.append("\n".join(row for table in tables for row in table_rows(table)))
     return "\n".join(part for part in parts if part)
-
-
-def _plain_tail(text: str) -> str:
-    """The text after the last complete table, where a table may still be running.
-
-    A chunk is cut to a retrieval budget and stops wherever it stops, so an unclosed
-    `<tr><td>` is the normal case rather than a broken document: the rows before the cut are
-    still rows, and the cells of the last one are still cells.
-    """
-    opening = ROW_START_RE.search(text)
-    if opening is None:
-        return plain_markup(text)
-    head = plain_markup(text[: opening.start()])
-    tables = parse_tables(_closed_table(text[opening.start() :]))
-    rows = [row for table in tables for row in table_rows(table)]
-    return "\n".join(part for part in [head, *rows] if part)
 
 
 def _closed_table(tail: str) -> str:
@@ -154,6 +255,11 @@ def _closed_table(tail: str) -> str:
     middle of its last cell still reads as the values that made it into the chunk. OCR drops
     closing tags often enough that they are the normal case: `<tr><td>A<td>B` is one row of
     two cells, not one cell holding `AB`.
+
+    A closing tag the source did write is written on once: it is not the walk's business to
+    repeat it, and a repeated `</td>` ends the cell before the text that followed it, which
+    is how a row came back with a hole in the middle and every value after it one column to
+    the right.
     """
     out: list[str] = []
     in_row = False
@@ -164,8 +270,16 @@ def _closed_table(tail: str) -> str:
         position = match.end()
         token = match.group(0)
         name = (match.group(1) or "").lower()
-        closing = token.startswith("</")
-        if name == "tr":
+        if token.startswith("</"):
+            # A close the walk already wrote is not written twice; a stray one that closes
+            # nothing is dropped rather than trusted.
+            if name in {"td", "th"} and in_cell:
+                out.append("</td>")
+                in_cell = False
+            elif name == "tr" and in_row:
+                out.append("</tr>")
+                in_row, in_cell = False, False
+        elif name == "tr":
             if in_cell:
                 out.append("</td>")
             if in_row:
@@ -182,18 +296,13 @@ def _closed_table(tail: str) -> str:
             in_cell = True
         elif name == "br":
             out.append("<br/>")
-        elif closing:
-            # A closing tag the walk already wrote is not written twice; a stray one that
-            # matches nothing is dropped rather than trusted.
-            if name in {"td", "th"} and in_cell:
-                out.append("</td>")
-                in_cell = False
-            elif name == "tr" and in_row:
-                out.append("</tr>")
-                in_row, in_cell = False, False
         else:
             out.append(_INNER_TAG_RE.sub("", token))
-    out.append(tail[position:])
+    rest = tail[position:]
+    # Text after the last tag is the body of the cell that tag opened. It used to be kept
+    # outside the invented `</td>`, which left a hole in the row and pushed every value
+    # after the cut one column to the right.
+    out.append(rest)
     if in_cell:
         out.append("</td>")
     if in_row:

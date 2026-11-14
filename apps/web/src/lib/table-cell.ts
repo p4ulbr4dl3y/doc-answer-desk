@@ -53,8 +53,12 @@ export function cellText(text: string, hug: boolean): string {
  * Its edge comes from the column, not from the words of the heading: "Стоимость 1 кг" is not
  * a number, it is the name of a column of numbers (`columnAligns`).
  */
-export function headerClass(right = false): string {
-  const base = 'border-b border-rule px-3 py-2 align-bottom font-sans font-medium'
+export function headerClass(right = false, compact = false): string {
+  const base = compact
+    ? // A fragment's step is 6 px on the right, like its cells (ADR-0118): a heading that
+      // keeps the page's 12 px each side pushes the table past the box it has to fit in.
+      'border-b border-rule py-1 pr-1.5 align-bottom font-sans font-medium'
+    : 'border-b border-rule px-3 py-2 align-bottom font-sans font-medium'
   return right ? `${base} text-right tabular-nums` : base
 }
 

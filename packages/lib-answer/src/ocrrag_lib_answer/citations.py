@@ -18,6 +18,7 @@ from ocrrag_core import (
     Hit,
     Turn,
     citation_snippet,
+    table_row_window,
 )
 
 CITATION_RE: Final = re.compile(r"\[([^\[\]\s]+)\]")
@@ -92,15 +93,20 @@ def citation(hit: Hit, claim: str | None = None) -> Citation:
     answer's sentences ended.
     """
     chunk = hit.chunk
+    # One cut, both fields: the window is already taken from `plain_text`, so `snippet_plain`
+    # is that same string. A second pass over the markup would only disagree with it.
+    snippet = citation_snippet(chunk.text, claim=claim, limit=SNIPPET_CHARS)
     return Citation(
         document_id=chunk.document_id,
         chunk_id=chunk.id,
         page_from=chunk.page_from,
         page_to=chunk.page_to,
-        snippet=citation_snippet(chunk.text, claim=claim, limit=SNIPPET_CHARS),
+        snippet=snippet,
+        snippet_plain=snippet,
         source=hit.source,
         block_ids=chunk.block_ids,
         claim=(claim or "").strip(),
+        table_row=table_row_window(chunk.text, window=snippet),
     )
 
 

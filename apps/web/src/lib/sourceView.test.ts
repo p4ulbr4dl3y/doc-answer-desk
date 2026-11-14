@@ -20,6 +20,7 @@ const base: Citation = {
   page_from: 1,
   page_to: 1,
   snippet: 'фрагмент',
+  snippet_plain: 'фрагмент',
   source: 'upload:dogovor.pdf',
   block_ids: ['b1'],
 }

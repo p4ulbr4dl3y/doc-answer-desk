@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import type { TableRow } from './page-table'
 import { cellColumns, tableSize } from './table'
-import { columnAligns, columnKinds, NARROW, slackColumn } from './table-fit'
+import {
+  columnAligns,
+  columnKinds,
+  FLOW_MAX,
+  NARROW,
+  previewColumns,
+  previewTemplate,
+  slackColumn,
+} from './table-fit'
 
 /** A row of plain cells: the only thing these rules read is the text and the spans. */
 function row(texts: readonly string[], header = false): TableRow {
@@ -153,5 +161,70 @@ describe('slackColumn, the column the surplus belongs to', () => {
 
   it('prefers the longer of two columns that say as many words', () => {
     expect(slack([row(['Комментарий', 'Кто']), row(['Смирнов', 'Петров'])])).toBe(0)
+  })
+})
+
+describe('previewColumns, the layout of a preview', () => {
+  const preview = (rows: readonly TableRow[]) =>
+    previewColumns(rows, cellColumns(rows), tableSize(rows).width)
+
+  it('gives a column of digits its own narrow width and a column of words the room left', () => {
+    // D8: `repeat(N, 1fr)` divided the box evenly, so the `№` of one digit took as much room
+    // as the name of the product and eight columns drew every cell over its neighbour.
+    const columns = preview([
+      row(['№', 'Номенклатура', 'Стоимость 1 кг'], true),
+      row(['1', 'Аренда нежилого помещения в центре', '120 000']),
+    ])
+
+    expect(columns[0]).toEqual({ kind: 'hug', width: 'min-content' })
+    expect(columns[1]?.kind).toBe('flow')
+    // The column of words takes the room the box has left, between the narrowest it can be
+    // and the widest a column of words is readable at.
+    expect(columns[1]?.width).toContain('1fr')
+    expect(columns[1]?.width.startsWith('minmax(min-content')).toBe(true)
+    expect(columns[2]).toEqual({ kind: 'hug', width: 'min-content' })
+  })
+
+  it('never lets a number wrap and never lets a word break inside the box', () => {
+    const template = previewTemplate(preview([row(['Сумма']), row(['40 608']), row(['1 200'])]))
+    // A hugging column stands at `min-content`, which for a number is the whole value: the
+    // grid cannot cut it, and the box scrolls instead.
+    expect(template).toBe('min-content')
+  })
+
+  it('caps a rising column that is not the slack column, and leaves the slack one fractional', () => {
+    // ADR-0118: only the words column may rise, and a column that rises without being the
+    // one the surplus is handed to is capped — medium values asking for their full width
+    // pushed the eight-column смета past the box. The cap is one constant, not a number
+    // spelled per column.
+    const rows = [
+      // Both columns here are longer than `NARROW`, so both rise. The slack column is the
+      // one holding the longest text, so the comment column is slack and the date column
+      // rises on its own — and takes the cap, not the surplus.
+      row(['Комментарий к строке документа', 'Когда именно'], true),
+      row(['Строка один', 'Понедельник утром']),
+      row(['Строка два', 'Вторник вечером']),
+      row(['Строка три', 'Среда после обеда']),
+    ]
+
+    const template = previewTemplate(preview(rows))
+
+    expect(template).toContain(FLOW_MAX)
+    expect(template).toContain('minmax(min-content, 1fr)')
+  })
+
+  it('lays fourteen columns in fourteen measured tracks, none of them fractions', () => {
+    const wide = [
+      row(
+        Array.from({ length: 14 }, (_, index) => `К${index + 1}`),
+        true,
+      ),
+      row(Array.from({ length: 14 }, (_, index) => `${index + 1}`)),
+    ]
+
+    const template = previewTemplate(preview(wide))
+
+    expect(template.split(' ')).toHaveLength(14)
+    expect(template).not.toContain('1fr ')
   })
 })
