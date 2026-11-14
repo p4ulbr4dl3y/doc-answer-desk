@@ -336,11 +336,34 @@ def test_a_follower_that_cannot_keep_up_learns_that_its_stream_ended() -> None:
     assert len(seen) == WATCH_BUFFER
 
 
-def test_a_late_follower_does_not_get_a_second_copy_of_a_long_answer() -> None:
-    """The preview is cut, not kept twice: the journal's answer is the whole text anyway."""
-    watch = TurnWatch()
-    for _ in range(MAX_REPLAY_CHARS // 10 + 10):
-        watch.publish(AnswerDelta(text="0123456789"))
+def test_a_late_follower_joins_the_text_where_the_live_edge_begins() -> None:
+    """The preview keeps the newest text, so the replay meets the live edge without a seam.
 
-    _, text, _ = watch.join()
-    assert len(text) == MAX_REPLAY_CHARS
+    Cutting the other way round - keep the first 4000 characters, drop the rest - leaves a
+    reloaded screen with the start of the answer, then the current tail, and a hole in the
+    middle: two passages that were never next to each other, and a jump when the answer
+    frame replaces them. The preview has to end where the model will continue.
+    """
+    watch = TurnWatch()
+    written = ""
+    for index in range(MAX_REPLAY_CHARS // 10 + 10):
+        chunk = f"{index:09d} "
+        watch.publish(AnswerDelta(text=chunk))
+        written += chunk
+
+    _, preview, live = watch.join()
+    assert len(preview) == MAX_REPLAY_CHARS
+    assert preview == written[-MAX_REPLAY_CHARS:], "the preview is the newest text"
+
+    tail = ("конец ", "ответа")
+    received: list[ProgressEvent] = []
+    for chunk in tail:
+        watch.publish(AnswerDelta(text=chunk))
+        received.append(live.receive_nowait())
+    rest = "".join(event.text for event in received if isinstance(event, AnswerDelta))
+
+    # The seam: what a late follower replays, then what it receives live, is one stretch of
+    # the model's text - nothing missing between them and nothing sent twice.
+    whole = written + "".join(tail)
+    assert whole.endswith(preview + rest)
+    assert len(preview + rest) == MAX_REPLAY_CHARS + len(rest)

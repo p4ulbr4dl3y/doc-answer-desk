@@ -471,6 +471,55 @@ async def test_a_turn_running_on_another_node_is_followed_through_the_ledger() -
 
 
 @pytest.mark.anyio
+async def test_a_long_answer_keeps_one_stretch_of_text_across_the_reload() -> None:
+    """What a reload replays and what it then follows live is one passage of the answer.
+
+    Cutting the head off the replay instead of the tail leaves the reader with the start of
+    the answer, then the current tail, and a hole in the middle - two sentences that were
+    never next to each other - until the answer frame silently replaces them.
+    """
+    from ocrrag_services import AssistantMessage
+    from ocrrag_services.jobs import JobState, TurnWatch
+    from ocrrag_services.jobs.turns import MAX_REPLAY_CHARS
+
+    watch = TurnWatch()
+    written = ""
+    for index in range(MAX_REPLAY_CHARS // 10 + 10):
+        chunk = f"{index:09d} "
+        watch.publish(AnswerDelta(text=chunk))
+        written += chunk
+    tail = ("и это ", "конец ответа")
+    replayed = anyio.Event()
+    seen: list[object] = []
+
+    def sink(event: object) -> None:
+        seen.append(event)
+        if isinstance(event, AnswerDelta):
+            replayed.set()
+
+    ending = AssistantMessage(text=written + "".join(tail), attrs={"ocrrag.question_seq": "1"})
+    job = SimpleNamespace(turn_question_seq=1, state=JobState.running, error=None)
+    state = SimpleNamespace(
+        jobs=_WatchJobs(watch, job), chat=SimpleNamespace(last_ending=_ending(ending))
+    )
+
+    async def follow() -> None:
+        await _follow(state, LOCAL_PRINCIPAL, "s1", "job-1", sink)  # type: ignore[arg-type]
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(follow)
+        await replayed.wait()
+        for chunk in tail:
+            watch.publish(AnswerDelta(text=chunk))
+        watch.finish()
+
+    text = "".join(event.text for event in seen if isinstance(event, AnswerDelta))
+    assert len(text) == MAX_REPLAY_CHARS + sum(len(chunk) for chunk in tail)
+    assert (written + "".join(tail)).endswith(text), "a hole or a duplicate at the seam"
+    assert isinstance(seen[-1], AnswerCompleted)
+
+
+@pytest.mark.anyio
 async def test_a_follower_whose_frames_stopped_waits_for_the_ledger() -> None:
     """A slow follower is dropped, and a dropped follower must still hear the ending.
 

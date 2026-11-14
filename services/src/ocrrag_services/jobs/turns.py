@@ -56,7 +56,8 @@ log = logging.getLogger(__name__)
 WATCH_BUFFER = 256
 # What a follower that arrives late is told about the part it missed. Steps are few and
 # named by id, so they are kept whole; text is a preview that the journal's answer replaces,
-# so a long one is cut rather than kept twice.
+# so a long one is cut at the head rather than kept twice: the preview has to meet the live
+# edge, and the part that no longer fits is the oldest, not the newest.
 MAX_REPLAY_STEPS = 64
 MAX_REPLAY_CHARS = 4000
 # Turns get their own headroom on top of the ingest budget: a long ingest must not silence
@@ -129,14 +130,25 @@ class TurnWatch:
             # The answer is journaled, so it is the last thing a follower needs replayed.
             return
         if isinstance(event, AnswerDelta):
-            if self._chars >= MAX_REPLAY_CHARS:
-                return
-            text = event.text[: MAX_REPLAY_CHARS - self._chars]
-            self._text.append(text)
-            self._chars += len(text)
+            self._text.append(event.text)
+            self._chars += len(event.text)
+            self._trim()
             return
         if len(self._steps) < MAX_REPLAY_STEPS:
             self._steps.append(event)
+
+    def _trim(self) -> None:
+        """Cut the text at the head, so the preview ends where the live edge begins.
+
+        Cutting the newest text instead leaves a reloaded screen with the start of the
+        answer, then the current tail, and a hole in the middle: two sentences that were
+        never next to each other, and a jump when the answer frame replaces them.
+        """
+        while self._chars > MAX_REPLAY_CHARS and len(self._text) > 1:
+            self._chars -= len(self._text.pop(0))
+        if self._chars > MAX_REPLAY_CHARS:
+            self._text[0] = self._text[0][self._chars - MAX_REPLAY_CHARS :]
+            self._chars = MAX_REPLAY_CHARS
 
     def finish(self) -> None:
         """The turn is over; every follower's stream ends after the frames it holds."""
