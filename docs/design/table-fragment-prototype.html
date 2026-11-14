@@ -1,0 +1,1019 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      Таблица во фрагменте: прототип, а не экран. Ни одного импорта из apps/web —
+      только скопированные токены и файлы шрифтов, чтобы цвет и кегль не врали.
+
+      Открывать по http, иначе браузер не отдаст шрифты из node_modules:
+        python3 -m http.server 8899      # из корня репозитория
+        http://localhost:8899/docs/design/table-fragment-prototype.html
+
+      Сцены: 1 поиск 1440, 4 колонки · 2 поиск 1440, 8 колонок · 3 телефон 390 (сетка и пары) ·
+      4 окно цитаты · 5 пустая ячейка и merge · 6 честные края (нет шапки, обрезка посреди строки).
+      Клавиши: 1…6 — сцена, T — тема.
+    -->
+    <title>Таблица во фрагменте — прототип</title>
+    <style>
+      /* Шрифты — те же файлы, что собирает apps/web. По http, см. комментарий выше. */
+      @font-face {
+        font-family: 'Source Serif 4';
+        src: url('../../apps/web/node_modules/@fontsource-variable/source-serif-4/files/source-serif-4-cyrillic-wght-normal.woff2')
+          format('woff2');
+        font-weight: 200 900;
+      }
+      @font-face {
+        font-family: 'IBM Plex Sans';
+        src: url('../../apps/web/node_modules/@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-cyrillic-wght-normal.woff2')
+          format('woff2');
+        font-weight: 100 700;
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        src: url('../../apps/web/node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-cyrillic-400-normal.woff2')
+          format('woff2');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        src: url('../../apps/web/node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-cyrillic-500-normal.woff2')
+          format('woff2');
+        font-weight: 500;
+      }
+
+      /* Токены — копия apps/web/src/styles.css, один в один (ADR-0112 §Плотность). */
+      :root {
+        --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+        --font-serif: 'Source Serif 4', 'Iowan Old Style', Georgia, serif;
+        --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+
+        --text-micro: 11px;
+        --text-caption: 12px;
+        --text-caption--lh: 16px;
+        --text-small: 13px;
+        --text-small--lh: 18px;
+        --text-body: 14px;
+        --text-body--lh: 20px;
+        --text-read: 16.5px;
+        --text-read--lh: 1.72;
+        --text-title-sm: 17px;
+        --text-heading: 26px;
+
+        --paper: #e9eae3;
+        --paper-deep: #dfe1d8;
+        --sheet: #fbfcf7;
+        --ink: #191a14;
+        --ink-soft: #4a4c42;
+        --ink-faint: #5b5d50;
+        --rule: #c6c9ba;
+        --rule-strong: #8b8e7f;
+
+        --marker: #f2d64b;
+        --marker-soft: #f7f0c4;
+        --on-marker: #191a14;
+        /* Край прокручиваемой коробки: продукт рисует его `color-mix` от чернил,
+           прототип — готовым значением, потому что стенд снимается в Chromium 110,
+           где `color-mix` нет. Смысл тот же: тень чернил в 20 %. */
+        --edge-shade: rgb(25 26 20 / 0.2);
+
+        --measure: 36rem;
+        --shadow-pop: 0 4px 12px -8px rgb(25 26 20 / 0.45), 0 1px 0 rgb(25 26 20 / 0.06);
+      }
+
+      :root[data-theme='dark'] {
+        --paper: #14150e;
+        --paper-deep: #101108;
+        --sheet: #26271c;
+        --ink: #eef0e3;
+        --ink-soft: #c3c6b5;
+        --ink-faint: #a3a695;
+        --rule: #2e3025;
+        --rule-strong: #737668;
+        --marker: #e9cc3e;
+        --marker-soft: #3b3720;
+        --edge-shade: rgb(0 0 0 / 0.55);
+        --shadow-pop: 0 4px 12px -8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.4);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        min-height: 100vh;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: var(--text-body);
+        line-height: var(--text-body--lh);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+      }
+
+      /* ── Инструмент прототипа: сцена и что она доказывает ─────────────────────── */
+      .toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 20px;
+        border-bottom: 1px solid var(--rule);
+        background: var(--paper);
+      }
+      .scenes {
+        display: flex;
+        gap: 2px;
+      }
+      .scenes button {
+        min-height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--rule);
+        background: transparent;
+        color: var(--ink-soft);
+        font: 400 var(--text-caption) / var(--text-caption--lh) var(--font-mono);
+        cursor: pointer;
+      }
+      .scenes button[aria-pressed='true'] {
+        border-color: var(--ink);
+        background: var(--ink);
+        color: var(--sheet);
+      }
+      .toolbar .theme {
+        margin-left: auto;
+        min-height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--rule-strong);
+        background: transparent;
+        color: var(--ink);
+        font: 400 var(--text-caption) / var(--text-caption--lh) var(--font-mono);
+        cursor: pointer;
+      }
+      .claim {
+        max-width: 68rem;
+        padding: 16px 20px 0;
+        color: var(--ink-soft);
+        font-size: var(--text-body);
+      }
+      .claim strong {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      .claim .scene-name {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--ink);
+        font: 500 var(--text-caption) / var(--text-caption--lh) var(--font-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+
+      /* ── Лист: две поверхности рядом, как в продукте ──────────────────────────── */
+      .stage {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 28px;
+        align-items: flex-start;
+        padding: 20px;
+      }
+      .panel {
+        background: var(--paper);
+      }
+      .panel h2 {
+        margin: 0 0 8px;
+        color: var(--ink-faint);
+        font: 400 var(--text-micro) / 16px var(--font-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .frame-1440 {
+        width: min(100%, 900px);
+      }
+      .frame-phone {
+        width: 390px;
+        padding: 12px 16px 20px;
+        border: 1px solid var(--rule);
+        background: var(--paper-deep);
+      }
+
+      /* ── Карточка результата: то, что видит читатель ──────────────────────────── */
+      .hit {
+        /* Мера — это ширина текста, а не карточки: 36rem контента плюс поля карточки,
+           иначе таблица «шире меры» наезжает на поля, которых в продукте нет. */
+        max-width: calc(var(--measure) + 32px);
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--rule);
+        background: var(--sheet);
+      }
+      .hit-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .hit-title {
+        color: var(--ink);
+        font: 500 var(--text-body) / var(--text-body--lh) var(--font-sans);
+      }
+      .hit-page {
+        flex: none;
+        color: var(--ink-faint);
+        font: 400 var(--text-caption) / var(--text-caption--lh) var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+      .hit-prose {
+        margin: 8px 0 0;
+        color: var(--ink);
+        font: 400 var(--text-read) / var(--text-read--lh) var(--font-serif);
+      }
+      mark {
+        background: var(--marker-soft);
+        color: var(--on-marker);
+      }
+
+      /* ── Таблица фрагмента ────────────────────────────────────────────────────── */
+      .frag {
+        margin-top: 10px;
+      }
+      .wrap-x {
+        overflow-x: auto;
+      }
+      /* Тень — только у коробки, которой есть что прятать. Таблица, которая ровно
+         уложилась в меру (смета: 576 в 576), тени не получает: иначе тень обещает
+         продолжение, которого нет, и читается как грязное пятно на последней колонке.
+         В продукте это условие ставит `web-table-preview-fit`. */
+      .wrap-x[data-overflow] {
+        /* Коробка, которая ездит вбок, обязана это показать — и только когда есть что
+           показать: тени `scroll` у краёв гаснут, как только доехали, а полосы `local`
+           едут вместе с содержимым. Геометрия — как у `.scroll-x` в styles.css; цвет
+           края вынесен в токен `--edge-shade`, чтобы прототип снимался и в тёмной теме. */
+        background:
+          linear-gradient(to right, var(--sheet), var(--sheet) 40%, transparent) left center / 2.5rem
+            100% no-repeat local,
+          linear-gradient(to left, var(--sheet), var(--sheet) 40%, transparent) right center / 2.5rem
+            100% no-repeat local,
+          radial-gradient(farthest-side at 0 50%, var(--edge-shade), transparent) left center /
+            2.25rem 100% no-repeat scroll,
+          radial-gradient(farthest-side at 100% 50%, var(--edge-shade), transparent) right center /
+            2.25rem 100% no-repeat scroll;
+      }
+      .wrap-x::-webkit-scrollbar {
+        height: 6px;
+      }
+      .wrap-x::-webkit-scrollbar-thumb {
+        background: var(--rule-strong);
+      }
+
+      table.t {
+        width: 100%;
+        border-collapse: collapse;
+        color: var(--ink);
+        font: 400 var(--text-small) / var(--text-small--lh) var(--font-sans);
+      }
+      table.t.wide {
+        width: max-content;
+        min-width: 100%;
+      }
+      /* Шаг между колонками фрагмента — 6 px, а не 10, как на странице: на смете из 8
+         колонок разница между 529 (шаг 6) и 557 (шаг 10) — это разница между «влезло в
+         574» и «на границе»; на четырёх колонках телефон получает 322 вместо 334. */
+      table.t th,
+      table.t td {
+        padding: 6px 6px 6px 0;
+        border-bottom: 1px solid var(--rule);
+        text-align: left;
+        vertical-align: bottom;
+      }
+      table.t td {
+        vertical-align: top;
+      }
+      table.t th {
+        color: var(--ink-soft);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      table.t .r {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      table.t .nowrap {
+        white-space: nowrap;
+      }
+      /* Одна колонка слов — та, что называет строку, — переносится: иначе «Наименование
+         работ» тянет смету на 590 px там, где всё остальное укладывается в 529. Числа и
+         короткие подписи не переносятся никогда. */
+      table.t .label {
+        white-space: normal;
+        max-width: 8rem;
+      }
+      table.t tbody tr:last-child td {
+        border-bottom: 0;
+      }
+      .frag-cap {
+        margin: 6px 0 0;
+        color: var(--ink-faint);
+        font: 400 var(--text-caption) / var(--text-caption--lh) var(--font-mono);
+      }
+
+      .hit-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 10px;
+      }
+      .act {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 28px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--ink-soft);
+        font: 400 var(--text-caption) / var(--text-caption--lh) var(--font-mono);
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .act:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .act.open {
+        color: var(--ink);
+      }
+
+      /* ── Пары «имя — значение»: телефон, когда сетка не влезает ────────────────── */
+      .pairs {
+        margin: 10px 0 0;
+        padding: 0;
+      }
+      .pair {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        padding: 5px 0;
+        border-bottom: 1px solid var(--rule);
+      }
+      .pair:last-child {
+        border-bottom: 0;
+      }
+      .pair dt {
+        flex: 0 0 42%;
+        color: var(--ink-faint);
+        font: 400 var(--text-caption) / 17px var(--font-sans);
+      }
+      .pair dd {
+        flex: 1 1 auto;
+        margin: 0;
+        color: var(--ink);
+        text-align: right;
+        font: 400 var(--text-small) / 17px var(--font-sans);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ── Окно цитаты ──────────────────────────────────────────────────────────── */
+      /* 350 px панели = 304 px контента: ровно та мера, что измерена в продукте
+         (probe39). Меньше — и макет начнёт спорить с планом: в 374 px четыре колонки
+         влезают, а в настоящей панели цитаты — нет. */
+      .dock {
+        width: min(100%, 350px);
+        background: var(--sheet);
+        border: 1px solid var(--rule);
+        box-shadow: var(--shadow-pop);
+      }
+      .dock-second {
+        margin-top: 16px;
+      }
+      .dock-head {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 14px 16px 0;
+      }
+      .chip {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        background: var(--ink);
+        color: var(--sheet);
+        font: 500 var(--text-micro) / 1 var(--font-mono);
+      }
+      .dock-title {
+        color: var(--ink);
+        font: 500 var(--text-body) / var(--text-body--lh) var(--font-sans);
+      }
+      .dock-where {
+        padding: 4px 16px 0 42px;
+        color: var(--ink-faint);
+        font: 400 var(--text-caption) / var(--text-caption--lh) var(--font-mono);
+      }
+      .dock-body {
+        padding: 0 16px;
+      }
+      .dock-claim {
+        margin: 12px 0 0;
+        padding-left: 10px;
+        border-left: 2px solid var(--rule);
+        color: var(--ink-soft);
+        font: italic 400 var(--text-small) / var(--text-small--lh) var(--font-serif);
+      }
+      .dock-quote {
+        margin-top: 12px;
+        padding-left: 10px;
+        border-left: 2px solid var(--marker);
+      }
+      .dock-quote .frag {
+        margin-top: 0;
+      }
+      .dock-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 14px 16px 0;
+        padding: 10px 0 14px;
+        border-top: 1px solid var(--rule);
+      }
+
+      /* ── Текстовый край: когда сетки честно нет ───────────────────────────────── */
+      .frag-text {
+        margin: 10px 0 0;
+        color: var(--ink);
+        font: 400 var(--text-read) / var(--text-read--lh) var(--font-serif);
+        white-space: pre-line;
+      }
+      .frag-text .mark {
+        color: var(--ink-faint);
+        font: 400 var(--text-caption) / var(--text-caption--lh) var(--font-mono);
+        white-space: normal;
+      }
+
+      /* ── Легенда: что доказывает сцена ────────────────────────────────────────── */
+      .notes {
+        max-width: 68rem;
+        padding: 0 20px 28px;
+        color: var(--ink-soft);
+        font-size: var(--text-small);
+        line-height: var(--text-small--lh);
+      }
+      .notes ul {
+        margin: 6px 0 0;
+        padding-left: 18px;
+      }
+      .notes li {
+        margin: 3px 0;
+      }
+      .notes b {
+        color: var(--ink);
+        font-weight: 500;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      @media (max-width: 760px) {
+        .stage {
+          gap: 20px;
+          padding: 12px;
+        }
+        .frame-phone {
+          width: 100%;
+        }
+      }
+      @media print {
+        .toolbar {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar">
+      <div class="scenes" role="group" aria-label="Сцены прототипа">
+        <button type="button" data-scene="search4">1 · поиск 4 кол.</button>
+        <button type="button" data-scene="search8">2 · поиск 8 кол.</button>
+        <button type="button" data-scene="phone">3 · телефон</button>
+        <button type="button" data-scene="dock">4 · цитата</button>
+        <button type="button" data-scene="edges">5 · пустая и merge</button>
+        <button type="button" data-scene="honest">6 · честные края</button>
+      </div>
+      <button type="button" class="theme" id="theme">Тема: светлая</button>
+    </div>
+
+    <p class="claim" id="claim">
+      <span class="scene-name" id="scene-name">Сцена 1</span>
+      <strong id="claim-strong">Поиск, 1440, четыре колонки.</strong>
+      <span id="claim-body">Одна строка таблицы читается сеткой: шапка над числами, числа справа,
+      строка названа словами. Рядом с сеткой — проза, которая была в том же окне: она остаётся
+      прозой и не притворяется таблицей.</span>
+    </p>
+
+    <main class="stage" id="stage">
+      <!-- ── 1. Поиск, 1440, четыре колонки ─────────────────────────────────── -->
+      <section class="panel frame-1440" data-scene="search4">
+        <h2>Поиск · 1440</h2>
+        <article class="hit">
+          <div class="hit-head">
+            <span class="hit-title">Договор аренды помещения № 14/2026</span>
+            <span class="hit-page">стр. 2</span>
+          </div>
+          <p class="hit-prose">
+            2.1. <mark>Арендная плата</mark> составляет 96 400 рублей в месяц и включает стоимость
+            коммунальных услуг.
+          </p>
+          <div class="frag">
+            <table class="t">
+              <thead>
+                <tr>
+                  <th>Период</th>
+                  <th class="r">Сумма, руб.</th>
+                  <th class="r">Срок оплаты</th>
+                  <th class="r">Пеня, руб.</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="nowrap"><mark>Январь 2026</mark></td>
+                  <td class="r">96 400</td>
+                  <td class="r">05.02.2026</td>
+                  <td class="r">0</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="frag-cap">строка 2 из 12</p>
+          </div>
+          <div class="hit-actions">
+            <button type="button" class="act"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 2h8v8H6z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10 12H2V4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg> Копировать строку</button>
+            <a class="act open" href="#open">Открыть страницу →</a>
+          </div>
+        </article>
+      </section>
+
+      <!-- ── 2. Поиск, 1440, восемь колонок ──────────────────────────────────── -->
+      <section class="panel frame-1440" data-scene="search8" hidden>
+        <h2>Поиск · 1440 · две таблицы в выдаче</h2>
+        <article class="hit">
+          <div class="hit-head">
+            <span class="hit-title">Договор аренды помещения № 14/2026</span>
+            <span class="hit-page">стр. 3</span>
+          </div>
+          <div class="frag">
+            <div class="wrap-x" tabindex="0" role="region" aria-label="Таблица, прокручивается вбок">
+              <table class="t wide">
+                <thead>
+                  <tr>
+                    <th>№</th>
+                    <th class="label">Наименование работ</th>
+                    <th>Ед. изм.</th>
+                    <th class="r">Кол-во</th>
+                    <th class="r">Цена за ед.</th>
+                    <th class="r">Стоимость</th>
+                    <th class="r">НДС 20 %</th>
+                    <th class="r">Всего</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>1</td>
+                    <td class="label"><mark>Демонтаж</mark> перегородок</td>
+                    <td>м²</td>
+                    <td class="r">84,6</td>
+                    <td class="r">1 200</td>
+                    <td class="r">101 520</td>
+                    <td class="r">20 304</td>
+                    <td class="r">121 824</td>
+                  </tr>
+                  <tr>
+                    <td>2</td>
+                    <td class="label">Возведение перегородок ГКЛ</td>
+                    <td>м²</td>
+                    <td class="r">84,6</td>
+                    <td class="r">2 400</td>
+                    <td class="r">203 040</td>
+                    <td class="r">40 608</td>
+                    <td class="r">243 648</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="frag-cap">строки 1–2 из 3</p>
+          </div>
+          <div class="hit-actions">
+            <button type="button" class="act"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 2h8v8H6z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10 12H2V4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg> Копировать строки</button>
+            <a class="act open" href="#open">Открыть страницу →</a>
+          </div>
+        </article>
+
+        <article class="hit">
+          <div class="hit-head">
+            <span class="hit-title">Сводная ведомость за 2026 год</span>
+            <span class="hit-page">стр. 7</span>
+          </div>
+          <div class="frag">
+            <div class="wrap-x" tabindex="0" role="region" aria-label="Таблица, прокручивается вбок">
+              <table class="t wide">
+                <thead>
+                  <tr>
+                    <th>Показатель</th>
+                    <th class="r">Январь</th>
+                    <th class="r">Февраль</th>
+                    <th class="r">Март</th>
+                    <th class="r">Апрель</th>
+                    <th class="r">Май</th>
+                    <th class="r">Июнь</th>
+                    <th class="r">Июль</th>
+                    <th class="r">Август</th>
+                    <th class="r">Сентябрь</th>
+                    <th class="r">Октябрь</th>
+                    <th class="r">Ноябрь</th>
+                    <th class="r">Декабрь</th>
+                    <th class="r">Итого</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="nowrap">Выручка, тыс. руб.</td>
+                    <td class="r">1 200</td>
+                    <td class="r">1 240</td>
+                    <td class="r">1 310</td>
+                    <td class="r">1 280</td>
+                    <td class="r">1 350</td>
+                    <td class="r">1 410</td>
+                    <td class="r">1 380</td>
+                    <td class="r">1 460</td>
+                    <td class="r">1 520</td>
+                    <td class="r">1 480</td>
+                    <td class="r">1 540</td>
+                    <td class="r">1 610</td>
+                    <td class="r">16 770</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="frag-cap">строка 1 из 2</p>
+          </div>
+        </article>
+      </section>
+
+      <!-- ── 3. Телефон: сетка и пары ────────────────────────────────────────── -->
+      <section class="panel" data-scene="phone" hidden>
+        <div class="stage" style="padding: 0; gap: 20px">
+          <div class="frame-phone">
+            <h2>390 · 4 колонки — сетка</h2>
+            <article class="hit">
+              <div class="hit-head">
+                <span class="hit-title">Договор аренды помещения № 14/2026</span>
+              </div>
+              <div class="frag">
+                <table class="t">
+                  <thead>
+                    <tr>
+                      <th>Период</th>
+                      <th class="r">Сумма, руб.</th>
+                      <th class="r">Срок оплаты</th>
+                      <th class="r">Пеня, руб.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="nowrap">Январь 2026</td>
+                      <td class="r">96 400</td>
+                      <td class="r">05.02.2026</td>
+                      <td class="r">0</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p class="frag-cap">строка 2 из 12</p>
+              </div>
+              <div class="hit-actions">
+                <button type="button" class="act"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 2h8v8H6z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10 12H2V4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg> Копировать</button>
+                <a class="act open" href="#open">Открыть →</a>
+              </div>
+            </article>
+          </div>
+
+          <div class="frame-phone">
+            <h2>390 · 8 колонок — пары</h2>
+            <article class="hit">
+              <div class="hit-head">
+                <span class="hit-title">Договор аренды помещения № 14/2026</span>
+              </div>
+              <dl class="pairs">
+                <div class="pair"><dt>№</dt><dd>1</dd></div>
+                <div class="pair"><dt>Наименование работ</dt><dd>Демонтаж перегородок</dd></div>
+                <div class="pair"><dt>Ед. изм.</dt><dd>м²</dd></div>
+                <div class="pair"><dt>Кол-во</dt><dd>84,6</dd></div>
+                <div class="pair"><dt>Цена за ед.</dt><dd>1 200</dd></div>
+                <div class="pair"><dt>Стоимость</dt><dd>101 520</dd></div>
+                <div class="pair"><dt>НДС 20 %</dt><dd>20 304</dd></div>
+                <div class="pair"><dt>Всего</dt><dd>121 824</dd></div>
+              </dl>
+              <p class="frag-cap">строка 1 из 3</p>
+              <div class="hit-actions">
+                <button type="button" class="act"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 2h8v8H6z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10 12H2V4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg> Копировать</button>
+                <a class="act open" href="#open">Открыть →</a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 4. Окно цитаты ──────────────────────────────────────────────────── -->
+      <section class="panel" data-scene="dock" hidden>
+        <h2>Проверка источников · 1440</h2>
+        <div class="dock">
+          <div class="dock-head">
+            <span class="chip">1</span>
+            <span class="dock-title">Договор аренды помещения № 14/2026</span>
+          </div>
+          <div class="dock-where">стр. 2</div>
+          <div class="dock-body">
+            <p class="dock-claim">
+              Арендная плата вносится не позднее 5-го числа месяца, следующего за расчётным
+            </p>
+            <div class="dock-quote">
+              <div class="frag">
+                <dl class="pairs">
+                  <div class="pair"><dt>Период</dt><dd>Январь 2026</dd></div>
+                  <div class="pair"><dt>Сумма, руб.</dt><dd>96 400</dd></div>
+                  <div class="pair"><dt>Срок оплаты</dt><dd>05.02.2026</dd></div>
+                  <div class="pair"><dt>Пеня, руб.</dt><dd>0</dd></div>
+                </dl>
+                <p class="frag-cap">строка 2 из 12 · фрагмент обрезан</p>
+              </div>
+            </div>
+          </div>
+          <div class="dock-foot">
+            <button type="button" class="act"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 2h8v8H6z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10 12H2V4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg> Копировать строку</button>
+            <a class="act open" href="#open">Открыть страницу →</a>
+          </div>
+        </div>
+
+        <div class="dock dock-second">
+          <div class="dock-head">
+            <span class="chip">2</span>
+            <span class="dock-title">Смета на ремонт помещения</span>
+          </div>
+          <div class="dock-where">стр. 3</div>
+          <div class="dock-body">
+            <p class="dock-claim">Демонтаж перегородок — 121 824 рубля с НДС</p>
+            <div class="dock-quote">
+              <div class="frag">
+                <table class="t">
+                  <thead>
+                    <tr>
+                      <th>Наименование работ</th>
+                      <th class="r">Кол-во</th>
+                      <th class="r">Всего</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="label">Демонтаж перегородок</td>
+                      <td class="r">84,6</td>
+                      <td class="r">121 824</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p class="frag-cap">строка 1 из 3</p>
+              </div>
+            </div>
+          </div>
+          <div class="dock-foot">
+            <button type="button" class="act"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 2h8v8H6z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10 12H2V4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg> Копировать строку</button>
+            <a class="act open" href="#open">Открыть страницу →</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 5. Пустая ячейка и merge ────────────────────────────────────────── -->
+      <section class="panel frame-1440" data-scene="edges" hidden>
+        <h2>Крайние случаи: место ячейки не меняется</h2>
+        <article class="hit">
+          <div class="hit-head">
+            <span class="hit-title">Договор аренды помещения № 14/2026</span>
+            <span class="hit-page">стр. 2</span>
+          </div>
+          <div class="frag">
+            <table class="t">
+              <thead>
+                <tr>
+                  <th>Период</th>
+                  <th class="r">Сумма, руб.</th>
+                  <th class="r">Пеня, руб.</th>
+                  <th class="r">Срок оплаты</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="nowrap">Январь 2026</td>
+                  <td class="r">96 400</td>
+                  <td class="r"><span title="пусто">—</span></td>
+                  <td class="r">05.02.2026</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="frag-cap">строка 2 из 12</p>
+          </div>
+        </article>
+
+        <article class="hit">
+          <div class="hit-head">
+            <span class="hit-title">Договор аренды помещения № 14/2026</span>
+            <span class="hit-page">стр. 3</span>
+          </div>
+          <div class="frag">
+            <table class="t">
+              <thead>
+                <tr>
+                  <th>Период</th>
+                  <th>Помещение</th>
+                  <th class="r">Сумма, руб.</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="nowrap">Январь 2026</td>
+                  <td>Аренда офиса</td>
+                  <td class="r">96 400</td>
+                </tr>
+                <tr>
+                  <td class="nowrap">Февраль 2026</td>
+                  <td>Аренда офиса</td>
+                  <td class="r">96 400</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="frag-cap">строки 1–2 из 3</p>
+          </div>
+        </article>
+      </section>
+
+      <!-- ── 6. Честные края ─────────────────────────────────────────────────── -->
+      <section class="panel frame-1440" data-scene="honest" hidden>
+        <h2>Когда сетки честно нет</h2>
+
+        <article class="hit">
+          <div class="hit-head">
+            <span class="hit-title">Договор аренды помещения № 14/2026</span>
+            <span class="hit-page">стр. 2</span>
+          </div>
+          <p class="frag-text">…| Август 2026 · 96 400 · 05.09.2026 · 964
+| Сентябрь 2026 · 96 400 · 05.10.2026 · 964</p>
+          <p class="frag-cap">
+            Шапки в окне нет. Колонки: Период · Сумма, руб. · Срок оплаты · Пеня, руб. · строки 8–9 из 12
+          </p>
+          <div class="hit-actions">
+            <button type="button" class="act"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 2h8v8H6z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10 12H2V4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg> Копировать строки</button>
+            <a class="act open" href="#open">Открыть страницу →</a>
+          </div>
+        </article>
+
+        <article class="hit">
+          <div class="hit-head">
+            <span class="hit-title">Сводная ведомость за 2026 год</span>
+            <span class="hit-page">стр. 7</span>
+          </div>
+          <p class="frag-text">…Показатель 05 · 12 400 · 96 · … · 964</p>
+          <p class="frag-cap">
+            Окно обрезано посреди строки. Это текст таблицы, а не запись: сопоставить значения колонкам нельзя.
+          </p>
+          <div class="hit-actions">
+            <a class="act open" href="#open">Открыть страницу →</a>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <div class="notes" id="notes">
+      <ul>
+        <li><b>Сетка, а не абзац.</b> Значение стоит под своим заголовком: ответить «сколько пеня за январь» можно, не открывая документ.</li>
+        <li><b>Числа справа и в tabular-nums.</b> Разряды сходятся, «1 200» не рвётся на «1 / 200».</li>
+        <li><b>Строка названа.</b> «строка 2 из 12» говорит, что видно, а не что есть в данных.</li>
+        <li><b>Ширину решает замер, а не число колонок.</b> 4 колонки — 322 px при шаге 6 px: влезают в 324 px телефона и в 304 px панели цитаты — нет, там пары. 8 колонок сметы — 529 px: влезли в 574, но не в 324. 14 колонок — 786 px: ездит вбок, и об этом говорит тень у края.</li>
+        <li><b>Перенос разрешён только колонке слов.</b> «Наименование работ» с <code>max-width: 8rem</code> укладывает смету в 529 px; без этого она 590 px и не влезает даже на 1440.</li>
+        <li><b>Пин первой колонки отвергнут замером.</b> При прокрутке под <code>sticky</code> оставался обрывок соседней ячейки — «ие работ». Прокрутка с тенью честнее: видно, что справа есть ещё.</li>
+        <li><b>Фрагмент можно унести.</b> Копирование отдаёт строку с шапкой: вставка в таблицу даёт колонки.</li>
+        <li><b>Края названы.</b> Нет шапки — говорим, какие это колонки; обрезка посреди строки — говорим, что это текст, а не запись.</li>
+      </ul>
+    </div>
+
+    <script>
+      // Сцена — состояние инструмента, а не постоянные чернила (DESIGN §1, правило 3).
+      const NAMES = {
+        search4: 'Поиск · 1440 · четыре колонки, одна строка',
+        search8: 'Поиск · 1440 · восемь и четырнадцать колонок',
+        phone: 'Поиск · 390 · сетка и пары',
+        dock: 'Окно цитаты · 1440',
+        edges: 'Крайние случаи · пустая ячейка и merge',
+        honest: 'Крайние случаи · когда сетки нет',
+      }
+      const ORDER = ['search4', 'search8', 'phone', 'dock', 'edges', 'honest']
+      // Подпись сцены — часть инструмента: статичная фраза про первую сцену врала бы на
+      // остальных пяти, а макет читают именно ради «что здесь показано и чем это измерено».
+      const CLAIMS = {
+        search4: ['Поиск, 1440, четыре колонки.',
+          'Платёжная таблица меряет 322 px при шаге 6 px и влезает и в 574 px выдачи, и в 324 px телефона. Подпись называет только то, чего не видно, — номер строки; шапку она не перепечатывает.'],
+        search8: ['Поиск, 1440, восемь и четырнадцать колонок.',
+          'Смета из 8 колонок влезает (529 px в 574) только потому, что переносится одна колонка слов. «Сводная ведомость» из 14 колонок — 786 px: ездит вбок, и тень у правого края говорит об этом честнее, чем молчаливый overflow.'],
+        phone: ['Поиск, 390: сетка и пары.',
+          'Слева 4 колонки — 322 px в 324, сетка. Справа 8 колонок — сетка не влезает, поэтому карточка «имя — значение» на каждую запись, с горизонтальными линиями, а не с рамками.'],
+        dock: ['Окно цитаты, 1440.',
+          'Панель цитаты уже выдачи: 304 px против 574. Верхняя карточка — те же 4 колонки, что в поиске стоят сеткой, здесь не влезают (322 против 304) и читаются парами. Нижняя — три колонки, они влезают и остаются сеткой: правило одно, ответ зависит от меры.'],
+        edges: ['Края: пустая ячейка и merge.',
+          'Пустая ячейка держит место: под «Пеня, руб.» стоит прочерк, дата — под «Срок оплаты». Объединённая ячейка повторена в каждой строке и не считается дублем.'],
+        honest: ['Когда сетки честно нет.',
+          'Первая карточка — окно без шапки: колонки названы словами под фрагментом. Вторая — окно, разрезанное посреди строки: это текст таблицы, а не запись, и притворяться записью он не должен.'],
+      }
+      // Секции — только сцены листа: у кнопок тот же `data-scene`, и общий селектор
+      // погасил бы половину панели инструментов.
+      const sections = [...document.querySelectorAll('main > [data-scene]')]
+      const buttons = [...document.querySelectorAll('.scenes button')]
+      const name = document.getElementById('scene-name')
+
+      function select(scene) {
+        for (const section of sections) section.hidden = section.dataset.scene !== scene
+        for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.scene === scene))
+        name.textContent = NAMES[scene]
+        const [strong, body] = CLAIMS[scene]
+        document.getElementById('claim-strong').textContent = strong
+        document.getElementById('claim-body').textContent = body
+        history.replaceState(null, '', '#' + scene)
+        requestAnimationFrame(markOverflow)
+      }
+      for (const button of buttons) button.addEventListener('click', () => select(button.dataset.scene))
+
+      // Тема: явный выбор читателя выше комнаты — как в продукте.
+      const root = document.documentElement
+      const room = window.matchMedia('(prefers-color-scheme: dark)')
+      const toggle = document.getElementById('theme')
+      function paint(dark) {
+        root.dataset.theme = dark ? 'dark' : 'light'
+        toggle.textContent = dark ? 'Тема: тёмная' : 'Тема: светлая'
+      }
+      paint(room.matches)
+      room.addEventListener('change', (event) => {
+        if (!root.dataset.themePinned) paint(event.matches)
+      })
+      toggle.addEventListener('click', () => {
+        root.dataset.themePinned = 'true'
+        paint(root.dataset.theme !== 'dark')
+      })
+
+      // R15: односимвольные клавиши читаются по коду, а не по символу раскладки.
+      document.addEventListener('keydown', (event) => {
+        const target = event.target
+        if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+        if (event.metaKey || event.ctrlKey || event.altKey) return
+        const digit = /^Digit([1-6])$/.exec(event.code)
+        if (digit) {
+          event.preventDefault()
+          select(ORDER[Number(digit[1]) - 1])
+          return
+        }
+        if (event.code === 'KeyT') {
+          event.preventDefault()
+          root.dataset.themePinned = 'true'
+          paint(root.dataset.theme !== 'dark')
+        }
+      })
+
+      // Тень прокрутки — факт, а не украшение: пересчитывается на старте, при смене сцены
+      // и при изменении ширины. `+1` — округление дробных clientWidth.
+      function markOverflow() {
+        for (const box of document.querySelectorAll('.wrap-x')) {
+          if (box.scrollWidth > box.clientWidth + 1) box.dataset.overflow = ''
+          else delete box.dataset.overflow
+        }
+      }
+      markOverflow()
+      window.addEventListener('resize', markOverflow)
+      window.addEventListener('hashchange', () => requestAnimationFrame(markOverflow))
+
+      const fromHash = location.hash.slice(1)
+      select(ORDER.includes(fromHash) ? fromHash : 'search4')
+      // Сцена выбирается и ссылкой: `#dock` открывается из документации, а не только кнопкой.
+      window.addEventListener('hashchange', () => {
+        const scene = location.hash.slice(1)
+        if (ORDER.includes(scene)) select(scene)
+      })
+    </script>
+  </body>
+</html>
