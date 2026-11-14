@@ -7,7 +7,10 @@ import {
   columnKinds,
   FLOW_MAX,
   NARROW,
+  overflows,
+  pairName,
   previewColumns,
+  previewPairs,
   previewTemplate,
   slackColumn,
 } from './table-fit'
@@ -226,5 +229,94 @@ describe('previewColumns, the layout of a preview', () => {
 
     expect(template.split(' ')).toHaveLength(14)
     expect(template).not.toContain('1fr ')
+  })
+})
+
+describe('overflows', () => {
+  it('reports a box whose content runs past its right edge', () => {
+    expect(overflows({ scrollWidth: 720, clientWidth: 554 })).toBe(true)
+  })
+
+  it('reports nothing for a table that fits exactly', () => {
+    // The eight-column смета measured 554 in a box of 554: it fits, and a shade over it
+    // would promise a continuation that is not there.
+    expect(overflows({ scrollWidth: 554, clientWidth: 554 })).toBe(false)
+  })
+
+  it('does not call one rounded pixel an overflow', () => {
+    // A fractional device pixel ratio rounds the two numbers differently.
+    expect(overflows({ scrollWidth: 555, clientWidth: 554 })).toBe(false)
+    expect(overflows({ scrollWidth: 556, clientWidth: 554 })).toBe(true)
+  })
+})
+
+describe('previewPairs', () => {
+  const headed = [
+    row(['Период', 'Сумма, руб.', 'Срок оплаты', 'Пеня, руб.'], true),
+    row(['Январь 2026', '96 400', '05.02.2026', '0']),
+  ]
+
+  it('names a value by its column heading', () => {
+    const starts = cellColumns(headed)
+    const [record] = previewPairs(headed, 0, starts, tableSize(headed).width)
+    expect(record?.map((pair) => pair.name)).toEqual([
+      'Период',
+      'Сумма, руб.',
+      'Срок оплаты',
+      'Пеня, руб.',
+    ])
+    expect(record?.map((pair) => pair.value)).toEqual(['Январь 2026', '96 400', '05.02.2026', '0'])
+  })
+
+  it('draws the heading as names, not as a record of its own', () => {
+    const starts = cellColumns(headed)
+    const records = previewPairs(headed, 0, starts, tableSize(headed).width)
+    expect(records).toHaveLength(1)
+    expect(records[0]?.some((pair) => pair.value === 'Период')).toBe(false)
+  })
+
+  it('numbers a column that has no heading instead of leaving the name blank', () => {
+    // A value without a name is the defect ADR-0118 exists to stop; `Колонка 2` is honest.
+    const bare = [row(['Сыр', '228']), row(['Молоко', '96'])]
+    const starts = cellColumns(bare)
+    const records = previewPairs(bare, -1, starts, tableSize(bare).width)
+    expect(records[0]?.map((pair) => pair.name)).toEqual(['Колонка 1', 'Колонка 2'])
+    expect(records).toHaveLength(2)
+  })
+
+  it('marks a value so the pair aligns like the grid does, dates included', () => {
+    // A date is a value, not prose: the grid right-aligns it and the pair must not disagree
+    // with the grid about the same table.
+    const starts = cellColumns(headed)
+    const [record] = previewPairs(headed, 0, starts, tableSize(headed).width)
+    expect(record?.map((pair) => pair.numeric)).toEqual([false, true, true, true])
+  })
+
+  it('names a merged cell once by the first column it covers', () => {
+    // A span is one value; repeating it for every covered column would invent values.
+    const merged = [
+      row(['Статья', 'Сумма'], true),
+      {
+        header: false,
+        cells: [
+          { text: '', colspan: 1, rowspan: 1, header: false },
+          { text: '96 400 на всё', colspan: 1, rowspan: 1, header: false },
+        ],
+      },
+    ]
+    const starts = cellColumns(merged)
+    const [record] = previewPairs(merged, 0, starts, tableSize(merged).width)
+    expect(record?.map((pair) => pair.name)).toEqual(['Статья', 'Сумма'])
+  })
+})
+
+describe('pairName', () => {
+  it('keeps a heading that the document has', () => {
+    expect(pairName('  Сумма, руб. ', 1)).toBe('Сумма, руб.')
+  })
+
+  it('numbers a column whose heading is empty', () => {
+    expect(pairName('', 0)).toBe('Колонка 1')
+    expect(pairName('   ', 2)).toBe('Колонка 3')
   })
 })
