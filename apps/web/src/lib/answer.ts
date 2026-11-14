@@ -46,7 +46,9 @@ export function layoutAnswer(
     const text = tidyProse(part.text)
     if (!text) continue
     const last = pieces.at(-1)
-    if (last && 'text' in last) last.text += text
+    // Two text parts in a row only happen where a number was not drawn: the server lays the
+    // answer out as prose, number, prose. The hole must not double the sentence's own mark.
+    if (last && 'text' in last) last.text = acrossDroppedCitation(last.text, text)
     else pieces.push({ text })
   }
   return { body: trimAnswer(pieces), unresolved }
@@ -81,6 +83,25 @@ function trimAnswer(pieces: AnswerPiece[]): AnswerPiece[] {
   return pieces.filter((piece) => !('text' in piece) || piece.text !== '')
 }
 
+// The marks that can end a sentence or a clause: two of the same in a row is never how prose
+// was written, it is where a marker stood and was taken out.
+const SENTENCE_MARKS = '.,;:!?…'
+
+/**
+ * Prose on the two sides of a citation the screen does not draw.
+ *
+ * Removing a marker puts its neighbours in each other's place, and a full stop written on
+ * both sides of it — «…2024 г.[deadbeef12].» — used to reach the page as «…2024 г..». A
+ * sentence ends once, so where a mark is repeated across the hole the right-hand copy goes
+ * with the marker.
+ */
+function acrossDroppedCitation(left: string, right: string): string {
+  const tail = left.replace(/[ \t]+$/u, '')
+  const mark = tail.at(-1)
+  if (mark && SENTENCE_MARKS.includes(mark) && right.startsWith(mark)) return tail + right.slice(1)
+  return left + right
+}
+
 /**
  * An answer recorded before ADR-0078: `text` with `[chunk_id]` markers and no `body`.
  *
@@ -100,12 +121,22 @@ export function legacyAnswer(
   let prose = ''
   let unresolved = 0
   let position = 0
+  // A marker that resolved to nothing just went past: the prose on both sides of it is one
+  // sentence now, and the screen owns the repair here — it is the side doing the removal.
+  let dropped = false
+  const append = (chunk: string) => {
+    if (!chunk) return
+    prose = dropped ? acrossDroppedCitation(prose, chunk) : prose + chunk
+    dropped = false
+  }
   for (const match of text.matchAll(LEGACY_MARKER)) {
-    prose += text.slice(position, match.index)
-    position = (match.index ?? 0) + match[0].length
+    const at = match.index ?? 0
+    append(text.slice(position, at))
+    position = at + match[0].length
     const number = byChunk.get((match[1] ?? '').trim())
     if (number === undefined) {
       unresolved += 1
+      dropped = true
       continue
     }
     const before = tidyProse(prose)
@@ -113,7 +144,7 @@ export function legacyAnswer(
     pieces.push({ cite: number })
     prose = ''
   }
-  prose += text.slice(position)
+  append(text.slice(position))
   const tail = tidyProse(prose)
   if (tail) pieces.push({ text: tail })
   return { body: trimAnswer(pieces), unresolved }

@@ -45,6 +45,21 @@ describe('layoutAnswer', () => {
     expect(parsed.unresolved).toBe(1)
   })
 
+  it('does not double the punctuation of a number it cannot draw', () => {
+    // `max_citations` can trim the tuple the screen received while the body still names a
+    // number: the number is not drawn, and the sentence its full stop belonged to stays.
+    const parsed = layoutAnswer(
+      [
+        { kind: 'text', text: 'Срок аренды 3 года г.' },
+        { kind: 'citation', number: 2 },
+        { kind: 'text', text: '.' },
+      ],
+      CITATIONS.slice(0, 1),
+    )
+    expect(piecesText(parsed.body)).toBe('Срок аренды 3 года г.')
+    expect(parsed.unresolved).toBe(1)
+  })
+
   it('shows the corner brackets OCR keeps as Russian quotes', () => {
     const parsed = layoutAnswer([{ kind: 'text', text: '《Продавец》 обязан' }], CITATIONS)
     expect(piecesText(parsed.body)).toBe('«Продавец» обязан')
@@ -69,6 +84,20 @@ describe('legacyAnswer', () => {
 
   it('prints a dialogue with no markers as plain prose', () => {
     expect(piecesText(legacyAnswer('Просто ответ.', CITATIONS).body)).toBe('Просто ответ.')
+  })
+
+  it('does not double the full stop a dropped marker stood between', () => {
+    // The model wrote an id nobody can open between the sentence and its full stop. The
+    // marker goes, and the sentence ends once — «2024 г..» is a typo this screen made.
+    const parsed = legacyAnswer('Срок аренды 3 года г.[deadbeef12].', [])
+    expect(piecesText(parsed.body)).toBe('Срок аренды 3 года г.')
+    expect(parsed.unresolved).toBe(1)
+  })
+
+  it('does not touch a mark that only opens the next sentence', () => {
+    // «…г.[hash]. Далее» loses the marker and keeps both marks: one ends, one starts.
+    const parsed = legacyAnswer('Срок 3 года [deadbeef12]. Далее тишина.', [])
+    expect(piecesText(parsed.body)).toBe('Срок 3 года. Далее тишина.')
   })
 })
 
