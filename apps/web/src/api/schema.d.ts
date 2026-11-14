@@ -20,7 +20,8 @@ export interface paths {
          *     A dialogue still gets its ending in the journal — the use case closes a failed or
          *     cancelled turn — but a caller that waits for the answer has no way to lose it, so
          *     there is no reason to queue it. It does have to respect the queue's one rule: a
-         *     dialogue asks one question at a time, whichever transport the second one arrives on.
+         *     dialogue asks one question at a time, whichever transport the second one arrives on,
+         *     which is what `inline_turn` claims for the length of the answer.
          */
         post: operations["ask"];
         delete?: never;
@@ -1308,6 +1309,7 @@ export interface components {
             snippet: string;
             /** @default  */
             source: string;
+            table_row?: components["schemas"]["TableRowWindow"] | null;
         };
         /** CreateKeyRequest */
         CreateKeyRequest: {
@@ -1897,6 +1899,7 @@ export interface components {
             source: string;
             /** @default false */
             table: boolean;
+            table_row?: components["schemas"]["TableRowWindow"] | null;
             text: string;
             /** @default  */
             text_plain: string;
@@ -2030,6 +2033,17 @@ export interface components {
         TableRow: {
             /** @default [] */
             cells: components["schemas"]["TableCell"][];
+        };
+        /** TableRowWindow */
+        TableRowWindow: {
+            /** @default [] */
+            header: string[];
+            /** @default -1 */
+            index: number;
+            /** @default [] */
+            rows: string[][];
+            /** @default 0 */
+            total: number;
         };
         /** TurnStopRequest */
         TurnStopRequest: {

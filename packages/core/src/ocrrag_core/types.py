@@ -158,6 +158,32 @@ class TableData(Spec):
         return "\n".join("\t".join(cell.text for cell in row.cells) for row in self.rows)
 
 
+class TableRowWindow(Spec):
+    """The rows of a table a fragment prints, with the headings above them (ADR-0118).
+
+    A fragment is a window, not a line: the text it replaces shows up to five rows, and a
+    single row on the wire would hand the reader **less** than the paragraph it replaced.
+    So the window carries every body row the text shows, in order.
+
+    `header` is the row that names the columns - empty when the table has none, because a
+    table without headings has to say so rather than borrow the first row as one. `index` is
+    the 0-based position of the first shown row among the body rows (`-1` when unknown), and
+    `total` is how many body rows the table has (`0` when unknown): together they are what
+    «строка 2 из 12» is printed from, and without them a window from the middle of a table
+    is indistinguishable from its beginning.
+
+    A cell that says nothing is dropped, exactly as the printed line drops it, so `rows` and
+    the text cannot disagree about how many values a record had. `None` on a record means
+    "print the text": prose, a table the parser could not resolve, or a record written
+    before this field existed (ADR-0035).
+    """
+
+    header: tuple[str, ...] = ()
+    rows: tuple[tuple[str, ...], ...] = ()
+    index: int = -1
+    total: int = 0
+
+
 class Block(Spec):
     """Atomic unit produced by OCR: text plus optional geometry and table structure."""
 
@@ -351,6 +377,11 @@ class Citation(Spec):
     # a name twelve times (`GET /pages` per document) for two values the server had.
     document_title: str = ""
     page_count: int = 0
+    # The table row the snippet shows, as structure rather than as text (ADR-0118): the
+    # window prints one row, and a row without its headings is a number under nothing.
+    # `None` for prose and for a table that did not resolve into a row - the client then
+    # prints the snippet exactly as it did before the field existed.
+    table_row: TableRowWindow | None = None
 
 
 # What an answerer did, in the vocabulary a reader can follow: retrieval, the agent's own

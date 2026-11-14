@@ -42,7 +42,10 @@ from .plain import (
     plain_document,
     plain_markup,
     plain_text,
+    table_grid,
+    table_head,
     table_rows,
+    tables_of,
 )
 from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, PluginDeps, SearchFn, current_tenant_owner
 from .postgres import PG_CONNECTION_OPTIONS
@@ -56,6 +59,7 @@ from .snippet import (
     has_match,
     has_table_row,
     match_window,
+    table_row_window,
 )
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
@@ -126,6 +130,7 @@ from .types import (
     TableCell,
     TableData,
     TableRow,
+    TableRowWindow,
     TitleSource,
     Turn,
 )
@@ -225,6 +230,7 @@ __all__ = [
     "TableCell",
     "TableData",
     "TableRow",
+    "TableRowWindow",
     "TitleSource",
     "Tracer",
     "TransientError",
@@ -267,7 +273,11 @@ __all__ = [
     "resolve_title",
     "source_name",
     "stale_pages",
+    "table_grid",
+    "table_head",
+    "table_row_window",
     "table_rows",
+    "tables_of",
     "user_attrs",
     "validate_structure",
     "versions_by_page",

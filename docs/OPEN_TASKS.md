@@ -5,20 +5,20 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (4)
+## doing (3)
 
 | Задача | Owner в карточке |
 |---|---|
-| [core-table-row-window](tasks/core-table-row-window.md) | session-core |
 | [s1-ocr-reliability](tasks/s1-ocr-reliability.md) | session-1 |
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (32)
+## review (33)
 
 | Задача | Owner в карточке |
 |---|---|
 | [contract-store-document-arrival](tasks/contract-store-document-arrival.md) | arena |
+| [core-table-row-window](tasks/core-table-row-window.md) | session-core |
 | [d6-restore-safety](tasks/d6-restore-safety.md) | arena |
 | [labs-mlx-servers](tasks/labs-mlx-servers.md) | session-mlx |
 | [ocr-completeness](tasks/ocr-completeness.md) | arena |

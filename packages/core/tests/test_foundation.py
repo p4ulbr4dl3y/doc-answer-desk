@@ -30,6 +30,7 @@ from ocrrag_core.stage_kinds import validate_structure
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
+    FakeConnector,
     FakeEmbedder,
     FakeOcr,
     FakeStore,
@@ -465,5 +466,35 @@ async def test_query_only_pipeline_needs_no_ocr():
         assert pipeline.part("ocr") is None
         with pytest.raises(CapabilityMismatch):
             await Pipeline.build(make_spec(without=("connector", "ocr")), make_registry())
+    finally:
+        await pipeline.aclose()
+
+
+async def test_an_auto_citation_over_a_table_carries_its_row():
+    """The core fills the citation, so the core fills the row: nothing else has the window."""
+    table_text = (
+        "аренда помещения договор\n"
+        "<table><tr><th>Наименование</th><th>Сумма</th></tr>"
+        "<tr><td>Аренда</td><td>120 000</td></tr></table>"
+    )
+
+    class TableAnswerer(FakeAnswerer):
+        async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
+            # The answer names the row, so the auto-citation's claim lands inside it.
+            return Answer(text="Аренда 120 000")
+
+    registry = make_registry(
+        connector={"fake": lambda: FakeConnector({DOC_URI: table_text.encode()})},
+        answerer={"fake": TableAnswerer},
+    )
+    pipeline = await Pipeline.build(make_spec(), registry)
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        answer = await pipeline.ask("аренда")
+        assert answer.grounding == "auto"
+        windows = [citation.table_row for citation in answer.citations if citation.table_row]
+        assert windows, "the cited chunk is a table, and its rows must travel with it"
+        assert windows[0].header == ("Наименование", "Сумма")
+        assert ("Аренда", "120 000") in windows[0].rows
     finally:
         await pipeline.aclose()

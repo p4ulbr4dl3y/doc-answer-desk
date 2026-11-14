@@ -354,20 +354,26 @@ document_id, attempts}`; `state` — `pending`, `running`, `done`, `failed` ил
 
 `/v1/search` возвращает те же хиты, что видит answerer, без генерации ответа: это инструмент
 проверки retrieval. Хит - `{chunk_id, document_id, page_from, page_to, text, score,
-score_kind, source, snippet}`. `score_kind` (`cosine`, `lexical`, `bm25`, `rrf`, `rerank`,
-`other`) говорит, с чем сравним `score`; `snippet` - окно `text` вокруг совпадения, а
-`source` - uri документа из store, не имя плагина (ADR-0063). `k` - сколько хитов
+score_kind, source, snippet, table, table_row}`. `score_kind` (`cosine`, `lexical`, `bm25`,
+`rrf`, `rerank`, `other`) говорит, с чем сравним `score`; `snippet` - окно `text` вокруг
+совпадения, а `source` - uri документа из store, не имя плагина (ADR-0063). `k` - сколько хитов
 вернуть; `candidates` - пул, который видит реранкер (по умолчанию `retrieve.k`), и `k`
 его не сужает. `max_per_document` ограничивает число хитов одного документа и в
 `/v1/search`, и в `/v1/ask`.
-`session` минтит клиент по `SESSION_ID_PATTERN`; история хранится в `data/sessions`, а не в
-процессе.
+`table_row` - совпавшая строка таблицы структурой: `{header[], cells[]}`, где `header` -
+строка, называющая колонки (пустая, если её нет), а `cells` - ячейки совпавшей строки; `null`
+у прозы и у таблицы, не разобранной в строку. `snippet` при этом остаётся собой: та же строка
+текстом, с меткой `| ` и разделителем `·`, поэтому клиент, не знающий поля, печатает окно, как
+раньше (ADR-0118). `session` минтит клиент по `SESSION_ID_PATTERN`; история хранится в
+`data/sessions`, а не в процессе.
 
 `answer` - `{text, citations[], grounding, refused, truncated, steps[], escalation, attrs}`:
 
-- `citations[]` - `{document_id, chunk_id, page_from, page_to, snippet, source, block_ids[]}`;
-  `source` - тот же uri документа, что у хита; `block_ids` связывает цитату с блоком
-  скана, пустой список значит «подсветки нет»;
+- `citations[]` - `{document_id, chunk_id, page_from, page_to, snippet, source, block_ids[],
+  table_row}`; `source` - тот же uri документа, что у хита; `block_ids` связывает цитату с
+  блоком скана, пустой список значит «подсветки нет»; `table_row` - `{header[], cells[]}` той
+  же строки таблицы, что показывает `snippet` (ADR-0118), `null` у прозы и у цитат, которые
+  собрал плагин-answerer;
 - `refused` - утверждение answerer о корпусе, а не догадка по формулировке: `true` -
   ответа в корпусе нет, `false` - ответ есть, `null` - answerer не сказал;
 - `truncated` - модель упёрлась в лимит токенов; `grounding` - `answerer`, если цитаты

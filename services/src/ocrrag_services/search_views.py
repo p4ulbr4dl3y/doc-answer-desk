@@ -9,7 +9,16 @@ from __future__ import annotations
 
 from typing import Self
 
-from ocrrag_core import Hit, ScoreKind, has_match, has_table_row, match_window, plain_text
+from ocrrag_core import (
+    Hit,
+    ScoreKind,
+    TableRowWindow,
+    has_match,
+    has_table_row,
+    match_window,
+    plain_text,
+    table_row_window,
+)
 
 from .models import ServiceModel
 from .policy import SEARCH_SNIPPET_CHARS
@@ -43,6 +52,14 @@ class SearchHit(ServiceModel):
     """
     matched: bool = True
     table: bool = False
+    table_row: TableRowWindow | None = None
+    """The rows the window shows, with the headings they stand under (ADR-0118).
+
+    `snippet` stays what it was - the rows as text, with the mark and the dividers - because
+    copying, `matched` and `table` all read that string, and a client that does not know this
+    field yet prints it unchanged. `table_row` is the same rows as data, so a screen can put
+    every value under its own heading instead of guessing where one cell ended.
+    """
     """Whether the window is a row of a table rather than a run of prose (ADR-0098).
 
     A row of a table prints as values divided by a mark, and a reader who is not told so
@@ -93,6 +110,10 @@ class SearchHit(ServiceModel):
             snippet_plain=snippet,
             matched=has_match(snippet, claim) if claim else True,
             table=has_table_row(snippet),
+            # The structure comes from the whole chunk and is narrowed to the window: the
+            # header row is usually above the cut, and only the rows the reader actually
+            # sees travel (ADR-0118).
+            table_row=table_row_window(hit.chunk.text, window=snippet),
         )
 
 

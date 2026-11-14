@@ -21,7 +21,7 @@ from .errors import DeadlineExceeded, OcrRagError
 from .packing import pack
 from .pipeline_retrieval import _window
 from .ports import MultiSearchFn, SearchFn
-from .snippet import citation_snippet
+from .snippet import citation_snippet, table_row_window
 from .types import (
     AgentStep,
     Answer,
@@ -420,6 +420,13 @@ def _finalize(pipeline: Pipeline, answer: Answer, hits: list[Hit]) -> Answer:
             snippet=citation_snippet(hit.chunk.text, claim=answer.text),
             source=hit.source,
             block_ids=hit.chunk.block_ids,
+            # The rows the snippet shows travel with their headings when the answer's words
+            # landed in a table (ADR-0118). A citation a plugin answerer built has no such
+            # field and prints as text: the plugin never cut this window.
+            table_row=table_row_window(
+                hit.chunk.text,
+                window=citation_snippet(hit.chunk.text, claim=answer.text),
+            ),
             # An auto-citation exists because the answer marked no evidence of its own, so
             # there is no sentence to quote: the claim stays empty and the dock shows the
             # snippet alone, as it did before.

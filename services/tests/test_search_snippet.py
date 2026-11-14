@@ -145,3 +145,57 @@ def test_a_row_over_a_table_says_it_is_a_table() -> None:
     assert made.snippet_plain.startswith("| ")
     prose = SearchHit.from_hit(_hit("Аренда подорожала вдвое."), claim="аренда")
     assert prose.table is False
+
+
+def test_a_hit_over_a_table_carries_the_rows_with_their_headings() -> None:
+    table = (
+        "<table><tr><th>Наименование</th><th>Сумма</th></tr>"
+        "<tr><td>Аренда</td><td>120 000</td></tr>"
+        "<tr><td>Долг</td><td>307</td></tr></table>"
+    )
+
+    made = SearchHit.from_hit(_hit(table), claim="долг")
+
+    assert made.table_row is not None
+    assert made.table_row.header == ("Наименование", "Сумма")
+    # A fragment is a window, not a line: both records the snippet prints travel, because
+    # a single row would hand the reader less than the paragraph it replaced (ADR-0118).
+    assert made.table_row.rows == (("Аренда", "120 000"), ("Долг", "307"))
+    assert (made.table_row.index, made.table_row.total) == (0, 2)
+    # The text stays exactly what it was: the structure is a second reading of the same
+    # rows, not a replacement for the string a client already prints and copies.
+    assert "| Долг" in made.snippet_plain
+
+
+def test_the_rows_sent_are_the_rows_the_snippet_prints() -> None:
+    # Forty rows are longer than the row budget: the snippet keeps a window of them, and the
+    # window - not the chunk - is what the structure describes (ADR-0118).
+    rows = "".join(f"<tr><td>Месяц {i}</td><td>{i * 10}</td></tr>" for i in range(1, 41))
+    table = f"<table><tr><th>Период</th><th>Сумма</th></tr>{rows}</table>"
+
+    # The claim is a value, so the window lands on the row that holds it and not on the
+    # first row whose word it shares.
+    made = SearchHit.from_hit(_hit(table), claim="390")
+
+    window = made.table_row
+    assert window is not None
+    assert window.total == 40
+    assert 0 < len(window.rows) < window.total
+    # The window opens inside the table, and `index` says where: without it a fragment from
+    # the middle of a table is indistinguishable from its beginning.
+    assert window.index > 0
+    assert window.rows[-1] == ("Месяц 40", "400")
+    for cells in window.rows:
+        line = "| " + CELL_DIVIDER.join(cells)
+        assert line in made.snippet_plain
+
+
+def test_a_chunk_of_nothing_but_a_table_still_carries_its_rows() -> None:
+    # Without a claim the window is the head of the chunk, and when the chunk *is* a table
+    # the head is its rows: the fragment prints them, so it says what they are.
+    table = "<table><tr><td>Долг</td><td>307</td></tr></table>"
+
+    made = SearchHit.from_hit(_hit(table))
+
+    assert made.table_row is not None
+    assert made.table_row.rows == (("Долг", "307"),)
