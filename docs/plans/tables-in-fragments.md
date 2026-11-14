@@ -189,7 +189,7 @@ Citation.snippet_plain: str          // поле, которого не хват
 |---|---|---|---|
 | `web-table-row-wire` (**review**) | сетка в строке поиска и в доке; текст-дубль уходит; fallback без `table_row` не меняется; `CitationPanel` вынесен из дока под лимит 400 строк | `SearchHitRow.tsx`, `VerificationDock.tsx`, `CitationPanel.tsx`, `lib/snippet.ts`, `lib/page-table.ts` | И1, И5 на фикстурах: 1187 тестов, `table_row: null` даёт прежний вид; скриншоты **не сняты** — в песочнице нет Chromium, визуальная проба остаётся за макетом |
 | `web-table-copy-row` (**review**) | копирование TSV с шапкой в доке и в строке поиска; кнопка в строке поиска появилась | `lib/table-slice.ts`, `SearchHitRow.tsx`, `VerificationDock.tsx`, `CitationPanel.tsx` | И4: `windowSlice` даёт `\t`-колонки, тест на копирование в обеих поверхностях; окно без шапки копируется **без имён** — `table_head` на проводе нет, расхождение записано в ADR-0118 |
-| `web-hit-text-selectable` (новая) | текст фрагмента выделяется; клик по строке по-прежнему ведёт в документ | `SearchHitRow.tsx`, `styles.css` | drag/dblclick дают выделение, клик без выделения навигирует (проверено прототипом: `z-index` на абзаце + проверка `selection.isCollapsed`) |
+| `web-hit-text-selectable` (**review**) | текст фрагмента выделяется; клик по строке по-прежнему ведёт в документ | `SearchHitRow.tsx`, `lib/selection.ts` | `relative z-[1]` на абзаце и сетке + `hasSelection` в обработчике клика; тесты на оба исхода, физическое перетаскивание без браузера не проверено |
 
 ### Фаза 3. Телефон и крайние случаи (1–1,5 дня)
 

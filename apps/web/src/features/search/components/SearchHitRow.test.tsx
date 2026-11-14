@@ -226,4 +226,48 @@ describe('SearchHitRow, with a window of table rows on the wire', () => {
 
     expect(screen.queryByRole('button', { name: /Скопировать/ })).toBeNull()
   })
+
+  it('не уводит в документ, если клик завершил выделение', async () => {
+    // Читатель протащил мышью по фрагменту, чтобы скопировать фразу: отпускание кнопки
+    // приходит кликом на ссылку, и переход выбросил бы выделение (прототип плана).
+    const spy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      isCollapsed: false,
+      toString: () => 'Оплата вносится',
+    } as Selection)
+    render(<SearchHitRow hit={hit()} document={DOC} file={undefined} query="" />)
+
+    const link = screen.getByTitle('Договор')
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
+    spy.mockRestore()
+  })
+
+  it('уводит в документ обычным кликом без выделения', async () => {
+    const spy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      isCollapsed: true,
+      toString: () => '',
+    } as Selection)
+    render(<SearchHitRow hit={hit()} document={DOC} file={undefined} query="" />)
+
+    const link = screen.getByTitle('Договор')
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(false)
+    spy.mockRestore()
+  })
+
+  it('держит текст фрагмента выше покрытия ссылки', () => {
+    // `::after` ссылки растянут на всю строку и принимает указатель; без поднятия текста
+    // перетаскивание начинало бы переход, а не выделение.
+    const { container } = render(
+      <SearchHitRow hit={hit()} document={DOC} file={undefined} query="" />,
+    )
+
+    const paragraph = container.querySelector('p.prose-text')
+    expect(paragraph?.className).toContain('relative')
+    expect(paragraph?.className).toContain('z-[1]')
+  })
 })

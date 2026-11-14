@@ -7,6 +7,7 @@ import { highlight } from '@/lib/document'
 import { pageLabel } from '@/lib/format'
 import { windowRows } from '@/lib/page-table'
 import { windowSlice } from '@/lib/table-slice'
+import { hasSelection } from '@/lib/selection'
 import { tidyPassage, withoutTableRows } from '@/lib/snippet'
 
 import { CopyButton } from '@/components/CopyButton'
@@ -68,7 +69,9 @@ export function SearchHitRow({
   const page = document ? document.pages > 1 || hit.page_to > hit.page_from : false
   // The server cut the window from plain text; a hit recorded before it did carries the
   // markup in `snippet`, and `tidyPassage` only repairs the column wrap either way.
-  const window = hit.snippet_plain || hit.snippet || hit.text_plain || hit.text
+  // `passage`, not `window`: a local `window` hides the global object, and the click
+  // handler below reads `window.getSelection()` (a type error, and a trap for the next edit).
+  const passage = hit.snippet_plain || hit.snippet || hit.text_plain || hit.text
   // A window that is a table is drawn as the grid it is, and its rows leave the paragraph:
   // printing both says the same numbers twice, the second time without their headings. The
   // heading and the prose around the table stay — they are what the text alone can say.
@@ -76,8 +79,8 @@ export function SearchHitRow({
   // three take the old path unchanged (ADR-0118).
   const table = useMemo(() => (hit.table_row ? windowRows(hit.table_row) : []), [hit.table_row])
   const text = useMemo(
-    () => tidyPassage(table.length > 0 ? withoutTableRows(window) : window),
-    [window, table.length],
+    () => tidyPassage(table.length > 0 ? withoutTableRows(passage) : passage),
+    [passage, table.length],
   )
 
   return (
@@ -100,6 +103,13 @@ export function SearchHitRow({
               ...(hit.block_ids.length > 0 ? { blocks: hit.block_ids } : {}),
             }}
             title={name}
+            // A click that ends a selection belongs to the selection: the reader has just
+            // dragged across the fragment to copy it, and taking them to the document would
+            // throw the selection away (ADR-0118, prototype). A click with nothing selected
+            // is still the row's own action.
+            onClick={(event) => {
+              if (hasSelection(window.getSelection())) event.preventDefault()
+            }}
             className="line-clamp-3 min-w-0 break-words font-medium text-ink underline-offset-4 after:absolute after:inset-0 after:content-[''] can-hover:underline can-hover:decoration-marker can-hover:decoration-2 focus-visible:underline focus-visible:decoration-marker focus-visible:decoration-2"
           >
             {name}
@@ -118,7 +128,7 @@ export function SearchHitRow({
         {table.length > 0 ? (
           // The grid is the fragment. A row that prints `| 1 · Сыр · 228` beside it would be
           // the same evidence in the shape this change removed.
-          <div className="mt-2">
+          <div className="relative z-[1] mt-2">
             <TablePreview rows={table} query={marking} />
           </div>
         ) : null}
@@ -126,7 +136,10 @@ export function SearchHitRow({
             that line is the only thing that says where one row of numbers ends. A wrapped
             sentence is one line of text and flows as one. */}
         {text ? (
-          <p className="prose-text mt-2 whitespace-pre-line break-words">
+          // `relative z-[1]`: the row's link covers the whole row through `::after`, and a
+          // cover takes the pointer before the text under it does. Lifting the paragraph is
+          // what lets a drag select the words instead of starting the document.
+          <p className="prose-text relative z-[1] mt-2 whitespace-pre-line break-words">
             <Snippet text={text} query={marking} />
           </p>
         ) : null}
