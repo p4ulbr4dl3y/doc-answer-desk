@@ -1,202 +1,228 @@
 """From an HTTP request to a journal row: the adapter half of the audit (F-13).
 
 `ocrrag_services.audit` owns the backends; this module owns the HTTP concerns — where
-the `request_id`, subject and key id come from, and which scope string a route reports
-under. Handlers call `record_operation` after the work is done; a journal failure in the
-Postgres profile raises `AuditFailure` (503 through the existing transient handler),
-in the JSONL profile it is already best-effort inside the backend.
+the `request_id`, subject and key id come from, which scope string a route reports
+under, and when the row is written. It is written before the first byte of the reply
+leaves: a journal failure in the Postgres profile (`AuditFailure`) replaces the reply
+with a 503, in the JSONL profile it is already best-effort inside the backend.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import secrets
 from typing import Final
 
-from litestar import Request
 from litestar.types import ASGIApp, Message, Receive, Scope, Send
 from ocrrag_services.audit import (
     ASK,
     DELETE,
+    ERROR_REPORT,
+    ERROR_REPORT_DELETE,
+    FEEDBACK,
     INGEST,
+    JOB_CANCEL,
+    JOB_RETRY,
+    JOB_UNIT_RENAME,
+    JOB_UNIT_SKIP,
     KEY_CREATE,
     KEY_REVOKE,
     KEY_ROTATE,
     KEY_UPDATE,
+    LOGIN,
+    LOGOUT,
     READ_DOCUMENT,
     READ_PAGES,
     READ_RAW,
     SEARCH,
+    SESSION_DELETE,
+    SESSION_UPDATE,
     UPDATE_META,
+    WRITE,
     AuditEntry,
+    AuditFailure,
     AuditStoreLike,
     utcnow,
 )
 
-__all__ = ["audit_middleware", "audit_of", "record_operation"]
+__all__ = ["audit_middleware"]
+
+log = logging.getLogger(__name__)
 
 KEY_SUBJECT_PREFIX: Final[str] = "key:"
+RETRY_AFTER_S: Final[bytes] = b"5"
+_MUTATING: Final[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_ANY: Final[str] = "*"
 
-
-def audit_of(request: Request) -> AuditStoreLike:
-    """The journal this process serves: opened once at startup, shared by every route."""
-    return request.app.state.audit
-
-
-def request_id_of(request: Request) -> str:
-    """The id the middleware minted or echoed; never empty, never logged raw elsewhere."""
-    state = getattr(request.state, "request_id", None)
-    if isinstance(state, str) and state:
-        return state
-    scope_state = request.scope.get("state") or {}
-    candidate = scope_state.get("request_id")
-    if isinstance(candidate, str) and candidate:
-        return candidate
-    return secrets.token_hex(8)
-
-
-def subject_of(request: Request) -> tuple[str, str | None]:
-    """`(subject, key_id)`: anonymous probes journal under their own name, not a key."""
-    principal = getattr(request.state, "principal", None)
-    key_id = getattr(request.state, "key_id", None)
-    if principal is None:
-        return "anonymous", None
-    subject = str(principal.subject)
-    if key_id is None and subject.startswith(KEY_SUBJECT_PREFIX):
-        key_id = subject[len(KEY_SUBJECT_PREFIX) :]
-    return subject, key_id if isinstance(key_id, str) else None
-
-
-async def record_operation(
-    request: Request,
-    *,
-    scope: str,
-    action: str,
-    resource: str = "",
-    result: str = "ok",
-    byte_count: int = 0,
-    status: int = 200,
-) -> None:
-    """Journal one operation under this request's id. Never carries document content."""
-    subject, key_id = subject_of(request)
-    await audit_of(request).append(
-        AuditEntry(
-            request_id=request_id_of(request),
-            at=utcnow(),
-            subject=subject,
-            key_id=key_id,
-            scope=scope,
-            action=action,
-            resource=resource,
-            result=result,
-            bytes=byte_count,
-            status=status,
-        )
-    )
-
-
-# (method, path prefix) -> (scope, action). Paths are matched after stripping the `/v1`
-# prefix, so the deprecated alias journals exactly like its canonical twin. Query
-# content and document bytes never become the resource: identifiers and volumes only.
-_JOURNALED: Final[tuple[tuple[str, str, str, str], ...]] = (
-    ("POST", "/ask/stream", "ask", ASK),
+# (method, path, scope, action). Paths are matched after stripping the `/v1` prefix, so
+# the deprecated alias journals exactly like its canonical twin; `*` stands for one path
+# segment (an id, a page number). Query content and document bytes never become the
+# resource: identifiers and volumes only.
+_RULES: Final[tuple[tuple[str, str, str, str], ...]] = (
+    ("POST", "/ask", "ask", ASK),
     # The two paths a turn added: joining a running one replays the answer, and stopping
     # it ends work someone else asked for — both are operations, not page loads.
+    ("POST", "/ask/stream", "ask", ASK),
     ("GET", "/ask/stream", "ask", ASK),
     ("POST", "/ask/stop", "ask", ASK),
-    ("POST", "/ask", "ask", ASK),
     ("POST", "/search", "search", SEARCH),
     ("POST", "/ingest", "ingest", INGEST),
-    ("POST", "/documents/uploads", "ingest", INGEST),
-    ("POST", "/documents/batch", "ingest", INGEST),
-    ("POST", "/documents", "ingest", INGEST),
     ("POST", "/sources/scan", "ingest", INGEST),
     ("GET", "/documents", "search", READ_DOCUMENT),
+    ("POST", "/documents", "ingest", INGEST),
+    ("POST", "/documents/uploads", "ingest", INGEST),
+    ("POST", "/documents/batch", "ingest", INGEST),
+    ("GET", "/documents/*", "search", READ_DOCUMENT),
+    ("PATCH", "/documents/*", "ingest", UPDATE_META),
+    ("DELETE", "/documents/*", "ingest", DELETE),
+    ("GET", "/documents/*/chunks", "search", READ_DOCUMENT),
+    ("GET", "/documents/*/raw", "search", READ_RAW),
+    ("POST", "/documents/*/reindex", "ingest", INGEST),
+    ("POST", "/documents/*/reread", "ingest", INGEST),
+    ("POST", "/documents/*/pages/*/reread", "ingest", INGEST),
+    # Reading one rectangle is a read of the page, whatever verb carries the rectangle.
+    ("POST", "/documents/*/pages/*/recognize", "search", READ_PAGES),
+    ("PUT", "/documents/*/pages/*/layout", "ingest", UPDATE_META),
+    ("DELETE", "/documents/*/pages/*/layout", "ingest", UPDATE_META),
     ("POST", "/keys", "keys:admin", KEY_CREATE),
+    ("PATCH", "/keys/*", "keys:admin", KEY_UPDATE),
+    ("DELETE", "/keys/*", "keys:admin", KEY_REVOKE),
+    ("POST", "/keys/*/rotate", "keys:admin", KEY_ROTATE),
+    # Work that is stopped, repeated or renamed after it was submitted (sec10): each of
+    # these changes what the corpus will contain, and none of them was journaled.
+    ("POST", "/jobs/*/cancel", "ingest", JOB_CANCEL),
+    ("POST", "/jobs/*/retry", "ingest", JOB_RETRY),
+    ("POST", "/jobs/*/units/*/retry", "ingest", JOB_RETRY),
+    ("DELETE", "/jobs/*/units/*", "ingest", JOB_UNIT_SKIP),
+    ("PATCH", "/jobs/*/units/*", "ingest", JOB_UNIT_RENAME),
+    ("PATCH", "/sessions/*", "ask", SESSION_UPDATE),
+    ("DELETE", "/sessions/*", "ask", SESSION_DELETE),
+    ("PUT", "/feedback/*/*", "ask", FEEDBACK),
+    ("POST", "/error-reports", "ask", ERROR_REPORT),
+    ("DELETE", "/error-reports/*", "feedback:read", ERROR_REPORT_DELETE),
+    ("POST", "/auth/refresh", "auth", LOGIN),
+    ("POST", "/auth/logout", "auth", LOGOUT),
 )
-
-_PREFIX_JOURNALED: Final[tuple[tuple[str, str], ...]] = (
-    ("DELETE", "/documents/"),
-    ("PATCH", "/documents/"),
-    ("PUT", "/documents/"),
-    ("POST", "/documents/"),
-    ("GET", "/documents/"),
-    ("PATCH", "/keys/"),
-    ("DELETE", "/keys/"),
+_COMPILED: Final[tuple[tuple[str, tuple[str, ...], str, str], ...]] = tuple(
+    (method, tuple(path.strip("/").split("/")), scope, action)
+    for method, path, scope, action in _RULES
 )
+# Which leading segment names something a row can point at, and how many segments of the
+# path that name takes: a document and its part, a job and its file, one dialogue.
+_RESOURCE_DEPTH: Final[dict[str, int]] = {
+    "documents": 2,
+    "keys": 1,
+    "jobs": 3,
+    "sessions": 1,
+    "feedback": 2,
+    "error-reports": 1,
+}
 
-_ROTATE_SUFFIX: Final[str] = "/rotate"
+
+def _segments(path: str) -> tuple[str, ...]:
+    normalized = path[3:] if path.startswith("/v1/") else path
+    return tuple(part for part in normalized.split("/") if part)
 
 
 def _match(method: str, path: str) -> tuple[str, str] | None:
-    """The (scope, action) for a request, or `None` for routes the journal ignores."""
-    normalized = path[3:] if path.startswith("/v1/") else path
-    if normalized in {"/keys/audit", "/audit"}:
-        # Reading the journal is not journaled: every read would append a row.
-        return None
-    if method == "POST" and normalized.endswith(_ROTATE_SUFFIX) and "/keys/" in normalized:
-        return ("keys:admin", KEY_ROTATE)
-    for route_method, prefix, scope, action in _JOURNALED:
-        if method == route_method and normalized == prefix:
-            return (scope, action)
-    for route_method, prefix in _PREFIX_JOURNALED:
+    """The (scope, action) for a request, or `None` for routes the journal ignores.
+
+    Two defaults keep a new route from being forgotten: any other read under a document
+    is a read of its pages, and any other mutating request is a `write`. Reading the
+    journal itself is not journaled — every read would append a row.
+    """
+    parts = _segments(path)
+    for rule_method, pattern, scope, action in _COMPILED:
         if (
-            method == route_method
-            and normalized.startswith(prefix)
-            and len(normalized) > len(prefix)
+            method == rule_method
+            and len(parts) == len(pattern)
+            and all(want in (_ANY, got) for want, got in zip(pattern, parts, strict=True))
         ):
-            return _refine(method, normalized)
+            return (scope, action)
+    if method == "GET" and len(parts) > 2 and parts[0] == "documents":
+        return ("search", READ_PAGES)
+    if method in _MUTATING:
+        return (parts[0] if parts else "api", WRITE)
     return None
 
 
-def _refine(method: str, path: str) -> tuple[str, str]:
-    """The (scope, action) for a sub-document or key route, by method and suffix."""
-    if path.startswith("/keys/"):
-        if method == "PATCH":
-            return ("keys:admin", KEY_UPDATE)
-        return ("keys:admin", KEY_REVOKE)
-    if path.endswith("/layout"):
-        return ("ingest", UPDATE_META)
-    if method == "POST":
-        # A `POST` under a document re-runs ingest (`reindex`, `reread`) or reads one
-        # rectangle (`recognize`): the suffix says which half of the call journals.
-        if path.endswith(("/reindex", "/reread")):
-            return ("ingest", INGEST)
-        return ("search", READ_PAGES)
-    if method in {"PATCH", "PUT", "DELETE"}:
-        if path.endswith(("/reindex", "/reread")):
-            return ("ingest", INGEST)
-        if "/layout" not in path:
-            return ("ingest", DELETE) if method == "DELETE" else ("ingest", UPDATE_META)
-        return ("ingest", UPDATE_META)
-    # Reads split by what was served: raw bytes, pages, or the document listing.
-    if path.endswith("/raw"):
-        return ("search", READ_RAW)
-    if "/chunks" in path or path.rstrip("/").count("/") == 2:
-        return ("search", READ_DOCUMENT)
-    return ("search", READ_PAGES)
-
-
 def _resource(path: str) -> str:
-    """The identifier the operation touched: a document, key or page — never content."""
-    normalized = path[3:] if path.startswith("/v1/") else path
-    parts = [part for part in normalized.split("/") if part]
-    if len(parts) >= 2 and parts[0] == "documents":
-        resource = "/".join(parts[1:3])
-        return resource[:256]
-    if len(parts) >= 2 and parts[0] == "keys" and parts[1] != "audit":
-        return parts[1][:128]
-    return ""
+    """The identifier the operation touched: a document, key, job or dialogue — never content."""
+    parts = _segments(path)
+    depth = _RESOURCE_DEPTH.get(parts[0]) if parts else None
+    if depth is None or len(parts) < 2 or parts[:2] == ("keys", "audit"):
+        return ""
+    return "/".join(parts[1 : 1 + depth])[:256]
+
+
+def _content_length(message: Message) -> int:
+    """What a buffered reply is about to send; a stream has no length and reports 0."""
+    for name, value in message.get("headers", ()):
+        if name.lower() == b"content-length":
+            try:
+                return max(0, int(value))
+            except ValueError:
+                return 0
+    return 0
+
+
+def _entry(scope: Scope, matched: tuple[str, str], status: int, byte_count: int) -> AuditEntry:
+    state = scope.get("state") or {}
+    name = str(getattr(state.get("principal"), "subject", "anonymous"))
+    key_id = state.get("key_id")
+    if not isinstance(key_id, str):
+        key_id = name[len(KEY_SUBJECT_PREFIX) :] if name.startswith(KEY_SUBJECT_PREFIX) else None
+    scope_name, action = matched
+    return AuditEntry(
+        request_id=str(state.get("request_id") or secrets.token_hex(8)),
+        at=utcnow(),
+        subject=name,
+        key_id=key_id,
+        scope=scope_name,
+        action=action,
+        resource=_resource(scope.get("path", "")),
+        result="ok" if status < 400 else f"http-{status}",
+        bytes=byte_count,
+        status=status,
+    )
+
+
+async def _refuse(send: Send) -> None:
+    """The reply a caller gets instead of the one the journal could not record."""
+    body = json.dumps(
+        {"error": {"code": "AuditFailure", "message": "operations journal is unavailable"}}
+    ).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 503,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"retry-after", RETRY_AFTER_S),
+                (b"cache-control", b"no-store"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body, "more_body": False})
 
 
 def audit_middleware(app: ASGIApp) -> ASGIApp:
-    """Journal every journaled operation under its request id, after the reply is sent.
+    """Journal every journaled operation under its request id, before the reply leaves.
 
     The middleware wraps the whole app so no route can forget to report itself — the
     same reason usage counting lives in a hook, not in six handlers. The row is written
-    after the response body reached the transport, so journaling never delays the
-    first byte; awaiting the append keeps the tests deterministic. A journal failure
-    propagates: best-effort in the JSONL profile (the backend swallows it), 503 in the
-    Postgres profile (ADR-0074 §8, fail-closed).
+    when the status is known and nothing has been sent yet, so a journal that refuses it
+    can still change the answer: best-effort in the JSONL profile (the backend swallows
+    the failure), 503 with `Retry-After` in the Postgres profile (ADR-0074 §8,
+    fail-closed) — the body the caller asked for is withheld, because a read nobody can
+    trace is the thing the journal exists to prevent. Writing it after the body, as this
+    middleware once did, made that 503 unreachable and cost the connection besides.
+
+    `bytes` is the declared length of a buffered reply; a stream (SSE) is journaled when
+    it opens and reports 0. A request that dies without any reply is journaled as a 500
+    on the way out, best-effort: there is no answer left to withhold.
     """
 
     async def middleware(scope: Scope, receive: Receive, send: Send) -> None:
@@ -204,49 +230,40 @@ def audit_middleware(app: ASGIApp) -> ASGIApp:
             await app(scope, receive, send)
             return
         matched = _match(scope.get("method", ""), scope.get("path", ""))
-        if matched is None:
+        journal = _app_audit(scope)
+        if matched is None or journal is None:
             await app(scope, receive, send)
             return
-        state = scope.setdefault("state", {})
-        captured: dict[str, int] = {"status": 500, "bytes": 0}
+        scope.setdefault("state", {})
+        journaled = False
+        refused = False
 
         async def send_wrapper(message: Message) -> None:
-            if message["type"] == "http.response.start":
-                captured["status"] = int(message.get("status", 500))
-            elif message["type"] == "http.response.body":
-                captured["bytes"] += len(message.get("body", b""))
+            nonlocal journaled, refused
+            if refused:
+                # The 503 already went out; the reply the handler built is dropped.
+                return
+            if message["type"] == "http.response.start" and not journaled:
+                journaled = True
+                status = int(message.get("status", 500))
+                try:
+                    await journal.append(_entry(scope, matched, status, _content_length(message)))
+                except AuditFailure:
+                    refused = True
+                    log.error("operations journal refused a row; the request answers 503")
+                    await _refuse(send)
+                    return
             await send(message)
 
         try:
             await app(scope, receive, send_wrapper)
         finally:
-            journal = _app_audit(scope)
-            if journal is not None:
-                scope_name, action = matched
-                status = captured["status"]
-                subject = state.get("principal")
-                name = str(getattr(subject, "subject", "anonymous"))
-                key_id = state.get("key_id")
-                if not isinstance(key_id, str):
-                    key_id = (
-                        name[len(KEY_SUBJECT_PREFIX) :]
-                        if name.startswith(KEY_SUBJECT_PREFIX)
-                        else None
-                    )
-                await journal.append(
-                    AuditEntry(
-                        request_id=str(state.get("request_id") or secrets.token_hex(8)),
-                        at=utcnow(),
-                        subject=name,
-                        key_id=key_id,
-                        scope=scope_name,
-                        action=action,
-                        resource=_resource(scope.get("path", "")),
-                        result="ok" if status < 400 else f"http-{status}",
-                        bytes=captured["bytes"],
-                        status=status,
-                    )
-                )
+            if not journaled:
+                journaled = True
+                try:
+                    await journal.append(_entry(scope, matched, 500, 0))
+                except AuditFailure:
+                    log.error("operations journal refused the row of a failed request")
 
     return middleware
 
