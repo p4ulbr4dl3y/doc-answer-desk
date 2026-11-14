@@ -177,4 +177,49 @@ describe('a document row', () => {
       expect(screen.queryByRole('button', { name: 'Взять заголовок' })).toBeNull()
     })
   })
+
+  it('does not open the document when the click ended a selection', async () => {
+    // The reader dragged across the heading to copy it; releasing the button arrives as a
+    // click on the link, and navigating away would throw the selection out.
+    const spy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      isCollapsed: false,
+      toString: () => 'КОНСТИТУЦИЯ',
+    } as Selection)
+    const { container } = renderRow({ document: document({ heading: 'Глава 1' }) })
+
+    const link = container.querySelector('a[href="/corpus/$documentId"]') as HTMLAnchorElement
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
+    spy.mockRestore()
+  })
+
+  it('opens the document on an ordinary click with nothing selected', () => {
+    const spy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      isCollapsed: true,
+      toString: () => '',
+    } as Selection)
+    const { container } = renderRow()
+
+    const link = container.querySelector('a[href="/corpus/$documentId"]') as HTMLAnchorElement
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(false)
+    spy.mockRestore()
+  })
+
+  it('keeps the heading and the facts above the link cover', () => {
+    // The cover takes the pointer before the text under it does; without lifting the text a
+    // drag would start a navigation instead of a selection.
+    const { container } = renderRow({
+      document: document({ heading: 'Глава 1', attrs: {} }),
+    })
+
+    const lifted = Array.from(container.querySelectorAll('p')).filter((node) =>
+      node.className.includes('z-[1]'),
+    )
+    expect(lifted.length).toBeGreaterThan(0)
+  })
 })

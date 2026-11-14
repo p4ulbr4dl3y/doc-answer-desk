@@ -44,6 +44,7 @@
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-attach-panel](tasks/web-attach-panel.md) | arena |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
+| [web-document-row-selectable](tasks/web-document-row-selectable.md) | session-web |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
 | [web-hit-text-selectable](tasks/web-hit-text-selectable.md) | session-web |
 | [web-polish](tasks/web-polish.md) | arena |
