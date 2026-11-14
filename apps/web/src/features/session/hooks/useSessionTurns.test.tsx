@@ -7,7 +7,14 @@ import type { SessionMessage } from '@/api/types'
 
 import { useSessionTurns } from './useSessionTurns'
 
-const common = { body: [], citations: [], grounding: 'answerer' as const, steps: [], ts: '' }
+const common = {
+  body: [],
+  citations: [],
+  grounding: 'answerer' as const,
+  steps: [],
+  truncated: false,
+  ts: '',
+}
 
 const question = { ...common, seq: 1, role: 'user', text: 'сроки оплаты' } as SessionMessage
 const stoppedRecord = {
@@ -59,5 +66,32 @@ describe('useSessionTurns and a stopped turn', () => {
     )
     expect(result.current.live).toBeNull()
     expect(result.current.shown).toEqual([question, stoppedRecord])
+  })
+})
+
+describe('useSessionTurns and an answered turn', () => {
+  it('does not print the journal pair beside the turn that already answered', () => {
+    const answer = {
+      ...common,
+      seq: 2,
+      role: 'assistant',
+      text: 'Договор говорит',
+      question_seq: 1,
+    } as SessionMessage
+    const delivered: LiveTurn = {
+      ...frozen,
+      // A stop on an answer already on screen leaves it an answer, not a stopped turn:
+      // the pair below is then this turn's, and printing both would ask twice and answer
+      // twice for one question.
+      phase: 'done',
+      messageSeq: 2,
+      questionSeq: 1,
+    }
+
+    const { result } = renderHook(() =>
+      useSessionTurns({ detail: detail([question, answer]), live: delivered }),
+    )
+    expect(result.current.shown).toEqual([])
+    expect(result.current.live?.phase).toBe('done')
   })
 })

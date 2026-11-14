@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionScreen } from './SessionScreen'
 
@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   shown: [] as unknown[],
   /** The dialogues this screen asked to rejoin, the question, and when it was asked. */
   attached: [] as [string, string, number | undefined][],
+  /** The bodies this screen sent as questions or retries. */
+  asked: [] as unknown[],
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -25,7 +27,10 @@ vi.mock('@/api/queries', () => ({
     live: state.live,
     pending: Boolean(state.live),
     error: null,
-    ask: () => Promise.resolve(null),
+    ask: (body: unknown) => {
+      state.asked.push(body)
+      return Promise.resolve(null)
+    },
     attach: (session: string, query: string, startedAt?: number) => {
       state.attached.push([session, query, startedAt])
       return Promise.resolve(null)
@@ -153,7 +158,22 @@ function message(
 beforeEach(() => {
   state.sessionId = 'session-1'
   state.attached = []
+  state.asked = []
 })
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+/** The progress list is late and the silence clock is long: both have to pass. */
+async function waitOutSilence() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000)
+  })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(31_000)
+  })
+}
 
 describe('SessionScreen', () => {
   it('does not call a live turn an empty dialogue', () => {
@@ -203,6 +223,49 @@ describe('SessionScreen', () => {
       ['session-1', QUESTION, Date.parse('2026-11-14T09:00:00Z')],
       ['session-2', 'а сколько стоит сыр?', Date.parse('2026-11-14T09:00:00Z')],
     ])
+  })
+
+  it('retries a turn with the request that made it, not an attach body', async () => {
+    vi.useFakeTimers()
+    const request = {
+      query: QUESTION,
+      session: 'session-1',
+      documentIds: ['doc-1'],
+      k: 5,
+      escalation: 'auto' as const,
+    }
+    state.shown = []
+    state.live = {
+      ...streamingTurn(),
+      request,
+      steps: [{ step: 1, kind: 'generate', query: '', hits: [], durationMs: 0 }],
+    }
+    render(<SessionScreen />)
+    await waitOutSilence()
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Повторить' }).click()
+    })
+    // The same question with the same `k`, documents and escalation: a retry is not a new
+    // question, and a joined turn's body without them answers 409 while the turn runs.
+    expect(state.asked).toEqual([request])
+  })
+
+  it('does not offer a retry for a turn the screen only joined', async () => {
+    vi.useFakeTimers()
+    state.shown = []
+    state.live = {
+      ...streamingTurn(),
+      // A joined turn carries no request: the journal keeps the question, not its knobs.
+      request: null,
+      steps: [{ step: 1, kind: 'generate', query: '', hits: [], durationMs: 0 }],
+    }
+    render(<SessionScreen />)
+    await waitOutSilence()
+
+    expect(screen.getByText('Модель не отвечает')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull()
+    expect(state.asked).toEqual([])
   })
 
   it('still calls a dialogue with no turn and no journal empty', () => {

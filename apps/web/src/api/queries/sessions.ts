@@ -12,6 +12,7 @@ import { askStream, attachStream } from '@/api/stream'
 import type { AskStreamBody, AskStreamEvent } from '@/api/stream'
 import type { AskResponse, Citation } from '@/api/types'
 import { ApiError, isCancelled } from '@/lib/errors'
+import { stoppedTurn } from '@/lib/session'
 
 /** Newest dialogues first; `before` walks the whole journal, not a fixed tail.
  *
@@ -76,8 +77,14 @@ export type LiveTurn = {
   messageSeq: number
   questionSeq: number
   answer: AskResponse | null
-  /** The request that produced this turn, so a retry repeats it instead of guessing it. */
-  request: AskStreamBody
+  /**
+   * The request that produced this turn, so a retry repeats it instead of guessing it.
+   *
+   * `null` for a turn this screen joined: the journal keeps the question, not the knobs it
+   * was asked with (`k`, documents, the escalation door), so a rebuilt request would ask a
+   * different question and answer `409` while the turn it wanted to nudge still runs.
+   */
+  request: AskStreamBody | null
   /** Epoch ms the turn started: the live line counts its own wait, not the page's. */
   startedAt: number
 }
@@ -143,13 +150,13 @@ export function useLiveAsk() {
 
   const cancel = useCallback(() => {
     const session = asked.current
-    const stopped = inFlight.current !== null
+    const watching = inFlight.current !== null
     // The turn does not belong to this stream any more: aborting only stops watching.
     // Stopping the work is the server's call, and it writes the ending in the journal.
     inFlight.current?.abort()
     inFlight.current = null
     setPending(false)
-    setLive((prev) => (stopped && prev ? { ...prev, phase: 'stopped' } : null))
+    setLive((prev) => (prev && (watching || prev.phase === 'done') ? stoppedTurn(prev) : null))
     if (!session) return
     void api
       .stopTurn(session)
@@ -170,7 +177,7 @@ export function useLiveAsk() {
     async (
       open: (signal: AbortSignal) => AsyncGenerator<AskStreamEvent>,
       body: AskStreamBody,
-      options: { quietNotFound?: boolean; startedAt?: number } = {},
+      options: { quietNotFound?: boolean; startedAt?: number; joined?: boolean } = {},
     ): Promise<AskResponse | null> => {
       inFlight.current?.abort()
       const controller = new AbortController()
@@ -189,7 +196,9 @@ export function useLiveAsk() {
         messageSeq: 0,
         questionSeq: 0,
         answer: null,
-        request: body,
+        // A joined turn was asked before this screen existed; its knobs are not ours to
+        // invent, so it carries no request to repeat.
+        request: options.joined ? null : body,
         // A turn joined late started before this screen did: the reader is waiting for
         // however long it has already been thinking, not for the last second of it.
         startedAt: options.startedAt ?? Date.now(),
@@ -229,8 +238,18 @@ export function useLiveAsk() {
               ...(event.kind === 'escalate'
                 ? {
                     text: '',
+                    // A live hand-off ends the first pass's text, and those words become
+                    // the fold. A joined turn gets the whole replay after this step, not
+                    // before it, so there is nothing to fold yet: the answer is where its
+                    // refusal is read from.
                     firstRefusal: prev.text.trim(),
-                    deep: prev.deep ?? { startedAt: Date.now() },
+                    deep: prev.deep ?? {
+                      // A joined turn's deep pass began before this screen did, and the
+                      // journal keeps no second timestamp: the question's own time is the
+                      // only honest floor, and it is what keeps the clock from restarting
+                      // at zero on every reload.
+                      startedAt: options.joined ? prev.startedAt : Date.now(),
+                    },
                   }
                 : {}),
               lastEventAt: Date.now(),
@@ -254,8 +273,9 @@ export function useLiveAsk() {
               ...prev,
               text: event.response.answer.text,
               // A deep pass that streamed nothing still refused or answered: the fold
-              // reads the final answer, not a preview the stream never sent.
-              firstRefusal: event.response.answer.escalation?.first_refusal ?? prev.firstRefusal,
+              // reads the final answer, not a preview the stream never sent. An empty
+              // field in the record keeps whatever the stream already folded.
+              firstRefusal: event.response.answer.escalation?.first_refusal || prev.firstRefusal,
               lastEventAt: Date.now(),
               phase: 'done',
               messageSeq:
@@ -308,8 +328,9 @@ export function useLiveAsk() {
         }
         if (isCancelled(cause) || (cause instanceof ApiError && cause.code === 'Cancelled')) {
           // A turn stopped on purpose is not a failure: the journal records the ending,
-          // and the frozen preview below is replaced by it when the refetch lands.
-          setLive((prev) => (prev ? { ...prev, phase: 'stopped' } : null))
+          // and the frozen preview below is replaced by it when the refetch lands. An
+          // answer already on screen stays an answer.
+          setLive((prev) => (prev ? stoppedTurn(prev) : null))
           return null
         }
         setLive(null)
@@ -348,7 +369,7 @@ export function useLiveAsk() {
       followTurn(
         (signal) => attachStream(session, signal),
         { query, session },
-        { quietNotFound: true, startedAt },
+        { quietNotFound: true, startedAt, joined: true },
       ),
     [followTurn],
   )

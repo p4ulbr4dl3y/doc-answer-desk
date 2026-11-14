@@ -36,6 +36,12 @@ const STAGES: Stage[] = [
  */
 const UNNAMED_STEP = 'Работаю над ответом'
 
+/** The first stage, before the pipeline said anything. */
+const SEARCHING = 'Ищу в документах'
+
+/** What a stalled turn is, in one sentence a screen reader can read out. */
+const STALLED = 'Модель не отвечает. Вопрос можно повторить.'
+
 /** A wait shorter than this is not worth a progress list: it would flash and vanish. */
 const SHOW_AFTER_MS = 150
 
@@ -98,8 +104,10 @@ function Elapsed({ now, from }: { now: number; from: number }) {
  * refused, so its stages are finished news, and what the reader waits for now is the deep
  * one. The list therefore shows the pass that is running and names it above.
  *
- * The list is `aria-hidden` and the current stage is announced once through a single
- * live region: a screen reader reading three rows that change every second is noise.
+ * The list is `aria-hidden`, and the stage is announced through the turn's one live region:
+ * a screen reader reading three rows that change every second is noise. The words are handed
+ * up (`onAnnounce`) rather than spoken here, because a live region that appears already
+ * carrying its text is never announced - the region has to exist before the stage changes.
  */
 export function LiveSteps({
   steps,
@@ -107,6 +115,7 @@ export function LiveSteps({
   startedAt,
   lastEventAt,
   deepStartedAt = null,
+  onAnnounce,
   onRetry,
 }: {
   steps: LiveStep[]
@@ -115,6 +124,8 @@ export function LiveSteps({
   lastEventAt?: number
   /** When the hand-off to the deeper answerer arrived; `null` while one pass runs. */
   deepStartedAt?: number | null
+  /** The stage as one sentence, for the turn's live region. */
+  onAnnounce?: (text: string) => void
   /** The exit from a turn that stopped talking. */
   onRetry?: () => void
 }) {
@@ -133,48 +144,7 @@ export function LiveSteps({
   // clock that carried them over would claim the second pass is almost instant.
   const clockFrom = deepStartedAt ?? startedAt
 
-  if (!visible) return null
-
   const stalled = running && now - lastSeen > SILENCE_MS
-
-  if (stalled) {
-    return (
-      <div className="px-1 py-2">
-        <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-caption">
-          <p aria-hidden="true" className="flex items-baseline gap-2 text-ink">
-            <span className="w-2.5 shrink-0 text-center">○</span>
-            <span>Модель не отвечает</span>
-            <Elapsed now={now} from={clockFrom} />
-          </p>
-          {onRetry ? (
-            <Button size="sm" variant="secondary" onClick={onRetry}>
-              Повторить
-            </Button>
-          ) : null}
-        </div>
-        <p role="status" className="sr-only">
-          Модель не отвечает. Вопрос можно повторить.
-        </p>
-      </div>
-    )
-  }
-
-  // Before the pipeline's first event there is nothing to list: one line is the whole
-  // truth, and two empty circles would claim a plan the turn has not started.
-  if (steps.length === 0) {
-    return (
-      <div className="px-1 py-2">
-        <p aria-hidden="true" className="flex items-baseline gap-2 font-mono text-caption text-ink">
-          <span className="w-2.5 shrink-0 text-center motion-safe:animate-pulse">●</span>
-          <span>Ищу в документах</span>
-          <Elapsed now={now} from={startedAt} />
-        </p>
-        <p role="status" className="sr-only">
-          Ищу в документах
-        </p>
-      </div>
-    )
-  }
 
   const byKind = new Map<string, LiveStep>()
   for (const step of current) byKind.set(step.kind, step)
@@ -194,6 +164,56 @@ export function LiveSteps({
 
   const label = started === -1 ? 'Пишу ответ' : (shown[started]?.label ?? 'Пишу ответ')
   const found = current.reduce((count, step) => count + step.hits.length, 0)
+
+  // One sentence per stage, not per frame: the string is the same on every tick of the
+  // clock, so the live region only speaks when the stage really changed.
+  const announcement = !visible
+    ? ''
+    : stalled
+      ? STALLED
+      : steps.length === 0
+        ? SEARCHING
+        : handOff === -1
+          ? label
+          : `${DEEP_PASS}. ${label}`
+  useEffect(() => {
+    onAnnounce?.(announcement)
+  }, [announcement, onAnnounce])
+
+  if (!visible) return null
+
+  if (stalled) {
+    return (
+      <div className="px-1 py-2">
+        <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-caption">
+          <p aria-hidden="true" className="flex items-baseline gap-2 text-ink">
+            <span className="w-2.5 shrink-0 text-center">○</span>
+            <span>Модель не отвечает</span>
+            <Elapsed now={now} from={clockFrom} />
+          </p>
+          {onRetry ? (
+            <Button size="sm" variant="secondary" onClick={onRetry}>
+              Повторить
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    )
+  }
+
+  // Before the pipeline's first event there is nothing to list: one line is the whole
+  // truth, and two empty circles would claim a plan the turn has not started.
+  if (steps.length === 0) {
+    return (
+      <div className="px-1 py-2">
+        <p aria-hidden="true" className="flex items-baseline gap-2 font-mono text-caption text-ink">
+          <span className="w-2.5 shrink-0 text-center motion-safe:animate-pulse">●</span>
+          <span>Ищу в документах</span>
+          <Elapsed now={now} from={startedAt} />
+        </p>
+      </div>
+    )
+  }
 
   return (
     <div className="px-1 py-2">
@@ -227,9 +247,6 @@ export function LiveSteps({
           )
         })}
       </ol>
-      <p role="status" className="sr-only">
-        {running ? (handOff === -1 ? label : `${DEEP_PASS}. ${label}`) : 'Ответ готов.'}
-      </p>
     </div>
   )
 }

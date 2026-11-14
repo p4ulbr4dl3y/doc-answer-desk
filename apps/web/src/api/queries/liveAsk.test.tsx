@@ -218,6 +218,107 @@ describe('a stop', () => {
   })
 })
 
+describe('a stop after the answer has arrived', () => {
+  it('leaves the answer alone instead of turning it into a stopped turn', async () => {
+    stream.events = [
+      { type: 'delta', text: 'Оплата двумя частями.' },
+      {
+        type: 'answer',
+        response: {
+          answer: { text: 'Оплата двумя частями.', citations: [], escalation: null },
+          session: 's1',
+          message_seq: 5,
+          question_seq: 2,
+        },
+      },
+    ]
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    await act(async () => {
+      void result.current.ask({ query: 'сроки оплаты', session: 's1' })
+    })
+    await next()
+    await next()
+    expect(result.current.live?.phase).toBe('done')
+
+    await act(async () => {
+      result.current.cancel()
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve()
+    })
+
+    // The answer is the record: calling it stopped would hide it under «Ответ остановлен»
+    // and print its question a second time, because a live turn that already answered is
+    // what keeps the journal pair off the screen.
+    expect(result.current.live?.phase).toBe('done')
+    expect(result.current.live?.text).toBe('Оплата двумя частями.')
+    expect(result.current.live?.answer).not.toBeNull()
+  })
+})
+
+describe('a retry needs the request that made the turn', () => {
+  it('keeps the request this screen asked with', async () => {
+    // A second frame keeps the stream open: a stream that ends without an answer is a
+    // failure, and the turn would leave the screen.
+    stream.events = [{ type: 'delta', text: 'Оплата двумя частями.' }, { type: 'tick' }]
+    const body = {
+      query: 'сроки оплаты',
+      session: 's1',
+      documentIds: ['doc-1'],
+      k: 5,
+      escalation: 'auto' as const,
+    }
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    await act(async () => {
+      void result.current.ask(body)
+    })
+    await next()
+
+    // The same request once more, not a rebuilt one: a retry must not quietly change what
+    // is being asked.
+    expect(result.current.live?.request).toEqual(body)
+  })
+
+  it('carries no request for a turn it only joined', async () => {
+    stream.events = [{ type: 'delta', text: 'Оплата двумя частями.' }, { type: 'tick' }]
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    await act(async () => {
+      void result.current.attach('s1', 'сроки оплаты')
+    })
+    await next()
+
+    // The journal keeps the question, not the knobs it was asked with. A rebuilt request
+    // would answer 409 while the turn it meant to nudge still runs - so there is none.
+    expect(result.current.live?.request).toBeNull()
+  })
+})
+
+describe('a deep pass joined after a reload', () => {
+  it('counts from the turn, not from the reload', async () => {
+    const askedAt = Date.now() - 42_000
+    stream.events = [
+      { type: 'step', step: 1, kind: 'retrieve', query: 'сроки оплаты' },
+      { type: 'step', step: 2, kind: 'escalate', query: 'сроки оплаты' },
+      { type: 'delta', text: 'Оплата двумя частями.' },
+      { type: 'tick' },
+    ]
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    await act(async () => {
+      void result.current.attach('s1', 'сроки оплаты', askedAt)
+    })
+    await next()
+    await next()
+    await next()
+
+    // The replay hands the hand-off step over before any text, so nothing starts at the
+    // reload: the question's own time is the only floor there is, and it is what keeps the
+    // clock from claiming the deep pass began a second ago.
+    expect(result.current.live?.deep?.startedAt).toBe(askedAt)
+  })
+})
+
 describe('a turn joined after a reload', () => {
   it('watches the running answer instead of asking again', async () => {
     stream.events = [

@@ -93,6 +93,22 @@ export function SessionScreen() {
   const hasDock = tabs.openCitations.length > 0
   const rail = showIndex || hasDock
 
+  /** The knobs every question from this screen carries: one place, one request shape. */
+  function asked(
+    query: string,
+    escalation: 'off' | 'auto' = params.escalation === 'auto' ? 'auto' : 'off',
+  ) {
+    return {
+      query,
+      session: sessionId,
+      documentIds: scope.docs,
+      k: params.k,
+      candidates: params.candidates,
+      maxPerDocument: params.max_per_document,
+      escalation,
+    }
+  }
+
   // When opened with ?q=... (e.g. immediately from NewChatScreen), start asking right away.
   const [incomingQuery] = useState(() => params.q?.trim() || null)
   // StrictMode mounts, unmounts and remounts in development: without this the
@@ -109,15 +125,7 @@ export function SessionScreen() {
       ...KEEP_PLACE,
     })
     follow()
-    void ask.ask({
-      query: incomingQuery,
-      session: sessionId,
-      documentIds: scope.docs,
-      k: params.k,
-      candidates: params.candidates,
-      maxPerDocument: params.max_per_document,
-      escalation: params.escalation === 'auto' ? 'auto' : 'off',
-    })
+    void ask.ask(asked(incomingQuery))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -155,15 +163,7 @@ export function SessionScreen() {
     follow()
     setText('')
     try {
-      await ask.ask({
-        query,
-        session: sessionId,
-        documentIds: scope.docs,
-        k: params.k,
-        candidates: params.candidates,
-        maxPerDocument: params.max_per_document,
-        escalation: params.escalation === 'auto' ? 'auto' : 'off',
-      })
+      await ask.ask(asked(query))
     } catch {
       // The question stays available: a failure is not a delivered answer.
       setText(query)
@@ -171,26 +171,15 @@ export function SessionScreen() {
   }
 
   /**
-   * The same question, answered deeper.
-   *
-   * A refusal's door and a retry after a deep pass that did not finish both come here. It
-   * is one request, not a preference: the deeper search is asked for on this question, and
-   * the knob keeps deciding what the next question does.
+   * The same question, answered deeper: a refusal's door and a retry after a deep pass that
+   * did not finish both come here.
    */
   async function again(question: string) {
     const query = question.trim()
     if (!query || ask.pending || !allowed) return
     follow()
     try {
-      await ask.ask({
-        query,
-        session: sessionId,
-        documentIds: scope.docs,
-        k: params.k,
-        candidates: params.candidates,
-        maxPerDocument: params.max_per_document,
-        escalation: 'auto',
-      })
+      await ask.ask(asked(query, 'auto'))
     } catch {
       // Nothing to restore: the question is already in the dialogue, above the refusal.
     }
@@ -208,9 +197,8 @@ export function SessionScreen() {
   return (
     <div
       // A rail column is created only when there is something to show (an outline or an open
-      // verification dock). Otherwise, the dialogue stays centered on the screen.
-      // `md:flex-1` lets the column take the rest of the window, so the composer can rest on
-      // the bottom edge instead of guessing that edge from the header's height.
+      // verification dock) and takes the rest of the window, so the composer can rest on the
+      // bottom edge instead of guessing that edge from the header's height.
       className={`grid gap-8 md:flex-1 lg:justify-center lg:gap-14 2xl:gap-12 ${
         rail
           ? showIndex && hasDock
@@ -309,9 +297,9 @@ export function SessionScreen() {
                   onAsk={(question) => void again(question)}
                   onRetry={() => {
                     const turn = turns.live
-                    if (!turn) return
-                    // The same request, not a rebuilt one: a retry after a turn that went
-                    // silent must not quietly change what is being asked.
+                    // The same request, not a rebuilt one. A joined turn carries no request
+                    // at all - the screen never saw it - so `LiveAnswer` offers no retry.
+                    if (!turn?.request) return
                     void ask.ask(turn.request).catch(() => undefined)
                   }}
                 />

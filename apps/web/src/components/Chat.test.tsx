@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { LiveTurn } from '@/api/queries'
 import type { SessionMessage } from '@/api/types'
 
-import { ChatMessages } from './Chat'
+import { ChatMessages, LiveAnswer } from './Chat'
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 function messages(questionSeq: number | undefined): SessionMessage[] {
   const common = {
@@ -13,6 +18,7 @@ function messages(questionSeq: number | undefined): SessionMessage[] {
     citations: [],
     grounding: 'answerer' as const,
     steps: [],
+    truncated: false,
     ts: '',
   }
   return [
@@ -76,7 +82,14 @@ describe('ChatMessages question identity', () => {
 
 /** A turn the journal closed without an answer: the code is all the record kept. */
 function closedTurn(code: string): SessionMessage[] {
-  const common = { body: [], citations: [], grounding: 'answerer' as const, steps: [], ts: '' }
+  const common = {
+    body: [],
+    citations: [],
+    grounding: 'answerer' as const,
+    steps: [],
+    truncated: false,
+    ts: '',
+  }
   return [
     { ...common, seq: 1, role: 'user', text: 'Первый вопрос' },
     {
@@ -124,7 +137,14 @@ describe('ChatMessages unfinished turns', () => {
 
   it('names a question that never got a turn instead of leaving it unanswered', async () => {
     const ask = vi.fn()
-    const common = { body: [], citations: [], grounding: 'answerer' as const, steps: [], ts: '' }
+    const common = {
+      body: [],
+      citations: [],
+      grounding: 'answerer' as const,
+      steps: [],
+      truncated: false,
+      ts: '',
+    }
     render(
       <ChatMessages
         messages={[{ ...common, seq: 1, role: 'user', text: 'Первый вопрос' }] as SessionMessage[]}
@@ -136,5 +156,242 @@ describe('ChatMessages unfinished turns', () => {
     expect(screen.getByText('Ответ не получен')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Повторить вопрос' }))
     expect(ask).toHaveBeenCalledWith('Первый вопрос')
+  })
+})
+
+/** The deeper pass's account of itself, as both the wire and the journal keep it. */
+const REFUSAL = 'В документах нет сведений о сроке действия.'
+const DEEP_ANSWER = 'Оплата идёт двумя частями, срок не назван.'
+
+function escalation(outcome: 'answered' | 'refused' | 'failed' = 'answered') {
+  return {
+    answerer: 'deep',
+    outcome,
+    first_refusal: 'В документах нет сведений о сроке действия.',
+    prior_chunks: 4,
+    seconds: 42,
+    error: '',
+  }
+}
+
+function liveTurn(overrides: Partial<LiveTurn> = {}): LiveTurn {
+  return {
+    query: 'сроки оплаты',
+    steps: [],
+    text: '',
+    firstRefusal: '',
+    deep: null,
+    lastEventAt: Date.now(),
+    phase: 'streaming',
+    messageSeq: 0,
+    questionSeq: 0,
+    answer: null,
+    request: { query: 'сроки оплаты', session: 's1' },
+    startedAt: Date.now(),
+    ...overrides,
+  }
+}
+
+function liveAnswer(text: string, overrides: Partial<LiveTurn> = {}): LiveTurn {
+  return liveTurn({
+    text,
+    deep: { startedAt: 0 },
+    phase: 'done',
+    messageSeq: 5,
+    questionSeq: 2,
+    answer: {
+      namespace: 'default',
+      session: 's1',
+      message_seq: 5,
+      question_seq: 2,
+      answer: {
+        text,
+        body: [],
+        citations: [],
+        grounding: 'answerer',
+        steps: [],
+        truncated: false,
+        escalation: escalation(),
+      },
+    },
+    ...overrides,
+  })
+}
+
+function showLive(turn: LiveTurn, handlers: { onAsk?: () => void; onRetry?: () => void } = {}) {
+  return render(
+    <LiveAnswer
+      turn={turn}
+      documents={new Map()}
+      onSelect={() => undefined}
+      onAsk={handlers.onAsk}
+      onRetry={handlers.onRetry}
+    />,
+  )
+}
+
+describe('ChatMessages and a deep pass read back from the journal', () => {
+  it('keeps the refusal the deeper answerer was given above its answer', () => {
+    const common = {
+      body: [],
+      citations: [],
+      grounding: 'answerer' as const,
+      steps: [],
+      truncated: false,
+      ts: '',
+    }
+    render(
+      <ChatMessages
+        messages={
+          [
+            { ...common, seq: 1, role: 'user', text: 'сроки оплаты' },
+            {
+              ...common,
+              seq: 2,
+              role: 'assistant',
+              text: DEEP_ANSWER,
+              question_seq: 1,
+              escalation: escalation(),
+            },
+          ] as SessionMessage[]
+        }
+        documents={new Map()}
+        onSelect={() => undefined}
+      />,
+    )
+
+    // A reload has no live turn to fold the refusal, and the two passes are one record:
+    // without this the refusal is lost and the answer reads as one sheet.
+    expect(screen.getByText(REFUSAL)).toBeVisible()
+    expect(screen.getByText(DEEP_ANSWER)).toBeVisible()
+  })
+
+  it('does not print the first refusal twice when the deep pass produced nothing', () => {
+    const common = {
+      body: [],
+      citations: [],
+      grounding: 'answerer' as const,
+      steps: [],
+      truncated: false,
+      ts: '',
+    }
+    render(
+      <ChatMessages
+        messages={
+          [
+            { ...common, seq: 1, role: 'user', text: 'сроки оплаты' },
+            {
+              ...common,
+              seq: 2,
+              role: 'assistant',
+              text: REFUSAL,
+              refused: true,
+              question_seq: 1,
+              escalation: escalation('failed'),
+            },
+          ] as SessionMessage[]
+        }
+        documents={new Map()}
+        onSelect={() => undefined}
+      />,
+    )
+
+    // A failed deep pass returns the first refusal as its answer: the fold would be the
+    // same sentence a second time, which is not a second fact.
+    expect(screen.getAllByText(REFUSAL)).toHaveLength(1)
+  })
+})
+
+describe('LiveAnswer and a turn joined after a reload', () => {
+  it('folds the refusal it only learns from the answer', () => {
+    // The replay hands the hand-off step over before any text, so the streamed fold is
+    // empty: the refusal lives on the answer the journal wrote.
+    showLive(liveAnswer(DEEP_ANSWER))
+
+    expect(screen.getByText(REFUSAL)).toBeVisible()
+    expect(screen.getByText(DEEP_ANSWER)).toBeVisible()
+  })
+
+  it('offers no retry for a turn it did not ask', async () => {
+    vi.useFakeTimers()
+    const onRetry = vi.fn()
+    showLive(
+      liveTurn({
+        request: null,
+        steps: [{ step: 1, kind: 'generate', query: '', hits: [], durationMs: 0 }],
+      }),
+      { onAsk: () => undefined, onRetry },
+    )
+    // The list appears on a timer of its own, so the silence clock only starts after it.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000)
+    })
+
+    // The journal keeps the question, not the `k`, documents and escalation it was asked
+    // with: a rebuilt retry answers 409 while the turn still runs and the join never comes
+    // back. Nothing is lost by leaving the button out - the answer is still on its way.
+    expect(screen.getByText('Модель не отвечает')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument()
+    expect(onRetry).not.toHaveBeenCalled()
+  })
+
+  it('offers the retry of a turn this screen asked with its own request', async () => {
+    vi.useFakeTimers()
+    const onRetry = vi.fn()
+    showLive(
+      liveTurn({ steps: [{ step: 1, kind: 'generate', query: '', hits: [], durationMs: 0 }] }),
+      { onAsk: () => undefined, onRetry },
+    )
+    // The list appears on a timer of its own, so the silence clock only starts after it.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000)
+    })
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Повторить' }).click()
+    })
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('LiveAnswer announcements', () => {
+  it('announces the stage and the answer once, through one live region', async () => {
+    vi.useFakeTimers()
+    const turn = liveTurn({
+      steps: [{ step: 1, kind: 'generate', query: '', hits: [], durationMs: 0 }],
+    })
+    const { rerender } = showLive(turn)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+
+    // The list itself is aria-hidden: the stage has to reach a reader through the turn's
+    // own region, and a second region narrating every frame would double every sentence.
+    const regions = screen.getAllByRole('status')
+    expect(regions).toHaveLength(1)
+    expect(regions[0]).toHaveTextContent('Пишу ответ')
+
+    // Ticks of the clock are not news: the same stage, still one region, still one sentence.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent('Пишу ответ')
+
+    rerender(
+      <LiveAnswer
+        turn={liveAnswer(DEEP_ANSWER)}
+        documents={new Map()}
+        onSelect={() => undefined}
+      />,
+    )
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent('Ответ готов.')
   })
 })

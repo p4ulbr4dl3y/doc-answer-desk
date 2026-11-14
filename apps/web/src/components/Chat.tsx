@@ -1,5 +1,8 @@
+import { useState } from 'react'
+
 import type { LiveTurn } from '@/api/queries'
-import type { Citation, SessionMessage } from '@/api/types'
+import type { Citation, EscalationInfo, SessionMessage } from '@/api/types'
+import { refusalFold } from '@/lib/escalation'
 
 import { Answer } from './Answer'
 import { Feedback } from './Feedback'
@@ -32,6 +35,31 @@ function Question({ text }: { text: string }) {
  * minted once and reused rather than retyped.
  */
 export type AskAgain = (question: string) => void
+
+/**
+ * The refusal the deeper answerer was given, folded above the answer it produced.
+ *
+ * Both passes write into one record, so a refusal printed as part of the answer reads as an
+ * answer arguing with its own first sentence. The words come from the stream while the turn
+ * runs and from the journal's answer after a reload - the replay hands the hand-off step
+ * over before any text, so there is nothing to fold from the preview there. The answer's
+ * text itself already says the refusal when the deep pass produced nothing, and then the
+ * fold is skipped (see `refusalFold`).
+ */
+function FirstRefusal({
+  text,
+  streamed,
+  escalation,
+}: {
+  text: string
+  /** What the live pass folded when its hand-off arrived, if this screen watched it. */
+  streamed?: string
+  escalation?: EscalationInfo | null
+}) {
+  const fold = refusalFold(text, streamed, escalation?.first_refusal)
+  if (!fold) return null
+  return <p className="mb-3 text-small leading-5 text-ink-soft">{fold}</p>
+}
 
 /**
  * An answer belongs to the question above it, and the door in a refusal answers *that*
@@ -105,6 +133,7 @@ export function ChatMessages({
               />
             ) : (
               <>
+                <FirstRefusal text={message.text} escalation={message.escalation} />
                 <Answer
                   text={message.text}
                   citations={message.citations}
@@ -162,14 +191,21 @@ export function LiveAnswer({
   const text = answer?.text ?? turn.text
   const refused = answer?.refused ?? undefined
   const deep = answer?.escalation ?? null
+  // The stage of a turn is announced when it changes, and the answer when it arrives: one
+  // live region for the turn, never a second one narrating frames. `LiveSteps` feeds it.
+  const [stage, setStage] = useState('')
+  // A joined turn has no request to repeat - the journal keeps the question, not its `k`,
+  // documents and escalation - so a rebuilt retry would answer `409` while the turn it
+  // meant to nudge still runs, and the join would never come back. The button is not
+  // offered at all: nothing is lost, the answer is still on its way.
+  const retry =
+    turn.request === null ? undefined : (onRetry ?? (onAsk ? () => onAsk(turn.query) : undefined))
   return (
     <div className="space-y-3">
       <Question text={turn.query} />
       {/* The refusal is still on screen while the second pass runs: it is what the deeper
           answerer was given, and a turn that hid it would look like a new question. */}
-      {turn.deep && turn.firstRefusal ? (
-        <p className="text-small leading-5 text-ink-soft">{turn.firstRefusal}</p>
-      ) : null}
+      <FirstRefusal text={text} streamed={turn.firstRefusal} escalation={deep} />
       {/* The first words end the search: after that the answer itself is the progress,
           and a second "Ищу в документах…" would contradict the text under it. */}
       {turn.phase === 'streaming' && !text ? (
@@ -179,7 +215,8 @@ export function LiveAnswer({
           startedAt={turn.startedAt}
           lastEventAt={turn.lastEventAt}
           deepStartedAt={turn.deep?.startedAt ?? null}
-          onRetry={onRetry}
+          onAnnounce={setStage}
+          onRetry={retry}
         />
       ) : null}
       {text ? (
@@ -193,7 +230,7 @@ export function LiveAnswer({
           escalation={deep}
           canEscalate={canEscalate}
           onEscalate={onAsk ? () => onAsk(turn.query) : undefined}
-          onRetry={onRetry ?? (onAsk ? () => onAsk(turn.query) : undefined)}
+          onRetry={retry}
         />
       ) : null}
       {/* A stop is immediate: the journal record that replaces this preview is written by
@@ -211,9 +248,10 @@ export function LiveAnswer({
           answerSeq={turn.messageSeq}
         />
       ) : null}
-      {/* One quiet announcement instead of streaming every token through a live region. */}
+      {/* One quiet announcement per turn: the stage while it runs, the answer once it is
+          here. A stop speaks through the notice above, so this region stays silent then. */}
       <p role="status" className="sr-only">
-        {turn.phase === 'done' ? 'Ответ готов.' : ''}
+        {turn.phase === 'done' ? 'Ответ готов.' : turn.phase === 'streaming' ? stage : ''}
       </p>
     </div>
   )

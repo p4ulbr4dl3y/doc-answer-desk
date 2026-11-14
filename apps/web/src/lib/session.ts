@@ -147,6 +147,17 @@ export function withoutLivePair(
   return messages.slice(0, -2)
 }
 
+/**
+ * The ending a stop gives a turn.
+ *
+ * A turn that already answered is finished news: calling it stopped would hide the answer
+ * under «Ответ остановлен» and print its question a second time, because the journal pair
+ * is only hidden while the turn in hand is still its answer.
+ */
+export function stoppedTurn(prev: LiveTurn): LiveTurn {
+  return prev.phase === 'done' ? prev : { ...prev, phase: 'stopped' }
+}
+
 /** Every fragment a live turn showed, so its citation numbers can open the source. */
 export function liveCitations(live: LiveTurn | null): Citation[] {
   if (!live) return []
