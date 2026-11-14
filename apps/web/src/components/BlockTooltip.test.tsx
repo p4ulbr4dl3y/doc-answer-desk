@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { PageBlock } from '@/api/types'
 import { BlockTooltip } from './BlockTooltip'
@@ -34,6 +34,35 @@ const PARSED_TABLES = [
     ],
   },
 ]
+
+/**
+ * An eight-column estimate: the table D8 was measured on. Its `min-content` — the widest
+ * cell of every column, summed — is what decides between a grid and a word per line.
+ */
+const ESTIMATE = [
+  {
+    rows: [
+      [
+        '№',
+        'Наименование работ',
+        'Ед.',
+        'Кол-во',
+        'Цена, руб.',
+        'Сумма, руб.',
+        'НДС, руб.',
+        'Итого',
+      ],
+      ['1', 'Демонтаж перегородок', 'м²', '128', '1 200', '153 600', '30 720', '184 320'],
+      ['2', 'Устройство стяжки', 'м²', '128', '', '', '', ''],
+    ].map((texts) => ({
+      cells: texts.map((text) => ({ text, colspan: 1, rowspan: 1, header: false })),
+    })),
+  },
+]
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe('BlockTooltip', () => {
   it('renders a parsed table block as a grid, not as plain text', () => {
@@ -72,5 +101,35 @@ describe('BlockTooltip', () => {
     expect(tooltip.querySelector('table')).toBeNull()
     expect(tooltip.className).toContain('max-w-sm')
     expect(tooltip.className).not.toContain('max-w-[min(92vw,36rem)]')
+  })
+
+  it('counts the columns of an eight-column estimate in its own label', () => {
+    // The label is where a reader learns the shape of the table before looking at it.
+    render(<BlockTooltip block={tableBlock(ESTIMATE)} at={{ x: 10, y: 10 }} />)
+    // Two things make `container` the wrong place to look: the tooltip is a portal, so it is
+    // not inside the render container, and `plural` splits the label across elements. The
+    // text of the document is read as a whole instead.
+    expect(document.body.textContent).toContain('8 колонок')
+    // Two body rows and not three: `hasHeaderRow` reads the first row as a heading by what it
+    // says (`Цена, руб.` over numbers), even though no cell is flagged `header`. The label
+    // counts body rows, so the heading is not one of them.
+    expect(document.body.textContent).toContain('2 строки')
+  })
+
+  it('draws the eight-column estimate as records when the box cannot hold the grid', async () => {
+    // D8: `repeat(N, 1fr)` split the box evenly, so eight columns got 69 px each against
+    // 130 px of text and the values ran over each other. The preview must not draw a grid it
+    // cannot fit — it becomes one record per row.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(560)
+    render(<BlockTooltip block={tableBlock(ESTIMATE)} at={{ x: 10, y: 10 }} />)
+
+    // A portal again: the preview lives in the document, not in the render container.
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-mode]')?.getAttribute('data-mode')).toBe('pairs')
+    })
+    // One record per row, not one per cell: the heading is a name, not a record, so the two
+    // body rows are two cards.
+    expect(document.querySelectorAll('dl > div')).toHaveLength(2)
   })
 })
