@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from typing import Protocol, runtime_checkable
 
 from ocrrag_core import Turn
@@ -25,6 +26,17 @@ class SessionStore(Protocol):
     ) -> SessionStarted: ...
 
     async def append(self, session_id: str, event: Event) -> Event: ...
+
+    async def append_unless(
+        self, session_id: str, event: Event, taken: Callable[[Sequence[Event]], bool]
+    ) -> Event | None:
+        """Append `event` unless `taken(events so far)`; `None` when it was not written.
+
+        The read and the write are one step with respect to every other append to the
+        same dialogue, on every node that shares the store. A caller that reads, decides
+        and appends on its own has a gap between the three, and two of them fill it.
+        """
+        ...
 
     async def read(self, session_id: str) -> list[Event]: ...
 

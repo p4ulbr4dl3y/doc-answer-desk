@@ -59,22 +59,31 @@ async def settle_turn(log: SessionStore, session_id: str, question_seq: int, cod
 
     Best effort and shielded: the caller is already failing or being cancelled, and the
     code it raises stays its own. Returns whether this call wrote the ending; a turn has
-    one ending, so a second writer (a restart closing what the previous process owed) is
-    a no-op rather than a duplicate.
+    one ending, so a second writer (a restart closing what the previous process owed, a
+    second replica sweeping the same orphan) is a no-op rather than a duplicate.
+
+    "Is it settled" and "settle it" are one step inside the store (`append_unless`).
+    Reading first and appending after was two steps, and two closers ran them
+    interleaved: both found the turn open, and the dialogue got two endings.
     """
+    ending = AssistantMessage(text="", attrs={"error": code, QUESTION_SEQ: str(question_seq)})
     with anyio.CancelScope(shield=True):
         try:
-            if await turn_settled(log, session_id, question_seq):
-                return False
-            await log.append(
-                session_id,
-                AssistantMessage(text="", attrs={"error": code, QUESTION_SEQ: str(question_seq)}),
+            written = await log.append_unless(
+                session_id, ending, lambda events: _ended(events, question_seq)
             )
-            return True
         except OcrRagError:
             # The journal is unreadable or full: the caller's own failure is the report.
             return False
+        return written is not None
     return False
+
+
+def _ended(events: Sequence[Event], question_seq: int) -> bool:
+    return any(
+        isinstance(event, AssistantMessage) and event.attrs.get(QUESTION_SEQ) == str(question_seq)
+        for event in events
+    )
 
 
 async def turn_settled(log: SessionStore, session_id: str, question_seq: int) -> bool:
@@ -84,10 +93,7 @@ async def turn_settled(log: SessionStore, session_id: str, question_seq: int) ->
     except OcrRagError:
         # Unreadable journal: answering with a second ending is the worse guess.
         return True
-    return any(
-        isinstance(event, AssistantMessage) and event.attrs.get(QUESTION_SEQ) == str(question_seq)
-        for event in events
-    )
+    return _ended(events, question_seq)
 
 
 async def last_ending(log: SessionStore, session_id: str) -> AssistantMessage | None:

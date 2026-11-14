@@ -22,8 +22,9 @@ file log's "unfinished last line" case does not exist here.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import Any, Final, LiteralString
 
 import anyio
 from ocrrag_core import PG_CONNECTION_OPTIONS, Turn
@@ -50,6 +51,9 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import TypeAdapter, ValidationError
 
 _SESSION_ID_RE = re.compile(SESSION_ID_PATTERN)
+_EVENTS_SQL: Final[LiteralString] = (
+    "SELECT payload FROM session_events WHERE session_id = %s ORDER BY seq ASC"
+)
 
 # Cluster-wide bootstrap mutex: `CREATE TABLE IF NOT EXISTS` is not safe under a race,
 # so every replica applies the schema while holding this transaction-scoped lock.
@@ -81,6 +85,24 @@ _DDL: Final[tuple[str, ...]] = (
 )
 
 _EVENTS = TypeAdapter(Event)
+
+
+def _decode(session_id: str, rows: Sequence[dict[str, Any]]) -> list[Event]:
+    """Payload rows as events; a row this build cannot read is corruption, not a gap."""
+    events: list[Event] = []
+    for index, row in enumerate(rows):
+        try:
+            event = _EVENTS.validate_python(row["payload"])
+        except ValidationError as exc:
+            # A row that is not a known event is corruption wherever it sits — the
+            # engine makes the row whole, so there is no "partial tail" to drop.
+            raise SessionCorrupt(f"{session_id}:{index + 1}: {exc}") from exc
+        if isinstance(event, SessionStarted) and event.version not in SUPPORTED_VERSIONS:
+            raise SessionCorrupt(
+                f"{session_id}:{index + 1}: unsupported journal version {event.version}"
+            )
+        events.append(event)
+    return events
 
 
 def _check_id(session_id: str) -> None:
@@ -239,6 +261,25 @@ class PgSessionLog:
 
     async def append(self, session_id: str, event: Event) -> Event:
         """Append `event` with the next `seq`. The caller's `seq` is ignored."""
+        stored = await self._append(session_id, event, None)
+        if stored is None:  # pragma: no cover - only a predicate can decline
+            raise SessionError(f"postgres journal declined an unconditional append: {session_id}")
+        return stored
+
+    async def append_unless(
+        self, session_id: str, event: Event, taken: Callable[[Sequence[Event]], bool]
+    ) -> Event | None:
+        """Append unless `taken(events so far)`, decided under the header row lock.
+
+        Every writer of a dialogue locks its header first, so the events this predicate
+        sees are the events the insert follows: two replicas closing one turn cannot
+        both find it open.
+        """
+        return await self._append(session_id, event, taken)
+
+    async def _append(
+        self, session_id: str, event: Event, taken: Callable[[Sequence[Event]], bool] | None
+    ) -> Event | None:
         _check_id(session_id)
         pool = await self._ready_pool()
         try:
@@ -250,6 +291,10 @@ class PgSessionLog:
                 )
                 if await cur.fetchone() is None:
                     raise SessionNotFound(f"session not found: {session_id}")
+                if taken is not None:
+                    cur = await conn.execute(_EVENTS_SQL, (session_id,))
+                    if taken(_decode(session_id, await cur.fetchall())):
+                        return None
                 cur = await conn.execute(
                     "SELECT max(seq) AS max_seq FROM session_events WHERE session_id = %s",
                     (session_id,),
@@ -268,7 +313,7 @@ class PgSessionLog:
                         datetime.fromisoformat(stored.ts),
                     ),
                 )
-        except SessionNotFound:
+        except (SessionNotFound, SessionCorrupt):
             raise
         except Exception as exc:
             raise SessionError(
@@ -288,30 +333,13 @@ class PgSessionLog:
                 )
                 if await cur.fetchone() is None:
                     raise SessionNotFound(f"session not found: {session_id}")
-                cur = await conn.execute(
-                    "SELECT payload FROM session_events WHERE session_id = %s ORDER BY seq ASC",
-                    (session_id,),
-                )
+                cur = await conn.execute(_EVENTS_SQL, (session_id,))
                 rows = await cur.fetchall()
         except SessionNotFound:
             raise
         except Exception as exc:
             raise SessionError(f"postgres journal failed to read {session_id!r}: {exc}") from exc
-
-        events: list[Event] = []
-        for index, row in enumerate(rows):
-            try:
-                event = _EVENTS.validate_python(row["payload"])
-            except ValidationError as exc:
-                # A row that is not a known event is corruption wherever it sits — the
-                # engine makes the row whole, so there is no "partial tail" to drop.
-                raise SessionCorrupt(f"{session_id}:{index + 1}: {exc}") from exc
-            if isinstance(event, SessionStarted) and event.version not in SUPPORTED_VERSIONS:
-                raise SessionCorrupt(
-                    f"{session_id}:{index + 1}: unsupported journal version {event.version}"
-                )
-            events.append(event)
-        return events
+        return _decode(session_id, rows)
 
     async def history(self, session_id: str, *, limit: int = 10) -> tuple[Turn, ...]:
         """Last `limit` user/assistant turns, ready for `AnswerOptions.history`.

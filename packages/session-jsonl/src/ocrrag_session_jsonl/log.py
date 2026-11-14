@@ -17,10 +17,10 @@ import fcntl
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, cast
 
 import anyio
 from ocrrag_core import AnswerPart, Citation, EscalationInfo, OcrRagError, Spec, Turn
@@ -277,7 +277,14 @@ class SessionLog:
         and two writers in the same process cannot duplicate a number.
         """
         path = self.path(session_id)
-        return await anyio.to_thread.run_sync(self._append_sync, path, event)
+        return cast(Event, await anyio.to_thread.run_sync(self._append_sync, path, event, None))
+
+    async def append_unless(
+        self, session_id: str, event: Event, taken: Callable[[Sequence[Event]], bool]
+    ) -> Event | None:
+        """Append unless `taken(events so far)`, decided under the same file lock."""
+        path = self.path(session_id)
+        return await anyio.to_thread.run_sync(self._append_sync, path, event, taken)
 
     # --- read --------------------------------------------------------------
 
@@ -323,7 +330,9 @@ class SessionLog:
             os.close(fd)
         self._summaries.pop(path, None)
 
-    def _append_sync(self, path: Path, event: Event) -> Event:
+    def _append_sync(
+        self, path: Path, event: Event, taken: Callable[[Sequence[Event]], bool] | None
+    ) -> Event | None:
         try:
             fd = open_private_fd(path, os.O_RDWR | os.O_APPEND)
         except FileNotFoundError as exc:
@@ -331,6 +340,8 @@ class SessionLog:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             _truncate_partial_tail(fd)
+            if taken is not None and taken(self._read_sync(path)):
+                return None
             stored = event.model_copy(update={"seq": _last_seq(fd) + 1})
             os.write(fd, (stored.model_dump_json() + "\n").encode("utf-8"))
             os.fsync(fd)
