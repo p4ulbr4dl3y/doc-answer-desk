@@ -294,19 +294,55 @@ describe('previewPairs', () => {
 
   it('names a merged cell once by the first column it covers', () => {
     // A span is one value; repeating it for every covered column would invent values.
+    // The cell really spans two columns here: the previous version of this test had two
+    // separate `colspan: 1` cells, one of them empty, and was named after a merge it did
+    // not contain.
     const merged = [
       row(['Статья', 'Сумма'], true),
       {
         header: false,
-        cells: [
-          { text: '', colspan: 1, rowspan: 1, header: false },
-          { text: '96 400 на всё', colspan: 1, rowspan: 1, header: false },
-        ],
+        cells: [{ text: '96 400 на всё', colspan: 2, rowspan: 1, header: false }],
       },
     ]
     const starts = cellColumns(merged)
     const [record] = previewPairs(merged, 0, starts, tableSize(merged).width)
-    expect(record?.map((pair) => pair.name)).toEqual(['Статья', 'Сумма'])
+    expect(record?.map((pair) => pair.name)).toEqual(['Статья'])
+  })
+
+  it('leaves an empty cell out of the record', () => {
+    // A blank field in a paper estimate means "nothing was counted here". Drawing it as
+    // `Цена —` spends a line of a phone screen on the absence of a value.
+    const sparse = [
+      row(['№', 'Работа', 'Ед.', 'Кол-во', 'Цена', 'Сумма', 'НДС', 'Итого'], true),
+      row(['2', 'Устройство стяжки', 'м²', '128', '', '', '', '']),
+    ]
+    const starts = cellColumns(sparse)
+    const [record] = previewPairs(sparse, 0, starts, tableSize(sparse).width)
+    expect(record?.map((pair) => pair.name)).toEqual(['№', 'Работа', 'Ед.', 'Кол-во'])
+    expect(record?.some((pair) => pair.value.trim() === '')).toBe(false)
+  })
+
+  it('puts the two filled columns of a total before the reader, not six blanks', () => {
+    const sparse = [
+      row(['№', 'Работа', 'Ед.', 'Кол-во', 'Цена', 'Сумма', 'НДС', 'Итого'], true),
+      row(['', '', '', '', '', '518 500', '', '622 200']),
+    ]
+    const starts = cellColumns(sparse)
+    const [record] = previewPairs(sparse, 0, starts, tableSize(sparse).width)
+    expect(record?.map((pair) => `${pair.name}=${pair.value}`)).toEqual([
+      'Сумма=518 500',
+      'Итого=622 200',
+    ])
+  })
+
+  it('skips a row that has nothing in it at all', () => {
+    // Not a record: `windowRows` already drops these from the slice, and a caller that hands
+    // the raw export straight in gets the same answer.
+    const rows = [row(['Статья', 'Сумма'], true), row(['', '']), row(['Сыр', '228'])]
+    const starts = cellColumns(rows)
+    const records = previewPairs(rows, 0, starts, tableSize(rows).width)
+    expect(records).toHaveLength(1)
+    expect(records[0]?.map((pair) => pair.value)).toEqual(['Сыр', '228'])
   })
 })
 

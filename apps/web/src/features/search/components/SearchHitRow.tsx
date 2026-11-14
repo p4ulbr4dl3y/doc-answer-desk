@@ -125,11 +125,18 @@ export function SearchHitRow({
             {file}
           </p>
         ) : null}
-        {table.length > 0 ? (
+        {hit.table_row && table.length > 0 ? (
           // The grid is the fragment. A row that prints `| 1 · Сыр · 228` beside it would be
-          // the same evidence in the shape this change removed.
+          // the same evidence in the shape this change removed. The guard is on `table_row`
+          // itself: inside it the window is known to exist, and `index`/`total` come straight
+          // from it without a second null check.
           <div className="relative z-[1] mt-2">
-            <TablePreview rows={table} query={marking} />
+            <TablePreview
+              rows={table}
+              query={marking}
+              index={hit.table_row.index}
+              total={hit.table_row.total}
+            />
           </div>
         ) : null}
         {/* `pre-line`, not `normal`: the cleaned fragment keeps a line per table row, and

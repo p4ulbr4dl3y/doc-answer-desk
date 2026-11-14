@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   captionOf,
+  fragmentNote,
   cellText,
   headerClass,
   isTotalRow,
@@ -80,5 +81,34 @@ describe('captionOf', () => {
   it('falls back to the first row, then says it has no headings', () => {
     expect(captionOf(undefined, [{ cells: [{ text: 'A' }] }])).toBe('A')
     expect(captionOf(undefined, [])).toBe('без заголовков')
+  })
+})
+
+describe('fragmentNote', () => {
+  it('names the row the window starts at', () => {
+    // A reader counts from one: `index: 5` is the sixth row of the table.
+    expect(fragmentNote({ index: 5, total: 12, headed: true })).toBe('строка 6 из 12')
+  })
+
+  it('says nothing when the window starts at the beginning', () => {
+    // `строка 1 из 12` under a table shown whole, heading included, would be noise.
+    expect(fragmentNote({ index: 0, total: 12, headed: true })).toBe('')
+  })
+
+  it('tells a sighted reader the table has no heading', () => {
+    // `aria-label` already carried these words, but not everyone reads with a screen reader.
+    expect(fragmentNote({ index: 0, total: 12, headed: false })).toBe('без заголовков')
+  })
+
+  it('joins both parts with one separator', () => {
+    expect(fragmentNote({ index: 2, total: 9, headed: false })).toBe(
+      'строка 3 из 9 · без заголовков',
+    )
+  })
+
+  it('does not invent `из N` when the table length is unknown', () => {
+    // The server may not know how long the table is; `строка 6 из undefined` would be a lie.
+    expect(fragmentNote({ index: 5, headed: true })).toBe('строка 6')
+    expect(fragmentNote({ index: 5, total: 0, headed: true })).toBe('строка 6')
   })
 })

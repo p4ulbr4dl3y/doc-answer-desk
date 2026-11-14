@@ -8,6 +8,7 @@ import { useFitsAsGrid } from '@/hooks/useFitsAsGrid'
 import { columnAligns, previewColumns, previewPairs, previewTemplate } from '@/lib/table-fit'
 import {
   captionOf,
+  fragmentNote,
   cellText,
   headerClass,
   isTotalRow,
@@ -52,11 +53,17 @@ export function TablePreview({
   rows,
   query = '',
   max = 5,
+  index = 0,
+  total,
   className,
 }: {
   rows: readonly TableRow[]
   query?: string
   max?: number
+  /** The number of the window's first row in the table: 0 starts at the beginning. */
+  index?: number
+  /** How many rows the whole table has, when the server knows. */
+  total?: number
   className?: string
 }) {
   const { header, body } = splitHeader(rows)
@@ -83,6 +90,9 @@ export function TablePreview({
   // rows as records and five as a grid would make `max` depend on the width of the box.
   const shownRows = header ? [header, ...shown] : shown
   const pairs = grid ? null : previewPairs(shownRows, header ? 0 : -1, columns, size.width)
+  // The note says the reader is looking at a fragment, not at the table: where it starts and
+  // whether it has a heading. An empty string means there is nothing to say.
+  const note = fragmentNote({ index, total, headed: Boolean(header) })
 
   if (rows.length === 0) return null
 
@@ -186,6 +196,11 @@ export function TablePreview({
           </div>
         )}
       </div>
+      {note ? (
+        // The same shape as the "ещё N строк" line below: two notes under one preview must
+        // not look like two different things. `note` is already phrased, so no `plural`.
+        <p className="mt-1 text-center font-mono text-caption text-ink-faint">{note}</p>
+      ) : null}
       {hidden > 0 ? (
         <p className="mt-1 text-center font-mono text-caption text-ink-faint">
           ещё {hidden} {plural(hidden, 'строка', 'строки', 'строк')}

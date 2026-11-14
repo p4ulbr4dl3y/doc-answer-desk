@@ -100,6 +100,39 @@ export function captionOf(
   return labels.length > 0 ? labels.join(', ') : 'без заголовков'
 }
 
+/** The separator between parts of the note: the same one the fragment text uses. */
+const NOTE_DIVIDER = ' · '
+
+/**
+ * What to print under a table window so it does not pass itself off as the whole table.
+ *
+ * `index` is the number of the window's first row in the table (0 — the window starts at the
+ * beginning), `total` is how many rows the table has, `headed` — whether the table printed a
+ * heading. An empty string means there is nothing to say: a window from the start, with its
+ * heading, is not a fragment, and a note under it would be noise.
+ *
+ * "Без заголовков" is printed for a sighted reader, not only in `aria-label`: four unnamed
+ * values with no explanation read as a breakage rather than as a table without a heading.
+ */
+export function fragmentNote({
+  index,
+  total,
+  headed,
+}: {
+  index: number
+  total?: number
+  headed: boolean
+}): string {
+  const parts: string[] = []
+  if (index > 0) {
+    // `index` counts from zero, a reader counts from one. Without `total` the number is still
+    // worth printing: it says there was something above.
+    parts.push(total && total > 0 ? `строка ${index + 1} из ${total}` : `строка ${index + 1}`)
+  }
+  if (!headed) parts.push('без заголовков')
+  return parts.join(NOTE_DIVIDER)
+}
+
 /** Right-aligned and tabular for a value, plain for prose. */
 export function numericClass(base: string, text: string): string {
   if (!isNumericCell(text)) return base

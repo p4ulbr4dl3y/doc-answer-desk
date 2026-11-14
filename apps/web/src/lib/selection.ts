@@ -1,14 +1,14 @@
 /**
- * Было ли на странице что-то выделено в момент клика.
+ * Whether anything on the page was selected when a click happened.
  *
- * Строка результата — одна ссылка: `::after` растягивает её на всю строку, чтобы клик по
- * пустому месту открывал документ. Покрытие ловит и перетаскивание, поэтому текст поднят
- * над ним (`z-index`), а ссылка спрашивает: если читатель только что что-то выделил, клик
- * принадлежит выделению, а не переходу. Иначе выделить цитату можно, а скопировать нельзя:
- * отпускание кнопки мыши уже уводит в документ.
+ * A result row is one link: `::after` stretches it over the whole row so that a click on empty
+ * space opens the document. That cover catches a drag as well, so the text sits above it
+ * (`z-index`), and the link asks: if the reader has just selected something, the click belongs
+ * to the selection, not to a navigation. Otherwise a quotation could be selected but not
+ * copied — releasing the button would already be on its way to the document.
  *
- * `null` — окружение без `document.getSelection` (сервер, тест без DOM): считаем, что
- * выделения нет, и ведём себя как до этой правки.
+ * `null` is an environment without `document.getSelection` (the server, a test without a DOM):
+ * no selection, and the row behaves as it did before this change.
  */
 export function hasSelection(selection: Selection | null | undefined): boolean {
   return Boolean(selection && !selection.isCollapsed && selection.toString().trim() !== '')

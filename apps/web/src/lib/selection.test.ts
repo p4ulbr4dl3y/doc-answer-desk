@@ -2,27 +2,27 @@ import { describe, expect, it } from 'vitest'
 
 import { hasSelection } from './selection'
 
-/** Подделка `Selection`: читаем только два поля, и оба — то, на что смотрит правило. */
+/** A stand-in `Selection`: the rule reads two fields, and both are here. */
 function selection(text: string, collapsed = false): Selection {
   return { isCollapsed: collapsed, toString: () => text } as Selection
 }
 
 describe('hasSelection', () => {
-  it('видит выделенный текст', () => {
+  it('sees selected text', () => {
     expect(hasSelection(selection('96 400'))).toBe(true)
   })
 
-  it('не считает выделением пустое место между словами', () => {
-    // Двойной клик по пробелу оставляет выделение из одних пробелов: переходить по нему
-    // в документ — не то, чего человек хотел, но и не выделение.
+  it('does not count blank space between words as a selection', () => {
+    // A double click on a space leaves a selection made of spaces: following it into the
+    // document is not what anyone meant, and it is not a selection either.
     expect(hasSelection(selection('   '))).toBe(false)
   })
 
-  it('не считает выделением схлопнутый курсор', () => {
+  it('does not count a collapsed caret as a selection', () => {
     expect(hasSelection(selection('', true))).toBe(false)
   })
 
-  it('не падает без DOM', () => {
+  it('does not fall over without a DOM', () => {
     expect(hasSelection(null)).toBe(false)
     expect(hasSelection(undefined)).toBe(false)
   })
