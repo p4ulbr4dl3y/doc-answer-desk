@@ -526,7 +526,7 @@ describe('ScanPage, the block a reader pinned for correction', () => {
 
     const tooltip = screen.getByRole('tooltip')
     // A parsed table now reads as a grid, not as its plain text (ADR-0112).
-    expect(tooltip.querySelector('table')).not.toBeNull()
+    expect(tooltip.querySelector('[role="table"]')).not.toBeNull()
     expect(tooltip).toHaveTextContent('№')
     expect(tooltip).toHaveTextContent('Продукт')
     expect(tooltip).toHaveTextContent('Сыр')

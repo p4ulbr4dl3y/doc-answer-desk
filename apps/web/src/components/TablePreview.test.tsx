@@ -24,19 +24,19 @@ const ROWS: TableRow[] = [
 ]
 
 describe('TablePreview', () => {
-  it('draws the header as th elements', () => {
-    const { container } = render(<TablePreview rows={ROWS} />)
-    expect(container.querySelectorAll('thead th')).toHaveLength(2)
+  it('draws the header as column headers', () => {
+    render(<TablePreview rows={ROWS} />)
+    expect(screen.getAllByRole('columnheader')).toHaveLength(2)
   })
 
   it('right-aligns numbers', () => {
     render(<TablePreview rows={ROWS} />)
-    expect(screen.getByText('1').closest('td')?.className).toContain('text-right')
+    expect(screen.getByText('1').closest('[role="cell"]')?.className).toContain('text-right')
   })
 
   it('marks a total row', () => {
     render(<TablePreview rows={ROWS} />)
-    expect(screen.getByText('Итого').closest('td')?.className).toContain('border-t-2')
+    expect(screen.getByText('Итого').closest('[role="cell"]')?.className).toContain('border-t-2')
   })
 
   it('cuts the body at max and names the rest', () => {

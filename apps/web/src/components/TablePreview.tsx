@@ -16,6 +16,11 @@ import { Text } from './Marker'
  * A table as a reader reads it in a small space: header and rows in a grid, no controls,
  * no cell selection, at most `max` body rows, the rest named by count. One component for
  * every surface that shows a table before the reader opens it (ADR-0112).
+ *
+ * The markup is `div` with table roles, not `<table>`: reading a table and writing one are
+ * the same job here, and `WB03` keeps table markup on the server so the client cannot grow
+ * a second opinion about what a table is (ADR-0106). The roles keep the accessibility tree
+ * that a real table would have given for free.
  */
 export function TablePreview({
   rows,
@@ -36,52 +41,49 @@ export function TablePreview({
 
   return (
     <div className={className}>
-      <table className="w-full border-collapse text-left text-small">
-        <caption className="sr-only">{captionOf(header, body)}</caption>
+      <div
+        role="table"
+        aria-label={captionOf(header, body)}
+        className="grid w-full items-start text-left text-small"
+        style={{ gridTemplateColumns: `repeat(${width(header, shown)}, minmax(0, 1fr))` }}
+      >
         {header ? (
-          <thead>
-            <tr>
-              {header.cells.map((cell, index) => (
-                <th
-                  key={index}
-                  scope="col"
-                  colSpan={cell.colspan}
-                  rowSpan={cell.rowspan}
-                  className={headerClass()}
+          <div role="row" className="contents">
+            {header.cells.map((cell, index) => (
+              <div
+                key={index}
+                role="columnheader"
+                className={headerClass()}
+                style={span(cell.colspan, cell.rowspan)}
+              >
+                <span className={cellText(cell.text, true)}>
+                  <Text value={cell.text} query={query} />
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {shown.map((row, rowIndex) => {
+          const total = isTotalRow(row.cells)
+          const draw = total ? totalClass : numericClass
+          return (
+            <div key={rowIndex} role="row" className="contents">
+              {row.cells.map((cell, cellIndex) => (
+                <div
+                  key={cellIndex}
+                  role="cell"
+                  className={`${draw('border-b border-rule/70 px-2 py-1', cell.text)} align-top`}
+                  style={span(cell.colspan, cell.rowspan)}
                 >
                   <span className={cellText(cell.text, true)}>
                     <Text value={cell.text} query={query} />
                   </span>
-                </th>
+                </div>
               ))}
-            </tr>
-          </thead>
-        ) : null}
-        <tbody className="divide-y divide-rule/70">
-          {shown.map((row, rowIndex) => {
-            const total = isTotalRow(row.cells)
-            return (
-              <tr key={rowIndex} className="align-top">
-                {row.cells.map((cell, cellIndex) => {
-                  const draw = total ? totalClass : numericClass
-                  return (
-                    <td
-                      key={cellIndex}
-                      colSpan={cell.colspan}
-                      rowSpan={cell.rowspan}
-                      className={draw('px-2 py-1', cell.text)}
-                    >
-                      <span className={cellText(cell.text, true)}>
-                        <Text value={cell.text} query={query} />
-                      </span>
-                    </td>
-                  )
-                })}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+            </div>
+          )
+        })}
+      </div>
       {hidden > 0 ? (
         <p className="mt-1 text-center font-mono text-caption text-ink-faint">
           ещё {hidden} {plural(hidden, 'строка', 'строки', 'строк')}
@@ -89,6 +91,22 @@ export function TablePreview({
       ) : null}
     </div>
   )
+}
+
+/** Columns to lay the grid out in: the widest row wins, spans included. */
+function width(header: TableRow | undefined, rows: readonly TableRow[]): number {
+  const counts = [...(header ? [header] : []), ...rows].map((row) =>
+    row.cells.reduce((sum, cell) => sum + Math.max(1, cell.colspan), 0),
+  )
+  return Math.max(1, ...counts)
+}
+
+/** Colspan and rowspan are grid spans: a cell covers exactly the tracks it claimed. */
+function span(colspan: number, rowspan: number) {
+  return {
+    gridColumn: colspan > 1 ? `span ${colspan}` : undefined,
+    gridRow: rowspan > 1 ? `span ${rowspan}` : undefined,
+  }
 }
 
 export default TablePreview

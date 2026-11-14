@@ -39,7 +39,7 @@ describe('BlockTooltip', () => {
   it('renders a parsed table block as a grid, not as plain text', () => {
     render(<BlockTooltip block={tableBlock(PARSED_TABLES)} at={{ x: 10, y: 10 }} />)
     const tooltip = screen.getByRole('tooltip')
-    expect(tooltip.querySelector('table')).not.toBeNull()
+    expect(tooltip.querySelector('[role="table"]')).not.toBeNull()
     expect(tooltip).not.toHaveTextContent('|')
     expect(tooltip).toHaveTextContent('2 колонки · 1 строка')
   })
