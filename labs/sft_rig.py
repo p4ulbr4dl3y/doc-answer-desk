@@ -30,7 +30,7 @@ import psycopg
 import yaml
 from ocrrag_core import Registry
 from ocrrag_eval.replay import REPLAY_MEDIA_TYPE, ReplayOcr
-from ocrrag_plugin_answerer_plain.settings import default_system_prompt
+from ocrrag_lib_answer import default_system_prompt
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "sft_spec.tmpl.yaml"

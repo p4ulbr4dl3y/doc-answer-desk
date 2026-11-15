@@ -74,9 +74,10 @@ def repack(
     max_chars: int,
 ) -> dict[str, Any]:
     hits = hits_of(record)
-    shown_text, shown = select_hits(
+    selection = select_hits(
         hits, max_hits=max_hits, max_hit_chars=max_hit_chars, max_chars=max_chars
     )
+    shown_text, shown = selection.text, list(selection.hits)
     shown_ids = [hit.chunk.id for hit in shown]
     question = row["question"]
     system = next(

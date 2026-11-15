@@ -108,12 +108,14 @@ def test_build_files_one_row_per_run_and_says_what_it_skipped() -> None:
     assert first["meta"]["variant"] == "positive"
     assert first["meta"]["window_ids"] == [FIRST, SECOND]
     assert first["completion"][0]["content"] == "38,7"
-    assert first["prompt"][1]["content"].startswith("Вопрос: q1")
+    # The served shape puts the question last (ADR-0116); the dataset is built by the same
+    # function, so a row whose question opened the turn would mean training and serving split.
+    assert first["prompt"][1]["content"].endswith("Вопрос: q1")
     # The empty window is still a row: "plain refuses on an empty window" is half the measurement.
     assert second["meta"]["variant"] == "refusal"
     assert second["meta"]["source_chunk_id"] == ""
     assert second["meta"]["window_ids"] == []
-    assert second["prompt"][1]["content"].startswith("Вопрос: q2")
+    assert second["prompt"][1]["content"].endswith("Вопрос: q2")
 
 
 def chunk(chunk_id: str, text: str, *, order: int = 0) -> Chunk:

@@ -36,13 +36,20 @@ def served_user_turn(prompt: list[dict[str, str]]) -> str:
 
 
 def split_hits(prompt: list[dict[str, str]]) -> tuple[str, list[str]]:
-    """`(question, fragments)`: the fragments in the order the retriever served them."""
+    """`(question, fragments)`: the fragments in the order the retriever served them.
+
+    The question closes the user turn, so the last fragment ends where the `Вопрос:` block
+    begins. Reading to the end of the turn instead would hand a judge the question as part of
+    the evidence.
+    """
     text = served_user_turn(prompt)
-    heads = list(FRAGMENT.finditer(text))
+    asked = list(QUESTION.finditer(text))
+    evidence = text[: asked[-1].start()] if asked else text
+    heads = list(FRAGMENT.finditer(evidence))
     fragments = []
     for index, head in enumerate(heads):
-        end = heads[index + 1].start() if index + 1 < len(heads) else len(text)
-        fragments.append(text[head.end() : end].strip())
+        end = heads[index + 1].start() if index + 1 < len(heads) else len(evidence)
+        fragments.append(evidence[head.end() : end].strip())
     return question_of(prompt), [fragment for fragment in fragments if fragment]
 
 

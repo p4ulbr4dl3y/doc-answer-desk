@@ -33,7 +33,7 @@ from deep_fact import fact_in
 from ocrrag_core.types import Chunk, Hit
 from ocrrag_lib_answer.hits import format_hits
 from ocrrag_lib_answer.messages import user_message
-from ocrrag_plugin_answerer_plain.settings import DEFAULT_SYSTEM_PROMPT
+from ocrrag_lib_answer import DEFAULT_SYSTEM_PROMPT
 from table_text import normalize_tables
 
 LOCAL_DSN = "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag"

@@ -15,18 +15,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "labs"))
 from prompt_parts import answer_of, question_of, split_hits
 from sufficiency_data import render
 
+# The served shape, copied from `ocrrag_lib_answer.user_message`: evidence first, question
+# last. A fixture in the old order would still parse most tests and quietly stop describing
+# what production sends.
 SERVED = [
     {"role": "system", "content": "правила"},
     {
         "role": "user",
         "content": (
-            "Вопрос: Какая ставка аренды?\n"
-            "\n"
             "Уже найденные фрагменты:\n"
             "[aa11bb22cc33dd44] document=d1 pages=1-2\n"
             "Договор аренды. Ставка 12 процентов годовых.\n"
             "[ee55ff66aa77bb88] document=d2 pages=3-3\n"
-            "Пеня 0,1 процента за день просрочки."
+            "Пеня 0,1 процента за день просрочки.\n"
+            "\n"
+            "Вопрос: Какая ставка аренды?"
         ),
     },
 ]
@@ -50,9 +53,9 @@ def test_a_fragment_header_is_what_separates_fragments_not_a_blank_line():
         {
             "role": "user",
             "content": (
-                "Вопрос: что?\n\nУже найденные фрагменты:\n"
+                "Уже найденные фрагменты:\n"
                 "[aa11bb22cc33dd44] document=d1 pages=1-2\nстрока один\nстрока два\n"
-                "[ee55ff66aa77bb88] document=d2 pages=3-3\nхвост"
+                "[ee55ff66aa77bb88] document=d2 pages=3-3\nхвост\n\nВопрос: что?"
             ),
         }
     ]

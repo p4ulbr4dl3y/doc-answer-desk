@@ -278,12 +278,13 @@ class Builder:
 
     def messages(self, question: str, hits: Any) -> tuple[list[dict[str, str]], list[str]]:
         """Exactly the prompt production sends, rebuilt from the same helpers."""
-        shown_text, shown = select_hits(
+        selection = select_hits(
             hits,
             max_hits=self.config.get("max_hits", 8),
             max_hit_chars=self.config.get("max_hit_chars", 1200),
             max_chars=self.config.get("max_context_chars", 12000),
         )
+        shown_text, shown = selection.text, list(selection.hits)
         # The prompt comes from the plugin, not from this file. It used to be rebuilt here from a
         # spec key, and a spec without that key sent "" to the provider: 1356 paid answers were
         # produced without the rules production sends. Now the builder cannot differ from serving.
@@ -297,12 +298,13 @@ class Builder:
         )
 
     def shown_text(self, hits: Any) -> str:
-        text, _ = select_hits(
+        selection = select_hits(
             hits,
             max_hits=self.config.get("max_hits", 8),
             max_hit_chars=self.config.get("max_hit_chars", 1200),
             max_chars=self.config.get("max_context_chars", 12000),
         )
+        text, _ = selection.text, list(selection.hits)
         return text
 
     def meter(self, prompt: int, completion: int) -> float | None:
