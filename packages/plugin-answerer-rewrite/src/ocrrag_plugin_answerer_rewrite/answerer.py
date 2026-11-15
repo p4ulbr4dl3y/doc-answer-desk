@@ -29,15 +29,12 @@ from ocrrag_lib_answer import (
     append_history,
     citation_markers,
     escape_structure,
-    ground_answer,
-    has_denial,
     history_citations,
     normalize_citations_in_text,
-    opens_with_denial,
     parse_verdict,
-    refusal,
     resolve_citations,
     select_hits,
+    selection_attrs,
     strip_citation_markers,
     strip_tool_markup,
     user_message,
@@ -52,77 +49,64 @@ from ._chat import (
     TRUNCATED_MARKER,
     _Stats,
     chat_fitted,
-    repair_answer,
 )
 from .settings import RewriteSettings, served_system_prompt
 
 log = logging.getLogger(__name__)
 
 
-def parse_rewrite_queries(text: str, max_queries: int) -> list[str]:
-    """Parse raw LLM output into clean search query lines."""
-    # Strip any thinking tags or residual reasoning
-    cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    cleaned = re.sub(r"</?think>", "", cleaned).strip()
+def _json_object(text: str) -> dict[str, Any] | None:
+    """The reply as a dict, tolerating the wrappers providers add around JSON.
 
-    data: Any = None
+    Three of them are formatting, not content: a `think` block, a Markdown fence, a sentence
+    before the object. Everything past `{` and `}` is read by `json.loads` or not at all.
+    """
+    body = text.strip()
+    if body.startswith("```"):
+        body = body.split("\n", 1)[-1]
+        if body.rstrip().endswith("```"):
+            body = body.rstrip()[:-3]
+    start, end = body.find("{"), body.rfind("}")
+    if start == -1 or end <= start:
+        return None
     try:
-        data = json.loads(cleaned)
+        data = json.loads(body[start : end + 1])
     except (json.JSONDecodeError, TypeError, ValueError):
-        candidate = re.sub(r"^```(?:json)?\s*", "", cleaned)
-        candidate = re.sub(r"\s*```$", "", candidate).strip()
-        try:
-            data = json.loads(candidate)
-        except (json.JSONDecodeError, TypeError, ValueError):
-            m = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
-            if m:
-                try:
-                    data = json.loads(m.group(0))
-                except (json.JSONDecodeError, TypeError, ValueError):
-                    data = None
+        return None
+    return data if isinstance(data, dict) else None
 
-    if isinstance(data, dict):
-        candidates: list[str] = []
-        if "focus" in data and isinstance(data["focus"], str) and data["focus"].strip():
-            candidates.append(data["focus"].strip())
-        if "hyde" in data and isinstance(data["hyde"], str) and data["hyde"].strip():
-            candidates.append(data["hyde"].strip())
-        if "queries" in data:
-            q_val = data["queries"]
-            if isinstance(q_val, list):
-                candidates.extend(
-                    item.strip() for item in q_val if isinstance(item, str) and item.strip()
-                )
-            elif isinstance(q_val, str) and q_val.strip():
-                candidates.append(q_val.strip())
-        if candidates:
-            queries: list[str] = []
-            for c in candidates:
-                if c not in queries:
-                    queries.append(c)
-                if len(queries) >= max_queries:
-                    break
-            return queries
 
-    queries = []
-    for line in cleaned.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        # Strip common numbering / bullet markers: e.g. "1. ", "1) ", "- ", "* "
-        line = re.sub(r"^(?:(?:\d+[\.\)])|[-*•])\s*", "", line).strip()
-        # Strip enclosing quotes
-        line = re.sub(r"^[\"']|[\"']$", "", line).strip()
-        if not line:
-            continue
-        # Filter out preambles like "Вот 3 поисковых запроса:" or ending with ':'
-        lower = line.lower()
-        if line.endswith(":") or lower.startswith(
-            ("вот ", "поисковые запросы", "варианты запросов", "перефразированные запросы")
-        ):
-            continue
-        if line and line not in queries:
-            queries.append(line)
+def parse_rewrite_queries(text: str, max_queries: int) -> list[str]:
+    """Search queries from the rewrite reply, or an empty list.
+
+    The prompt asks for one JSON object (`focus`, `hyde`). A reply that is not that object is a
+    reply that ignored the contract, and pulling query lines out of prose guesses at what the
+    model meant - a guess that then spends retrieval on it. So an empty list is the report, and
+    the caller searches with the user's own query (see `_rewrite_and_search`).
+    """
+    cleaned = re.sub(r"<think\b.*?</think>", "", text, flags=re.DOTALL)
+    cleaned = re.sub(r"</?think\b[^>]*>", "", cleaned).strip()
+    data = _json_object(cleaned)
+    if data is None:
+        return []
+
+    candidates: list[str] = []
+    for key in ("focus", "hyde"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            candidates.append(value.strip())
+    queries_value = data.get("queries")
+    if isinstance(queries_value, str):
+        queries_value = [queries_value]
+    if isinstance(queries_value, list):
+        candidates.extend(
+            item.strip() for item in queries_value if isinstance(item, str) and item.strip()
+        )
+
+    queries: list[str] = []
+    for candidate in candidates:
+        if candidate not in queries:
+            queries.append(candidate)
         if len(queries) >= max_queries:
             break
     return queries
@@ -149,7 +133,6 @@ class RewriteAnswerer:
         self._transport = transport
         self._rewrite_transport = rewrite_transport or transport
         self._client: ChatClient | None = None
-        self._textual: ChatClient | None = None
         self._rewrite_client: ChatClient | None = None
         self._search: SearchFn | None = None
         self._search_many: MultiSearchFn | None = None
@@ -174,21 +157,6 @@ class RewriteAnswerer:
             transport=self._transport,
         )
 
-        textual_body = dict(body)
-        if self._settings.json_verdict and "response_format" in textual_body:
-            textual_body.pop("response_format")
-            self._textual = ChatClient(
-                self._settings.base_url,
-                model=self._settings.model,
-                api_key=self._settings.api_key,
-                headers=self._settings.headers,
-                extra_body=textual_body,
-                timeout_s=self._settings.timeout_s,
-                retry_attempts=self._settings.retry_attempts,
-                retry_backoff_s=self._settings.retry_backoff_s,
-                transport=self._transport,
-            )
-
         rewrite_base_url = self._settings.rewrite_base_url or self._settings.base_url
         rewrite_model = self._settings.rewrite_model or self._settings.model
         rewrite_body = {**self._settings.extra_body, **self._settings.rewrite_response_format}
@@ -207,11 +175,10 @@ class RewriteAnswerer:
         )
 
     async def aclose(self) -> None:
-        for client in (self._client, self._textual, self._rewrite_client):
+        for client in (self._client, self._rewrite_client):
             if client is not None:
                 await client.aclose()
         self._client = None
-        self._textual = None
         self._rewrite_client = None
 
     def with_trace_meta(self, meta: Mapping[str, Any]) -> None:
@@ -363,13 +330,14 @@ class RewriteAnswerer:
         if self._client is None:
             raise PermanentError(f"{self.name}: answer() called before setup()")
 
-        shown_text, shown = select_hits(
+        selection = select_hits(
             hits,
             max_hits=self._settings.max_hits,
             max_hit_chars=self._settings.max_hit_chars,
             max_chars=self._settings.max_context_chars,
         )
-        seen = {hit.chunk.id: hit for hit in shown}
+        shown_text = selection.text
+        seen = {hit.chunk.id: hit for hit in selection.hits}
         history_cits = history_citations(opts.history)
 
         system = served_system_prompt(self._settings)
@@ -385,7 +353,6 @@ class RewriteAnswerer:
         on_token = getattr(opts, "on_token", None)
         reply = await chat_fitted(
             self._client,
-            self._textual,
             self._settings,
             messages,
             history_count=history_count,
@@ -393,76 +360,34 @@ class RewriteAnswerer:
             progress=progress,
             on_token=on_token,
         )
-        if reply.finish_reason == "length" and self._settings.repair_truncated:
-            repaired = await repair_answer(
-                self._client,
-                self._textual,
-                self._settings,
-                messages,
-                reply,
-                stats=stats,
-            )
-            if repaired.content.strip():
-                reply = repaired
+        if reply.finish_reason == "length":
+            log.warning("%s: answer cut at the token limit", self.name)
 
         text, stripped_markup = strip_tool_markup(reply.content.strip())
         if stripped_markup:
             log.warning("%s: dropped a textual tool call from the answer", self.name)
-        truncated = reply.finish_reason == "length"
-        verdict: bool | None = None
+        refused: bool | None = None
         if self._settings.json_verdict:
             parsed = parse_verdict(text)
             if parsed is None:
-                log.warning("%s: json verdict missing, falling back to text marker", self.name)
+                log.warning("%s: json verdict missing, reading the text as an answer", self.name)
             else:
-                text, verdict = parsed
+                text, refused = parsed
 
-        denied = refusal(text)
-        markers = citation_markers(denied if denied is not None else text)
-        citations = resolve_citations(
-            markers, seen, history=history_cits, text=denied or text, hits=shown
-        )[: opts.max_citations]
-
-        if denied is not None:
-            if has_denial(denied) or not citations:
-                refused = True
-                citations = []
-                text = strip_citation_markers(denied).strip() or REFUSAL_FALLBACK
-            else:
-                refused = False
-                text = normalize_citations_in_text(denied, seen, citations, hits=shown)
-        elif not citations and opens_with_denial(text):
-            refused = True
-            citations = []
-            text = strip_citation_markers(text).strip() or REFUSAL_FALLBACK
-        elif not hits and not citations:
-            refused = True
-            citations = []
-            text = text or REFUSAL_FALLBACK
-        else:
-            refused = False
-            text = normalize_citations_in_text(text, seen, citations, hits=shown)
-
-        if verdict:
-            refused = True
-            citations = []
-            body = strip_citation_markers(text)
-            text = body.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
-
-        verification = "ok"
-        if not refused:
-            grounded = ground_answer(
-                text, citations, seen, history_cits, query=query, max_citations=opts.max_citations
-            )
-            text, citations, refused = grounded.text, list(grounded.citations), grounded.refused
-            verification = grounded.status
+        markers = citation_markers(text)
+        citations = resolve_citations(markers, seen, history=history_cits, text=text)[
+            : opts.max_citations
+        ]
 
         if refused:
-            text = text.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
+            citations = []
+            text = strip_citation_markers(text).strip() or REFUSAL_FALLBACK
+        else:
+            text = normalize_citations_in_text(text, citations)
 
         if not text:
             text = EMPTY_ANSWER
-        elif truncated:
+        elif reply.finish_reason == "length":
             text += TRUNCATED_MARKER
 
         return Answer(
@@ -470,22 +395,15 @@ class RewriteAnswerer:
             citations=tuple(citations),
             grounding="answerer",
             refused=refused,
-            truncated=truncated,
             steps=steps,
             attrs={
                 "llm_calls": str(stats.llm_calls),
+                **selection_attrs(selection),
                 "history_citations": str(len(history_cits)),
                 "citations": "model" if citations else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
-                "verification": verification,
                 "context_overflow": "true" if stats.context_overflow else "false",
-                "verdict": (
-                    "text-fallback"
-                    if stats.verdict_fallback
-                    else "json"
-                    if self._settings.json_verdict
-                    else "marker"
-                ),
+                "verdict": "json" if self._settings.json_verdict else "none",
                 "prompt_tokens": str(stats.prompt_tokens),
                 "completion_tokens": str(stats.completion_tokens),
                 "cached_tokens": str(stats.cached_tokens),

@@ -16,7 +16,6 @@ from .corrections import (
 from .errors import (
     CapabilityMismatch,
     ConfigError,
-    ContextFailed,
     ContextOverflow,
     DeadlineExceeded,
     EmbedFailed,
@@ -170,7 +169,6 @@ __all__ = [
     "Citation",
     "ConfigError",
     "ConnectorInfo",
-    "ContextFailed",
     "ContextOptions",
     "ContextOverflow",
     "DeadlineExceeded",

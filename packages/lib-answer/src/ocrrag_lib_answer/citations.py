@@ -2,13 +2,15 @@
 
 Evidence is resolved in two places: the hits of this turn and the citations of earlier
 turns. A marker that matches neither is dropped - the model cannot cite a chunk it was
-never shown, or an id it invented.
+never shown, or an id it invented. Matching is exact: a position in the window (`[3]`, a
+form the prompt never prints) and a near-miss hash are both ids nobody can open, so they
+resolve to nothing rather than to the nearest chunk.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Final
 
 from ocrrag_core import (
@@ -25,6 +27,9 @@ CITATION_RE: Final = re.compile(r"\[([^\[\]\s]+)\]")
 # Where a sentence ends. A claim is the sentence that carries the marker, not the answer:
 # the dock checks one statement against one passage, and a whole answer has no anchor.
 SENTENCE_END: Final = re.compile(r"(?<=[.!?…])\s+|\n{2,}")
+# Where a sentence or a clause can end. Two of the same mark in a row is never how prose was
+# written: it is where a marker stood and was taken out of the sentence.
+SENTENCE_MARKS: Final = ".,;:!?…"
 FENCE_RE: Final = re.compile(r"```.*?```", re.DOTALL)
 MD_LINK_RE: Final = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
 
@@ -152,9 +157,55 @@ def _unmark(text: str) -> str:
     the end of a sentence leaves a full stop behind a space — the kind of damage a screen
     used to repair for the server.
     """
-    stripped = CITATION_RE.sub("", text)
+    stripped = _without_markers(_segments(text, lambda _marker: None))
     stripped = re.sub(r"[ \t]+([.,;:!?»”)\]])(?!\w)", r"\1", stripped)
     return re.sub(r"[ \t]{2,}", " ", stripped)
+
+
+def _segments(text: str, keep: Callable[[str], str | None]) -> list[str | None]:
+    """`text` cut at every marker: prose, then what became of the marker, then prose.
+
+    `None` is a marker that names nothing a reader can open: it is removed, and the prose on
+    its two sides ends up touching.
+    """
+    out: list[str | None] = []
+    position = 0
+    for match in CITATION_RE.finditer(text):
+        out.append(text[position : match.start()])
+        position = match.end()
+        out.append(keep(match.group(1).strip()))
+    out.append(text[position:])
+    return out
+
+
+def _without_markers(segments: Sequence[str | None]) -> str:
+    """Segments joined back into prose, with the hole a removed marker left closed.
+
+    Taking a marker out puts its two neighbours in each other's place. Where the sentence
+    ended on both sides of it, the full stop written after the marker landed on top of the
+    one before it and the reader got «г..» instead of «г.». A sentence ends once: where a
+    mark is repeated across the hole, the right-hand copy goes with the marker.
+    """
+    out = ""
+    hole = False
+    for segment in segments:
+        if segment is None:
+            hole = True
+            continue
+        if not segment:
+            continue
+        out = _seam(out, segment) if hole else out + segment
+        hole = False
+    return out
+
+
+def _seam(left: str, right: str) -> str:
+    """Prose on the two sides of a marker that is no longer between them."""
+    tail = left.rstrip(" \t")
+    mark = tail[-1:]
+    if mark and mark in SENTENCE_MARKS and right.startswith(mark):
+        return tail + right[1:]
+    return left + right
 
 
 def history_citations(history: Sequence[Turn]) -> dict[str, Citation]:
@@ -166,51 +217,18 @@ def history_citations(history: Sequence[Turn]) -> dict[str, Citation]:
     return citations
 
 
-def _match_chunk(
-    marker: str,
-    seen: Mapping[str, Hit],
-    hits_list: Sequence[Hit],
-) -> tuple[Hit | None, str | None]:
-    """Find Hit for marker and canonical chunk_id, tolerating numbers and single typos."""
-    if marker in seen:
-        return seen[marker], marker
-
-    # Check 1..N or c1..cN (case-insensitive)
-    idx: int | None = None
-    if marker.isdigit():
-        idx = int(marker)
-    elif (marker.startswith("c") or marker.startswith("C")) and marker[1:].isdigit():
-        idx = int(marker[1:])
-    if idx is not None and 1 <= idx <= len(hits_list):
-        h = hits_list[idx - 1]
-        return h, h.chunk.id
-
-    # Check 16-hex with Hamming distance == 1
-    if len(marker) == 16 and all(c in "0123456789abcdefABCDEF" for c in marker):
-        m_lower = marker.lower()
-        candidates: list[str] = []
-        for cid in seen:
-            if (
-                len(cid) == 16
-                and all(c in "0123456789abcdefABCDEF" for c in cid)
-                and sum(c1 != c2 for c1, c2 in zip(m_lower, cid.lower(), strict=True)) == 1
-            ):
-                candidates.append(cid)
-        if len(candidates) == 1:
-            canonical = candidates[0]
-            return seen[canonical], canonical
-
-    return None, None
-
-
 def resolve_citations(
     markers: Sequence[str],
     seen: Mapping[str, Hit],
     history: Mapping[str, Citation] | None = None,
     text: str | None = None,
-    hits: Sequence[Hit] | None = None,
 ) -> list[Citation]:
     """Markers in prose order, deduplicated, only for chunks the model saw.
+
+    A marker is a chunk id or it is nothing. `[3]`, `[c3]` and a sixteen-hex string one
+    character off are ids the model invented: the position of a hit in the window is not an
+    id the reader can open, and a near-miss is not evidence. Both used to resolve into a
+    citation of a chunk the model never named, so a wrong answer still looked grounded.
 
     `text` is the prose the markers came from; each new citation is quoted around the
     sentence that carries its marker, so the fragment the reader checks is the fragment
@@ -219,16 +237,15 @@ def resolve_citations(
     history = history or {}
     result: list[Citation] = []
     used: set[str] = set()
-    hits_list = list(hits) if hits is not None else list(seen.values())
 
     for marker in markers:
-        hit, canonical_id = _match_chunk(marker, seen, hits_list)
-        if hit is not None and canonical_id is not None:
-            if canonical_id in used:
+        hit = seen.get(marker)
+        if hit is not None:
+            if marker in used:
                 continue
             claim = citing_sentence(text, marker) if text else None
             result.append(citation(hit, claim))
-            used.add(canonical_id)
+            used.add(marker)
         elif marker in history:
             if marker in used:
                 continue
@@ -243,29 +260,40 @@ _MD_OR_CITATION_RE: Final = re.compile(r"(\[[^\[\]]*\]\([^)]*\))|\[([^\[\]\s]+)\
 
 def normalize_citations_in_text(
     text: str,
-    seen: Mapping[str, Hit],
     citations: Sequence[Citation],
-    hits: Sequence[Hit] | None = None,
 ) -> str:
-    """Replace positional or typo markers with canonical IDs, and strip dangling chunk markers."""
-    valid_ids = {c.chunk_id for c in citations}
-    hits_list = list(hits) if hits is not None else list(seen.values())
+    """Strip chunk markers that resolved to nothing; keep every resolved id as written.
 
-    def _replace_token(match: re.Match[str]) -> str:
+    A marker is never rewritten into another id: `resolve_citations` only ever accepts an
+    exact match, so a citation's `chunk_id` is the token that produced it and there is
+    nothing to substitute. What is left to do is remove the tokens that are shaped like a
+    chunk id - sixteen hex characters, `c1`..`cN` - and point at nothing a reader can
+    open. Tokens that only look like brackets (`[2024]`, `a[i]`) are not markers and stay.
+    """
+    valid_ids = {c.chunk_id for c in citations}
+
+    def _replace_token(match: re.Match[str]) -> str | None:
         if match.group(1):
             return match.group(1)
-        m = match.group(2)
-        _hit, canonical = _match_chunk(m, seen, hits_list)
-        if canonical is not None and canonical in valid_ids:
-            return f"[{canonical}]"
-        if m in valid_ids:
-            return f"[{m}]"
-        if _DANGLING_CHUNK_RE.match(m):
-            return ""
+        marker = match.group(2) or ""
+        if marker in valid_ids:
+            return f"[{marker}]"
+        if _DANGLING_CHUNK_RE.match(marker):
+            return None
         return match.group(0)
 
     def _clean_prose(prose: str) -> str:
-        prose = _MD_OR_CITATION_RE.sub(_replace_token, prose)
+        # The tokens go back into one string the way `_unmark` does it: a marker that named
+        # nothing leaves its two neighbours touching, and a full stop written on both sides
+        # of it is one full stop, not two.
+        segments: list[str | None] = []
+        position = 0
+        for match in _MD_OR_CITATION_RE.finditer(prose):
+            segments.append(prose[position : match.start()])
+            position = match.end()
+            segments.append(_replace_token(match))
+        segments.append(prose[position:])
+        prose = _without_markers(segments)
         prose = re.sub(r"[ \t]+([.,;:!?»”)\]])", r"\1", prose)
         prose = re.sub(r"[ \t]+(?=\n|$)", "", prose)
         return re.sub(r"[ \t]{2,}", " ", prose)

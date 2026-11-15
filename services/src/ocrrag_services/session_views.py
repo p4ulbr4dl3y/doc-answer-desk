@@ -43,7 +43,7 @@ class SessionMessage(ServiceModel):
 
     Assistant messages carry the steps their turn took, rebuilt from the tool events
     that precede them, so a reloaded screen can still show how the answer was found.
-    The verdict fields (`refused`, `truncated`, `escalation`) and `grounding` mirror
+    The verdict fields (`refused`, `escalation`) and `grounding` mirror
     `Answer`: a reloaded turn must say the same thing a live one did, and a client must
     not have to re-read the wording to guess whether the answer was refused or cut.
     """
@@ -60,7 +60,6 @@ class SessionMessage(ServiceModel):
     steps: tuple[AgentStepView, ...] = ()
     grounding: Literal["answerer", "auto"] = "answerer"
     refused: bool | None = None
-    truncated: bool = False
     escalation: EscalationInfo | None = None
     attrs: dict[str, str] = Field(default_factory=dict)
 
@@ -134,7 +133,6 @@ def to_message(
             steps=steps,
             grounding=event.grounding,
             refused=event.refused,
-            truncated=event.truncated,
             escalation=event.escalation,
             attrs=event.attrs,
         )

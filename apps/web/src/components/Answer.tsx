@@ -128,7 +128,6 @@ export function Answer({
   documents,
   onSelect,
   activeKeys,
-  truncated,
   refused,
   escalation,
   canEscalate = false,
@@ -145,8 +144,6 @@ export function Answer({
   onSelect: (citation: Citation) => void
   /** The sources the panel is showing, so the list can say which row it is. */
   activeKeys?: ReadonlySet<string>
-  /** The answerer's own claim; the text regex is only a fallback for old sessions. */
-  truncated?: boolean
   /** The answerer says the documents do not answer the question. */
   refused?: boolean
   /** Set when a deeper answerer ran after this refusal: who it was, how it ended, what it cost. */
@@ -164,9 +161,9 @@ export function Answer({
     () => (body.length > 0 ? layoutAnswer(body, citations) : legacyAnswer(text, citations)),
     [body, text, citations],
   )
-  // The truncation is a typed flag now: a client that reads `(обрезано)` out of the prose is
-  // guessing at a fact the server already states, and only an old dialogue needs that.
-  const cut = truncated ?? /обрезано/u.test(text) // boundary-allow: WB02 ADR-0078
+  // The marker is written by the prompt builder where it cut a fragment, so it is the
+  // fragment that is cut, not the answer; the screen still says so once, above the list.
+  const cut = /обрезано/u.test(text) // boundary-allow: WB02 ADR-0078
 
   /** "" for a one-page document: the page number is the whole document there. */
   const pageOf = (citation: Citation) => sourcePage(citation, documents)

@@ -1,4 +1,4 @@
-"""Pure helpers shared by the answerers: blocks, citations, refusals, message fitting."""
+"""Pure helpers shared by the answerers: blocks, citations, message fitting."""
 
 from __future__ import annotations
 
@@ -7,15 +7,13 @@ from ocrrag_core.types import Chunk
 from ocrrag_lib_answer import (
     EMPTY_RESULT,
     TRUNCATION_MARKER,
+    answer_body,
     append_history,
     citation_markers,
     cut_at_boundary,
     format_hits,
-    has_denial,
     history_citations,
     normalize_citations_in_text,
-    opens_with_denial,
-    refusal,
     resolve_citations,
     select_hits,
     strip_citation_markers,
@@ -84,7 +82,20 @@ def test_user_message_labels_the_prior_answer_as_data():
 
     assert "Ответ предыдущей попытки" in text
     assert "ОТКАЗ: нет" in text
-    assert text.index("Ответ предыдущей попытки") < text.index("Уже найденные фрагменты:")
+    assert text.index("Уже найденные фрагменты:") < text.index("Ответ предыдущей попытки")
+
+
+def test_user_message_puts_the_question_last():
+    """Evidence first, question closes the turn.
+
+    Measured on the 1.7B stand model: fragments first answered 12 of 16, question first 5 of
+    16. The dataset builder sends the same function, so training and serving share one shape -
+    a test here is what keeps that true when someone reorders the parts again.
+    """
+    text = user_message("сколько стоит кг сыра", "[a] document=d pages=0-0\n| Сыр | 228 |")
+    assert text.startswith("Уже найденные фрагменты:")
+    assert text.rstrip().endswith("Вопрос: сколько стоит кг сыра")
+    assert text.index("[a] document=d") < text.index("Вопрос:")
 
 
 def test_user_message_escapes_a_prior_answer_that_forges_a_header():
@@ -115,22 +126,59 @@ def test_truncate_chars_keeps_the_marker_and_the_limit():
 
 def test_select_hits_reports_exactly_what_reached_the_prompt():
     hits = [hit("a", "а" * 100, score=0.1), hit("b", "б" * 100, score=0.9)]
-    text, shown = select_hits(hits, max_hits=1, max_hit_chars=1000, max_chars=10000)
-    assert [item.chunk.id for item in shown] == ["b"]
-    assert "[a]" not in text
+    selection = select_hits(hits, max_hits=1, max_hit_chars=1000, max_chars=10000)
+    assert [item.chunk.id for item in selection.hits] == ["b"]
+    assert "[a]" not in selection.text
+    # The loss is a number now, not an absence: one hit never reached the prompt.
+    assert selection.shown == 1
+    assert selection.dropped == 1
 
 
 def test_select_hits_stops_at_the_char_budget():
     hits = [hit("a", "а" * 400, score=0.9), hit("b", "б" * 400, score=0.8)]
-    text, shown = select_hits(hits, max_hits=2, max_hit_chars=1000, max_chars=500)
-    assert [item.chunk.id for item in shown] == ["a"]
-    assert len(text) <= 500
+    selection = select_hits(hits, max_hits=2, max_hit_chars=1000, max_chars=500)
+    assert [item.chunk.id for item in selection.hits] == ["a"]
+    assert len(selection.text) <= 500
+    assert selection.dropped == 1
 
 
 def test_select_hits_ranks_by_score_not_by_incoming_order():
     hits = [hit("late", "х", score=0.2), hit("early", "у", score=0.8)]
-    _, shown = select_hits(hits, max_hits=1, max_hit_chars=100, max_chars=1000)
-    assert [item.chunk.id for item in shown] == ["early"]
+    selection = select_hits(hits, max_hits=1, max_hit_chars=100, max_chars=1000)
+    assert [item.chunk.id for item in selection.hits] == ["early"]
+
+
+def test_select_hits_counts_a_cut_fragment():
+    hits = [hit("a", "а" * 500, score=0.9)]
+    selection = select_hits(hits, max_hits=1, max_hit_chars=120, max_chars=10000)
+    assert selection.truncated_hits == 1
+    assert selection.truncated_text is False
+
+
+def test_window_cut_lands_on_a_line_boundary_and_is_counted():
+    """The window cut is evidence too: same boundary rule, same counter as a per-hit cut."""
+    rows = "\n".join(f"| {index} | строка {index} |" for index in range(200))
+    hits = [hit("a", rows, score=0.9)]
+    selection = select_hits(hits, max_hits=1, max_hit_chars=10000, max_chars=400)
+
+    assert len(selection.text) <= 400
+    assert selection.text.endswith(TRUNCATION_MARKER)
+    cut_line = selection.text.removesuffix(TRUNCATION_MARKER).rsplit("\n", 1)[-1]
+    assert cut_line.startswith("| "), "a table row stays whole"
+    assert cut_line.endswith(" |"), "a table row stays whole"
+    assert selection.truncated_text is True
+    assert selection.truncated_hits == 1, "a window cut is a cut fragment, not a shown one"
+    assert selection.dropped == 0
+
+
+def test_block_cut_down_to_its_header_is_dropped():
+    """An id without evidence is a citation waiting to happen: do not show the header alone."""
+    hits = [hit("a", "а" * 300, score=0.9), hit("b", "б" * 4000, score=0.8)]
+    selection = select_hits(hits, max_hits=2, max_hit_chars=10000, max_chars=420)
+
+    assert [item.chunk.id for item in selection.hits] == ["a"]
+    assert "[b]" not in selection.text, "a header without a body is not evidence"
+    assert selection.dropped == 1
 
 
 # --- citations -------------------------------------------------------------
@@ -195,14 +243,7 @@ def test_history_citations_keeps_the_first_occurrence():
     assert history_citations(turns)["x"].snippet == "first"
 
 
-# --- refusal and stray markup ---------------------------------------------
-
-
-def test_refusal_needs_the_marker_not_a_phrase():
-    assert refusal("ОТКАЗ: нет данных о сроках.") == "нет данных о сроках."
-    assert refusal("**ОТКАЗ:** в тексте нет ответа.") == "в тексте нет ответа."
-    assert refusal("В документах нет ответа на вопрос.") is None
-    assert refusal("Ответ: 500") is None
+# --- stray markup ----------------------------------------------------------
 
 
 def test_tool_markup_is_cut_and_reported():
@@ -315,91 +356,54 @@ def test_the_citing_sentence_never_carries_its_marker():
     assert "пятьсот рублей" not in resolved[1].snippet
 
 
-def test_a_denial_needs_something_denied() -> None:
-    """The location phrase alone is not a refusal, and reading it as one is expensive.
-
-    A second pass is told to open its refusal with a denial, so this reader flips the verdict
-    to `refused` and drops the citations. `В найденных фрагментах` is how an *answer* opens
-    just as often ("... есть несколько фототаблиц [id]"), and the older pattern matched the
-    phrase without the negation: grounded answers were counted as refusals with no citations.
-    """
-    assert opens_with_denial("В документах нет отдельной цифры за 2025 год.")
-    assert opens_with_denial("В предоставленных материалах отсутствует информация об объёме.")
-    assert opens_with_denial("К сожалению, в предоставленных материалах нет данных о ставке.")
-    assert opens_with_denial("Увы, исходя из документов, не удалось обнаружить ответ.")
-    assert opens_with_denial("Ни один фрагмент не содержит строку «Метка времени».")
-    assert opens_with_denial("Не удалось найти подтверждение суммы.")
-    assert not opens_with_denial("В найденных фрагментах есть несколько фототаблиц.")
-    assert not opens_with_denial(
-        "В документах указано, что доля выросла до 12% [5a1f0c2d3e4b5a69]."
-    )
-    assert not opens_with_denial("В найденных фрагментах указаны номера 1, 5 и 6.")
-
-
-def test_refusal_marker_precision_and_prose_protection():
-    # Colons allowed in any case and with markdown wrappers
-    assert refusal("ОТКАЗ: нет данных") == "нет данных"
-    assert refusal("Отказ: нет данных") == "нет данных"
-    assert refusal("**ОТКАЗ**: нет данных") == "нет данных"
-    assert refusal("**Отказ**: нет данных") == "нет данных"
-
-    # Dash or dot requires all-caps
-    assert refusal("ОТКАЗ — нет данных") == "нет данных"
-    assert refusal("ОТКАЗ. Нет данных") == "Нет данных"
-    assert refusal("**ОТКАЗ** — нет данных") == "нет данных"
-
-    # Ordinary prose must never be treated as refusal marker
-    assert refusal("Отказ — это правовой институт.") is None
-    assert refusal("Отказ. Это юридический термин.") is None
-    assert refusal("Отказ от услуги регулируется законом.") is None
-
-
-def test_has_denial_detects_prose_denials_and_missing_info():
-    assert has_denial("В фрагменте [c1] нет данных о ставке")
-    assert has_denial("В документе не указана ставка арендной платы")
-    assert has_denial("отсутствует информация о штрафах")
-    assert has_denial("невозможно определить размер пени")
-    assert not has_denial("Ставка составляет 10% [c1]")
-
-
-def test_resolve_citations_by_number_and_hamming_distance():
+def test_a_position_or_a_near_miss_is_not_a_citation():
     hex_id = "3f9c1d2e7b6a4c50"
-    typo_hex = "3f9c1d2e7b6a4c51"  # 1 char diff
-    hits = [hit(hex_id, "ставка 10%"), hit("c2_id", "срок 1 год")]
-    seen = {h.chunk.id: h for h in hits}
+    typo_hex = "3f9c1d2e7b6a4c51"  # one character off: an id nobody can open
+    seen = {item.chunk.id: item for item in [hit(hex_id, "ставка 10%"), hit("c2_id", "срок 1 год")]}
 
-    # Positional number [1] maps to first hit
-    res_num = resolve_citations(["1"], seen, hits=hits)
-    assert len(res_num) == 1
-    assert res_num[0].chunk_id == hex_id
-
-    # [c2] maps to second hit
-    res_c2 = resolve_citations(["c2"], seen, hits=hits)
-    assert len(res_c2) == 1
-    assert res_c2[0].chunk_id == "c2_id"
-
-    # Hamming distance 1 maps to hex_id
-    res_typo = resolve_citations([typo_hex], seen, hits=hits)
-    assert len(res_typo) == 1
-    assert res_typo[0].chunk_id == hex_id
+    # A window position is not an id: the prompt prints ids, so `[1]` is an invention.
+    assert resolve_citations(["1"], seen) == []
+    assert resolve_citations(["c2"], seen) == []
+    assert resolve_citations([typo_hex], seen) == []
+    # The exact id still resolves.
+    assert [item.chunk_id for item in resolve_citations([hex_id], seen)] == [hex_id]
 
 
-def test_normalize_citations_in_text_rewrites_and_strips_dangling():
+def test_normalize_citations_in_text_strips_dangling_markers():
     hex_id = "3f9c1d2e7b6a4c50"
-    hits = [hit(hex_id, "ставка 10%")]
-    seen = {h.chunk.id: h for h in hits}
-    citations = resolve_citations(["1"], seen, hits=hits)
+    seen = {hex_id: hit(hex_id, "ставка 10%")}
+    citations = resolve_citations([hex_id], seen)
 
-    raw_text = "Ставка составляет 10% [1], а срок не найден [deadbeef00000000]."
-    normalized = normalize_citations_in_text(raw_text, seen, citations, hits=hits)
-    assert f"[{hex_id}]" in normalized
-    assert "[1]" not in normalized
-    assert "[deadbeef00000000]" not in normalized
+    raw_text = "Ставка составляет 10% [deadbeef00000000]."
+    normalized = normalize_citations_in_text(raw_text, citations)
+    assert normalized == "Ставка составляет 10%."
 
-    # Preserves years, md links, array indexes, while stripping non-existent 16-hex
+    # Preserves years, md links and array indexes, while stripping non-existent 16-hex
     mixed = "В [2024] году по [ссылке](https://x.ru) массив a[i] равен 5 [deadbeef00000000]"
-    norm_mixed = normalize_citations_in_text(mixed, seen, citations, hits=hits)
-    assert norm_mixed == "В [2024] году по [ссылке](https://x.ru) массив a[i] равен 5"
+    assert normalize_citations_in_text(mixed, citations) == (
+        "В [2024] году по [ссылке](https://x.ru) массив a[i] равен 5"
+    )
+
+
+def test_normalize_citations_in_text_does_not_double_a_full_stop():
+    # The sentence ends once. A hash the model invented sat between the full stop and the
+    # one written after it, and taking it out printed «2024 г..» to the reader.
+    citations = resolve_citations(["a1"], {"a1": hit("a1", "ставка 10%")})
+    raw_text = "Ставка 10% [a1]. Срок аренды 3 года г.[deadbeef00000000]."
+    assert normalize_citations_in_text(raw_text, citations) == (
+        "Ставка 10% [a1]. Срок аренды 3 года г."
+    )
+    # A mark that only starts the next sentence is not a repeat: nothing comes out.
+    assert normalize_citations_in_text("Срок 3 года [deadbeef00000000]. Далее", citations) == (
+        "Срок 3 года. Далее"
+    )
+
+
+def test_the_body_does_not_double_the_full_stop_of_a_dropped_marker():
+    citations = resolve_citations(["a1"], {"a1": hit("a1", "ставка 10%")})
+    body = answer_body("Ставка 10% [a1]. Срок аренды 3 года г.[deadbeef00000000].", citations)
+    assert "".join(part.text for part in body) == "Ставка 10% . Срок аренды 3 года г."
+    assert [part.number for part in body if part.kind == "citation"] == [1]
 
 
 def test_escape_structure_sanitizes_refusal_marker_in_ocr():

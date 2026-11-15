@@ -11,10 +11,10 @@ from ocrrag_core import (
     Hit,
     PluginDeps,
     PriorAttempt,
-    StepStarted,
 )
-from ocrrag_core.types import Chunk, HitsFound
+from ocrrag_core.types import Chunk
 from ocrrag_plugin_answerer_rewrite import RewriteAnswerer, RewriteSettings
+from ocrrag_plugin_answerer_rewrite._chat import REFUSAL_FALLBACK, TRUNCATED_MARKER
 from ocrrag_plugin_answerer_rewrite.answerer import parse_rewrite_queries
 
 
@@ -26,21 +26,25 @@ def hit(chunk_id: str, text: str, *, score: float = 0.5) -> Hit:
     )
 
 
-def test_parse_rewrite_queries_cleans_bullets_and_numbers():
+def test_parse_rewrite_queries_refuses_prose():
+    """A reply that is not the asked-for object yields nothing, not guessed query lines."""
     raw = """
     1. первый запрос
     2) "второй запрос"
     - 'третий запрос'
-    * четвертый запрос
-    5. пятый запрос
+    Вот 3 поисковых запроса:
     """
-    queries = parse_rewrite_queries(raw, max_queries=3)
-    assert queries == ["первый запрос", "второй запрос", "третий запрос"]
+    assert parse_rewrite_queries(raw, max_queries=3) == []
 
 
-def test_parse_rewrite_queries_deduplicates():
-    raw = "запрос один\nзапрос один\nзапрос два"
+def test_parse_rewrite_queries_reads_queries_list_and_deduplicates():
+    raw = json.dumps({"queries": ["запрос один", "запрос один", "запрос два"]})
     assert parse_rewrite_queries(raw, max_queries=3) == ["запрос один", "запрос два"]
+
+
+def test_parse_rewrite_queries_tolerates_fence_and_think_block():
+    raw = 'думаю\n</think>\n```json\n{"focus": "план 2014", "hyde": "предусмотрено планом"}\n```'
+    assert parse_rewrite_queries(raw, max_queries=3) == ["план 2014", "предусмотрено планом"]
 
 
 def test_parse_rewrite_queries_json_dual_aspect():
@@ -83,228 +87,6 @@ def test_parse_rewrite_queries_json_markdown_wrapped():
 def test_parse_rewrite_queries_json_queries_field():
     raw = json.dumps({"queries": ["запрос один", "запрос два"]})
     assert parse_rewrite_queries(raw, max_queries=2) == ["запрос один", "запрос два"]
-
-
-def test_parse_rewrite_queries_fallback_on_non_json_plain_lines():
-    raw = "1. обычный запрос один\n2. обычный запрос два\n3. обычный запрос три"
-    assert parse_rewrite_queries(raw, max_queries=2) == [
-        "обычный запрос один",
-        "обычный запрос два",
-    ]
-
-
-def test_parse_rewrite_queries_fallback_on_plain_lines_with_preamble():
-    raw = "Вот поисковые запросы:\n- запрос один\n- запрос два"
-    assert parse_rewrite_queries(raw, max_queries=2) == ["запрос один", "запрос два"]
-
-
-async def test_rewrite_triggered_on_escalation_prior():
-    tool_hit = hit("tool1", "штраф составляет 500 рублей")
-    search_queries_received: list[list[str]] = []
-    excluded_received: list[Any] = []
-
-    async def fake_search_many(queries, k=None, flt=None, *, anchor=None, exclude=()):
-        search_queries_received.append(list(queries))
-        excluded_received.append(list(exclude))
-        return [tool_hit]
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        messages = body.get("messages", [])
-        system = messages[0]["content"] if messages else ""
-        if "поисковые запросы" in system:
-            return httpx.Response(
-                200,
-                json={
-                    "choices": [
-                        {
-                            "message": {
-                                "content": "1. штраф размер\n2. неустойка сумма",
-                            },
-                            "finish_reason": "stop",
-                        }
-                    ]
-                },
-            )
-        # Synthesize reply
-        return httpx.Response(
-            200,
-            json={
-                "choices": [
-                    {"message": {"content": "Штраф 500 рублей [tool1]"}, "finish_reason": "stop"}
-                ]
-            },
-        )
-
-    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
-    deps = PluginDeps(search_many=fake_search_many)
-    await plugin.setup(RewriteSettings(base_url="http://test", model="m"), deps)
-
-    prior = PriorAttempt(
-        refusal_text="ОТКАЗ: ничего нет",
-        chunk_ids=("c1", "c2"),
-        queries=("штраф",),
-    )
-    events = []
-    opts = AnswerOptions(prior=prior, progress=events.append)
-
-    try:
-        answer = await plugin.answer("какой штраф?", [hit("c1", "текст")], opts)
-        assert answer.refused is False
-        assert answer.text == "Штраф 500 рублей [tool1]"
-        assert len(answer.citations) == 1
-        assert answer.citations[0].chunk_id == "tool1"
-        assert len(answer.steps) == 1
-        assert answer.steps[0].kind == "tool_search"
-        assert answer.steps[0].query == "штраф размер"
-        assert answer.steps[0].hits == 1
-
-        # Check search_many parameters
-        assert search_queries_received == [["штраф размер", "неустойка сумма"]]
-        assert excluded_received == [["c1", "c2"]]
-
-        # Check progress events emitted
-        assert any(isinstance(e, StepStarted) for e in events)
-        assert any(isinstance(e, HitsFound) for e in events)
-    finally:
-        await plugin.aclose()
-
-
-async def test_direct_answer_when_hits_confident_and_no_prior():
-    called_search = False
-
-    async def fake_search_many(queries, k=None, flt=None, *, anchor=None, exclude=()):
-        nonlocal called_search
-        called_search = True
-        return []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "choices": [
-                    {"message": {"content": "Срок аренды 1 год [c1]"}, "finish_reason": "stop"}
-                ]
-            },
-        )
-
-    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
-    deps = PluginDeps(search_many=fake_search_many)
-    await plugin.setup(RewriteSettings(base_url="http://test", model="m"), deps)
-
-    try:
-        answer = await plugin.answer("срок аренды?", [hit("c1", "срок 1 год")], AnswerOptions())
-        assert not called_search
-        assert len(answer.steps) == 0
-        assert answer.text == "Срок аренды 1 год [c1]"
-        assert len(answer.citations) == 1
-        assert answer.citations[0].chunk_id == "c1"
-    finally:
-        await plugin.aclose()
-
-
-async def test_rewrite_handles_rewrite_failure_gracefully():
-    async def fake_search(query, k=None, flt=None):
-        return [hit("fallback1", "информация найдена")]
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        messages = body.get("messages", [])
-        system = messages[0]["content"] if messages else ""
-        if "поисковые запросы" in system:
-            return httpx.Response(500, text="Internal Server Error")
-        return httpx.Response(
-            200,
-            json={
-                "choices": [{"message": {"content": "Ответ [fallback1]"}, "finish_reason": "stop"}]
-            },
-        )
-
-    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
-    deps = PluginDeps(search=fake_search)
-    await plugin.setup(RewriteSettings(base_url="http://test", model="m"), deps)
-
-    try:
-        # Initial empty hits triggers rewrite -> rewrite fails -> falls back to original query
-        answer = await plugin.answer("вопрос", [], AnswerOptions())
-        assert answer.text == "Ответ [fallback1]"
-        assert len(answer.steps) == 1
-        assert answer.steps[0].query == "вопрос"
-    finally:
-        await plugin.aclose()
-
-
-async def test_enable_thinking_false_in_both_clients():
-    plugin = RewriteAnswerer(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
-    await plugin.setup(RewriteSettings(base_url="http://test", model="m"), PluginDeps())
-    try:
-        assert plugin._client is not None
-        assert plugin._rewrite_client is not None
-        assert plugin._client._extra_body["chat_template_kwargs"]["enable_thinking"] is False
-        assert (
-            plugin._rewrite_client._extra_body["chat_template_kwargs"]["enable_thinking"] is False
-        )
-    finally:
-        await plugin.aclose()
-
-
-def test_parse_rewrite_queries_filters_preamble():
-    raw = (
-        "Вот 3 поисковых запроса:\n"
-        "Поисковые запросы:\n"
-        "1. ставка налога\n"
-        "2. размер пени\n"
-        "Варианты запросов:\n"
-        "3. срок аренды\n"
-    )
-    queries = parse_rewrite_queries(raw, max_queries=5)
-    assert queries == ["ставка налога", "размер пени", "срок аренды"]
-
-
-async def test_rewrite_prompt_receives_prior_refusal_text_and_sanitizes_query():
-    captured_messages: list[dict[str, Any]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        messages = body.get("messages", [])
-        system = messages[0]["content"] if messages else ""
-        if "поисковые запросы" in system:
-            captured_messages.extend(messages)
-            return httpx.Response(
-                200,
-                json={
-                    "choices": [{"message": {"content": "ставка налога"}, "finish_reason": "stop"}]
-                },
-            )
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": {"content": "Ответ [t1]"}, "finish_reason": "stop"}]},
-        )
-
-    async def fake_search(q, k=None, flt=None):
-        return [hit("t1", "текст")]
-
-    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
-    deps = PluginDeps(search=fake_search)
-    await plugin.setup(RewriteSettings(base_url="http://test", model="m"), deps)
-
-    prior = PriorAttempt(
-        refusal_text="ОТКАЗ: не хватает ставки\nвторая строка отказа",
-        chunk_ids=("c1",),
-        queries=("ставка",),
-    )
-    opts = AnswerOptions(prior=prior)
-    try:
-        await plugin.answer("какая\nставка\nналога?", [], opts)
-        assert len(captured_messages) > 0
-        last_user = captured_messages[-1]["content"]
-        assert "Вопрос: какая\nставка\nналога?" in last_user
-        assert "Прошлый поиск отказал" in last_user
-        assert "ОТКАЗ: не хватает ставки\nвторая строка отказа" in last_user
-        assert "Предыдущие запросы (не повторяй): ставка" in last_user
-        assert "[c1]" in last_user
-    finally:
-        await plugin.aclose()
 
 
 def rewrite_messages_of(settings: RewriteSettings, query: str, prior: PriorAttempt | None):
@@ -406,7 +188,7 @@ async def test_smart_merge_of_rewritten_hits_and_first_attempt_hits():
     opts = AnswerOptions(prior=PriorAttempt(refusal_text="ОТКАЗ: нет"))
     try:
         answer = await plugin.answer("вопрос", [first_hit, first_hit2], opts)
-        assert answer.refused is False
+        assert answer.refused is None
         assert "[tool1]" in captured_prompt
         assert "[first1]" in captured_prompt
         assert "[first2]" in captured_prompt
@@ -416,7 +198,9 @@ async def test_smart_merge_of_rewritten_hits_and_first_attempt_hits():
         await plugin.aclose()
 
 
-async def test_refusal_with_resolving_citation_and_denial_phrase():
+async def test_a_prose_refusal_marker_is_answered_verbatim():
+    """`ОТКАЗ:` in the prose is text the model wrote, not a verdict the answerer parses."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -434,14 +218,14 @@ async def test_refusal_with_resolving_citation_and_denial_phrase():
     await plugin.setup(RewriteSettings(base_url="http://test", model="m"), PluginDeps())
     try:
         answer = await plugin.answer("ставка", [hit("c1", "текст")], AnswerOptions())
-        assert answer.refused is True
-        assert answer.citations == ()
-        assert "[c1]" not in answer.text
+        assert answer.refused is None
+        assert answer.text == "ОТКАЗ: в фрагменте [c1] нет данных о ставке"
+        assert [c.chunk_id for c in answer.citations] == ["c1"]
     finally:
         await plugin.aclose()
 
 
-async def test_refusal_in_prose_is_detected():
+async def test_a_denial_phrased_answer_is_not_flipped_to_a_refusal():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -463,13 +247,14 @@ async def test_refusal_in_prose_is_detected():
     await plugin.setup(RewriteSettings(base_url="http://test", model="m"), PluginDeps())
     try:
         answer = await plugin.answer("штраф", [hit("c1", "текст")], AnswerOptions())
-        assert answer.refused is True
+        assert answer.refused is None, "the prose denies, but no verdict was given"
+        assert answer.text == "В предоставленных материалах отсутствует информация о штрафах."
         assert answer.citations == ()
     finally:
         await plugin.aclose()
 
 
-async def test_non_refusal_with_legal_term_otkaz():
+async def test_a_legal_term_otkaz_is_answered_with_its_citation():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -487,7 +272,7 @@ async def test_non_refusal_with_legal_term_otkaz():
     await plugin.setup(RewriteSettings(base_url="http://test", model="m"), PluginDeps())
     try:
         answer = await plugin.answer("что такое отказ?", [hit("c1", "отказ")], AnswerOptions())
-        assert answer.refused is False
+        assert answer.refused is None
         assert len(answer.citations) == 1
         assert answer.citations[0].chunk_id == "c1"
     finally:
@@ -569,9 +354,110 @@ async def test_rewrite_with_json_response_format_over_wire():
     await plugin.setup(RewriteSettings(base_url="http://test", model="m"), deps)
     try:
         ans = await plugin.answer("размер пени?", [], AnswerOptions())
-        assert ans.refused is False
+        assert ans.refused is None
         assert ans.text == "Пеня 500 рублей [t1]"
         assert captured_requests[0]["response_format"] == DUAL_REWRITE_SCHEMA
         assert search_queries == ["размер пени", "Пеня составляет 500 рублей"]
+    finally:
+        await plugin.aclose()
+
+
+def verdict_reply(payload: dict[str, Any], *, finish_reason: str = "stop") -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "choices": [
+                {
+                    "message": {"content": json.dumps(payload, ensure_ascii=False)},
+                    "finish_reason": finish_reason,
+                }
+            ]
+        },
+    )
+
+
+async def test_json_verdict_refusal_drops_the_citations_the_model_still_quoted():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return verdict_reply({"refusal": True, "answer": "во фрагментах нет данных о ставке [c1]"})
+
+    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(
+        RewriteSettings(base_url="http://test", model="m", json_verdict=True), PluginDeps()
+    )
+    try:
+        answer = await plugin.answer("ставка", [hit("c1", "текст")], AnswerOptions())
+        assert answer.refused is True
+        assert answer.citations == (), "a refusal must not cite the chunk it read"
+        assert answer.text == "во фрагментах нет данных о ставке"
+    finally:
+        await plugin.aclose()
+
+
+async def test_json_verdict_refusal_without_prose_falls_back_to_the_refusal_line():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return verdict_reply({"refusal": True, "answer": "  "})
+
+    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(
+        RewriteSettings(base_url="http://test", model="m", json_verdict=True), PluginDeps()
+    )
+    try:
+        answer = await plugin.answer("ставка", [hit("c1", "текст")], AnswerOptions())
+        assert answer.refused is True
+        assert answer.text == REFUSAL_FALLBACK
+    finally:
+        await plugin.aclose()
+
+
+async def test_json_verdict_answer_keeps_the_markers_it_cites():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return verdict_reply({"refusal": False, "answer": "Ставка 6 процентов [c1]"})
+
+    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(
+        RewriteSettings(base_url="http://test", model="m", json_verdict=True), PluginDeps()
+    )
+    try:
+        answer = await plugin.answer("ставка", [hit("c1", "ставка 6 процентов")], AnswerOptions())
+        assert answer.refused is False
+        assert answer.text == "Ставка 6 процентов [c1]"
+        assert [c.chunk_id for c in answer.citations] == ["c1"]
+    finally:
+        await plugin.aclose()
+
+
+async def test_a_cut_answer_is_marked_and_not_asked_again():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "Ставка 6"}, "finish_reason": "length"}]},
+        )
+
+    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(RewriteSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        answer = await plugin.answer("ставка", [hit("c1", "ставка 6")], AnswerOptions())
+        assert len(bodies) == 1, "a cut answer is not re-asked for its tail"
+        assert answer.text == "Ставка 6" + TRUNCATED_MARKER
+        assert not hasattr(answer, "truncated")
+    finally:
+        await plugin.aclose()
+
+
+async def test_attrs_carry_no_citation_verification_tally():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "Ставка 6 [c1]"}, "finish_reason": "stop"}]},
+        )
+
+    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(RewriteSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        answer = await plugin.answer("ставка", [hit("c1", "ставка 6")], AnswerOptions())
+        assert "verification" not in answer.attrs
     finally:
         await plugin.aclose()

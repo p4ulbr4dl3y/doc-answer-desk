@@ -22,7 +22,6 @@ log = logging.getLogger(__name__)
 REFUSAL_FALLBACK = "В найденных фрагментах нет ответа на этот вопрос."
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
 TRUNCATED_MARKER = "\n\n[ответ обрезан по лимиту токенов]"
-REPAIR_PROMPT = "Ответ обрезан по лимиту токенов. Сформулируй его короче, сохранив факты и цитаты."
 
 
 @dataclass
@@ -36,13 +35,11 @@ class _Stats:
     cost_usd: float = 0.0
     list_cost_usd: float = 0.0
     priced: bool = False
-    verdict_fallback: bool = False
     context_overflow: bool = False
 
 
 async def chat_fitted(
     client: ChatClient | None,
-    textual: ChatClient | None,
     settings: RewriteSettings,
     messages: list[dict[str, Any]],
     *,
@@ -51,9 +48,15 @@ async def chat_fitted(
     progress: ProgressSink | None = None,
     on_token: Any = None,
 ) -> Reply:
+    """Chat once; on a server-side overflow drop history and retry once.
+
+    A provider that rejects the schema is a configuration failure, not something to work
+    around: the second, schema-free call used to read a refusal marker out of the prose, and
+    that is the one guess this pipeline does not make (ADR-0113).
+    """
     try:
         return await chat_call(
-            client, textual, settings, messages, stats=stats, progress=progress, on_token=on_token
+            client, settings, messages, stats=stats, progress=progress, on_token=on_token
         )
     except ContextOverflow as exc:
         if history_count == 0:
@@ -62,30 +65,12 @@ async def chat_fitted(
         del messages[1 : 1 + history_count]
         stats.context_overflow = True
         return await chat_call(
-            client, textual, settings, messages, stats=stats, progress=progress, on_token=on_token
-        )
-    except PermanentError as exc:
-        if not (settings.json_verdict and textual is not None):
-            raise
-        if "response_format" not in str(exc).lower():
-            raise
-        log.warning("rewrite: provider rejected the JSON schema, retrying as text: %s", exc)
-        stats.verdict_fallback = True
-        return await chat_call(
-            client,
-            textual,
-            settings,
-            messages,
-            stats=stats,
-            progress=None,
-            on_token=on_token,
-            textual_mode=True,
+            client, settings, messages, stats=stats, progress=progress, on_token=on_token
         )
 
 
 async def chat_call(
     client: ChatClient | None,
-    textual: ChatClient | None,
     settings: RewriteSettings,
     messages: Sequence[dict[str, Any]],
     *,
@@ -93,10 +78,8 @@ async def chat_call(
     max_tokens: int | None = None,
     progress: ProgressSink | None = None,
     on_token: Any = None,
-    textual_mode: bool = False,
 ) -> Reply:
-    target_client = textual if textual_mode else client
-    if target_client is None:
+    if client is None:
         raise PermanentError("rewrite: answer() called before setup()")
     stats.llm_calls += 1
     if on_token is not None:
@@ -107,7 +90,7 @@ async def chat_call(
                 progress(AnswerDelta(text=delta_text))
 
         reply = await accumulate_stream(
-            target_client.complete_stream(
+            client.complete_stream(
                 messages,
                 temperature=settings.temperature,
                 max_tokens=max_tokens or settings.max_tokens,
@@ -115,7 +98,7 @@ async def chat_call(
             _emit,
         )
     else:
-        reply = await target_client.complete(
+        reply = await client.complete(
             messages,
             temperature=settings.temperature,
             max_tokens=max_tokens or settings.max_tokens,
@@ -131,27 +114,3 @@ async def chat_call(
             stats.cost_usd += reply.usage.cost_usd or 0.0
             stats.list_cost_usd += reply.usage.list_cost_usd
     return reply
-
-
-async def repair_answer(
-    client: ChatClient | None,
-    textual: ChatClient | None,
-    settings: RewriteSettings,
-    messages: Sequence[dict[str, Any]],
-    reply: Reply,
-    *,
-    stats: _Stats,
-) -> Reply:
-    repair_tokens = min(max(settings.max_tokens, 512) * 2, 4096)
-    return await chat_call(
-        client,
-        textual,
-        settings,
-        [
-            *messages,
-            {"role": "assistant", "content": reply.content},
-            {"role": "user", "content": REPAIR_PROMPT},
-        ],
-        stats=stats,
-        max_tokens=repair_tokens,
-    )

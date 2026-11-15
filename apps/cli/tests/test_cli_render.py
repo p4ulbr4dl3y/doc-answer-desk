@@ -101,7 +101,7 @@ def test_verdicts_are_named_not_guessed() -> None:
     citation = Citation(document_id="d", chunk_id="c", page_from=0, page_to=0, snippet="s")
 
     refused = verdict_lines(Answer(text="нет", citations=(citation,), refused=True))
-    truncated = verdict_lines(Answer(text="да", truncated=True))
+    unanswered = verdict_lines(Answer(text="да"))
     escalated = verdict_lines(
         Answer(
             text="да",
@@ -110,7 +110,9 @@ def test_verdicts_are_named_not_guessed() -> None:
     )
 
     assert "refused: the corpus holds no answer" in refused[0]
-    assert any("truncated" in line for line in truncated)
+    # `refused=None` is "nobody asked the model", so the CLI says nothing about it: a
+    # guessed verdict line would be the fabric this renderer exists to avoid (ADR-0113).
+    assert unanswered == []
     assert any("deep" in line for line in escalated)
 
 

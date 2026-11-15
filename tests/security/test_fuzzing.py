@@ -26,7 +26,6 @@ from ocrrag_lib_pdf.digital import (  # noqa: E402
     build_digital_pages,
     normalize_pdf_text,
 )
-from ocrrag_lib_pdf.preprocess import PreprocessReport  # noqa: E402
 from ocrrag_lib_storage.uploads import (  # noqa: E402
     MAX_NAME_CHARS,
     UPLOAD_MEDIA_TYPES,
@@ -121,31 +120,6 @@ def test_fuzz_build_digital_pages_boundary_spans(
     page = pages[0]
     for block in page.blocks:
         assert isinstance(block.text, str)
-
-
-@given(
-    st.integers(min_value=-360, max_value=360),
-    st.booleans(),
-    st.booleans(),
-)
-@settings(max_examples=50)
-def test_fuzz_preprocess_report_merge(
-    rotated_deg: int,
-    deskewed: bool,
-    contrast_stretched: bool,
-) -> None:
-    """PreprocessReport merges attributes safely and produces string-only attrs."""
-    r1 = PreprocessReport()
-    r2 = PreprocessReport(
-        rotated_deg=rotated_deg,
-        deskewed=deskewed,
-        contrast_stretched=contrast_stretched,
-    )
-    r1.merge(r2)
-    attrs = r1.to_attrs()
-    for k, v in attrs.items():
-        assert isinstance(k, str)
-        assert isinstance(v, str)
 
 
 def test_fuzzing_synthetic_crash_case_detected() -> None:

@@ -38,7 +38,9 @@ class FeedbackContext(ServiceModel):
     answer: str
     citations: tuple[Citation, ...]
     refused: bool | None
-    truncated: bool
+    # Legacy: a stored context written before the flag was dropped still carries this key,
+    # and a row that cannot be read is a lost report. Never written now.
+    truncated: bool = False
     escalation_outcome: Literal["answered", "refused", "failed"] | None = None
 
 
@@ -127,6 +129,5 @@ def context_from_events(
         answer=answer.text,
         citations=answer.citations,
         refused=answer.refused,
-        truncated=answer.truncated,
         escalation_outcome=answer.escalation.outcome if answer.escalation else None,
     )

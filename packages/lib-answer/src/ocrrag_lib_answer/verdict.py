@@ -84,7 +84,8 @@ def parse_verdict(text: str) -> tuple[str, bool] | None:
 
     Providers differ: one honours `response_format` exactly, another wraps the object in a
     Markdown fence, a third prepends a sentence. The outermost `{...}` wins; anything else
-    returns None so the caller falls back to the `ОТКАЗ:` marker instead of an empty answer.
+    returns None, and `None` is the report: the caller then keeps the text as written with
+    `refused=None` instead of reading a refusal out of the prose (ADR-0113).
     """
     body = text.strip()
     if "</think>" in body:
@@ -97,6 +98,9 @@ def parse_verdict(text: str) -> tuple[str, bool] | None:
     if start == -1 or end <= start:
         return None
     sub = body[start : end + 1]
+    # The shipped prompt shows the object as `{{"refusal": ...}}` (double braces, see
+    # `JSON_INSTRUCTION`), and a trained model copies what it reads. Unwrapping is the price of
+    # that prompt: the parser has to accept the shape the model was taught to echo.
     while sub.startswith("{{") and sub.endswith("}}"):
         sub = sub[1:-1].strip()
     try:

@@ -9,16 +9,14 @@ import httpx
 import pytest
 from ocrrag_core import AnswerDelta, AnswerOptions, Citation, ConfigError, Hit, PermanentError, Turn
 from ocrrag_core.types import Chunk
-from ocrrag_lib_answer import JSON_INSTRUCTION
+from ocrrag_lib_answer import JSON_INSTRUCTION, default_system_prompt
+from ocrrag_lib_answer.prompts import _JSON_SWAPS, DEFAULT_SYSTEM_PROMPT, _require_swaps
 from ocrrag_plugin_answerer_plain import (
-    DEFAULT_SYSTEM_PROMPT,
     PlainAnswerer,
     PlainSettings,
-    default_system_prompt,
     served_system_prompt,
 )
-from ocrrag_plugin_answerer_plain.answerer import EMPTY_ANSWER, REPAIR_PROMPT
-from ocrrag_plugin_answerer_plain.settings import _JSON_SWAPS, _require_swaps
+from ocrrag_plugin_answerer_plain.answerer import EMPTY_ANSWER
 
 
 def hit(chunk_id: str, text: str, *, page: int = 0, score: float = 0.5) -> Hit:
@@ -124,7 +122,8 @@ async def test_the_request_offers_no_tools_at_all():
     body = bodies[0]
     assert "tools" not in body
     assert body["max_tokens"] == 400
-    assert body["temperature"] == 0.0
+    # The shipped default is the Qwen3 card's non-thinking temperature, not greedy decoding.
+    assert body["temperature"] == 0.7
     assert body["model"] == "test-model"
 
 
@@ -213,11 +212,12 @@ async def test_the_context_window_bounds_how_many_blocks_reach_the_prompt():
     assert 0 < shown < len(hits)
 
 
-async def test_refusal_sets_the_flag_and_drops_every_citation():
+async def test_the_verdict_field_is_the_only_refusal_signal():
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=chat_reply("ОТКАЗ: нет данных о сроках."))
+        payload = {"refusal": True, "answer": "нет данных о сроках."}
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
 
-    plugin = await make_plugin(handler)
+    plugin = await make_plugin(handler, json_verdict=True)
     try:
         answer = await plugin.answer(
             "какие сроки", [hit("d:1", "аренда")], AnswerOptions(auto_citations=False)
@@ -230,40 +230,7 @@ async def test_refusal_sets_the_flag_and_drops_every_citation():
     assert answer.refused is True
 
 
-async def test_refusal_with_a_resolving_citation_is_an_answer():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=chat_reply("ОТКАЗ: но штраф 500 [d:1]"))
-
-    plugin = await make_plugin(handler)
-    try:
-        answer = await plugin.answer(
-            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
-        )
-    finally:
-        await plugin.aclose()
-
-    assert answer.refused is False
-    assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
-
-
-async def test_refusal_with_a_resolving_citation_and_denial_phrase_is_a_refusal():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=chat_reply("ОТКАЗ: в фрагменте [d:1] нет данных о ставке"))
-
-    plugin = await make_plugin(handler)
-    try:
-        answer = await plugin.answer(
-            "какая ставка", [hit("d:1", "только штрафы")], AnswerOptions(auto_citations=False)
-        )
-    finally:
-        await plugin.aclose()
-
-    assert answer.refused is True
-    assert answer.citations == ()
-    assert "[d:1]" not in answer.text
-
-
-async def test_prose_denial_without_citations_is_a_refusal():
+async def test_prose_is_never_read_as_a_refusal():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200, json=chat_reply("В предоставленных материалах нет сведений о ставке.")
@@ -277,11 +244,29 @@ async def test_prose_denial_without_citations_is_a_refusal():
     finally:
         await plugin.aclose()
 
+    assert answer.refused is None
+    assert answer.text == "В предоставленных материалах нет сведений о ставке."
+
+
+async def test_the_verdict_outranks_a_citation_the_model_still_quoted():
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {"refusal": True, "answer": "во фрагментах нет данных о сроках [d:2]"}
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        answer = await plugin.answer(
+            "какой срок", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
     assert answer.refused is True
-    assert answer.citations == ()
+    assert answer.citations == (), "a refusal must not carry the chunk it quoted"
+    assert answer.text == "во фрагментах нет данных о сроках"
 
 
-async def test_empty_hits_are_shown_as_empty_and_still_answered():
+async def test_no_hits_are_named_in_the_prompt_and_the_answer_is_kept():
     bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -294,19 +279,42 @@ async def test_empty_hits_are_shown_as_empty_and_still_answered():
     finally:
         await plugin.aclose()
 
-    assert "(пусто)" in bodies[0]["messages"][-1]["content"]
-    assert answer.text.startswith("фрагментов нет.")
-    assert answer.refused is True
+    assert "Результатов нет" in bodies[0]["messages"][-1]["content"]
+    assert answer.text == "ОТКАЗ: фрагментов нет."
+    assert answer.refused is None
 
 
-async def test_truncated_answer_gets_one_repair_call():
+async def test_the_answer_names_the_fragments_that_did_not_reach_the_prompt():
+    """A dropped fragment is a reason to refuse, so the number travels with the answer.
+
+    The window is bounded, and the tail that did not fit used to disappear without a trace:
+    a refusal then looked like the model's judgement about the corpus instead of a budget.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply("Штраф 500 [d:1]"))
+
+    plugin = await make_plugin(handler, max_hits=1)
+    try:
+        answer = await plugin.answer(
+            "какой штраф",
+            [hit("d:1", "штраф 500", score=0.9), hit("d:2", "аренда 100", score=0.1)],
+            AnswerOptions(auto_citations=False),
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["hits_shown"] == "1"
+    assert answer.attrs["hits_dropped"] == "1"
+    assert answer.attrs["hits_text_truncated"] == "false"
+
+
+async def test_a_cut_answer_is_returned_as_it_came():
     bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
-        if len(bodies) == 1:
-            return httpx.Response(200, json=chat_reply("Штраф", finish_reason="length"))
-        return httpx.Response(200, json=chat_reply("Штраф 500 [d:1]"))
+        return httpx.Response(200, json=chat_reply("Штраф", finish_reason="length"))
 
     plugin = await make_plugin(handler)
     try:
@@ -316,31 +324,8 @@ async def test_truncated_answer_gets_one_repair_call():
     finally:
         await plugin.aclose()
 
-    assert len(bodies) == 2
-    assert bodies[1]["messages"][-1]["content"] == REPAIR_PROMPT
-    assert bodies[1]["max_tokens"] > bodies[0]["max_tokens"]
-    assert answer.text == "Штраф 500 [d:1]"
-    assert answer.attrs["llm_calls"] == "2"
-    assert answer.truncated is False
-
-
-async def test_truncated_answer_without_repair_is_marked():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=chat_reply("Штраф", finish_reason="length"))
-
-    plugin = await make_plugin(handler, repair_truncated=False)
-    try:
-        answer = await plugin.answer(
-            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
-        )
-    finally:
-        await plugin.aclose()
-
-    # The marker left the sentence a person reads (ADR-0078): the fact is the typed flag,
-    # the trace is `attrs`, and the text ends where the model stopped.
-    assert "обрезан" not in answer.text
-    assert answer.truncated is True
-    assert answer.attrs["truncation"] == "marker"
+    assert len(bodies) == 1, "no second call to talk the model out of its limit"
+    assert answer.text == "Штраф"
     assert answer.attrs["llm_calls"] == "1"
 
 
@@ -355,7 +340,9 @@ async def test_context_overflow_drops_history_and_retries_once():
             )
         return httpx.Response(200, json=chat_reply("Ответ [d:1]"))
 
-    plugin = await make_plugin(handler)
+    # The history budget is explicit: the plugin default is the stateless `0`, and this test
+    # is about the overflow fallback, not about the default.
+    plugin = await make_plugin(handler, max_history_tokens=1500)
     history = (
         Turn(role="user", text="прошлый вопрос"),
         Turn(role="assistant", text="прошлый ответ"),
@@ -373,6 +360,44 @@ async def test_context_overflow_drops_history_and_retries_once():
     assert answer.attrs["context_overflow"] == "true"
     assert answer.attrs["llm_calls"] == "2"
     assert answer.text == "Ответ [d:1]"
+
+
+async def test_zero_history_budget_keeps_previous_turns_out_of_the_prompt():
+    """`max_history_tokens: 0` is the stateless shape: history arrives, the prompt drops it.
+
+    The production spec states this explicitly. A non-zero cap costs nothing while no client
+    sends `session`, so without a guard the stateless promise would live only in the docs.
+    """
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply("Ответ [d:1]"))
+
+    plugin = await make_plugin(handler, max_history_tokens=0)
+    history = (
+        Turn(role="user", text="прошлый вопрос"),
+        Turn(role="assistant", text="прошлый ответ"),
+    )
+    try:
+        answer = await plugin.answer(
+            "вопрос", [hit("d:1", "текст")], AnswerOptions(auto_citations=False, history=history)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert [message["role"] for message in bodies[0]["messages"]] == ["system", "user"]
+    assert "прошлый" not in json.dumps(bodies[0], ensure_ascii=False)
+    assert answer.text == "Ответ [d:1]"
+
+
+def test_history_budget_defaults_to_the_stateless_zero() -> None:
+    """A spec that mentions no history budget must not get one.
+
+    The default is the production invariant, not a lab convenience: `1500` would let a
+    single missing line in a yaml file re-open dialogue in the prompt for every deployment.
+    """
+    assert PlainSettings().max_history_tokens == 0
 
 
 async def test_overflow_without_history_is_permanent():
@@ -403,7 +428,7 @@ async def test_history_is_sent_and_its_citations_resolve():
 
     earlier = Citation(document_id="d", chunk_id="old", page_from=1, page_to=1, snippet="s")
     history = (Turn(role="assistant", text="ответ [old]", citations=(earlier,)),)
-    plugin = await make_plugin(handler)
+    plugin = await make_plugin(handler, max_history_tokens=1500)
     try:
         answer = await plugin.answer(
             "повтори", [hit("d:1", "текст")], AnswerOptions(auto_citations=False, history=history)
@@ -505,14 +530,12 @@ async def test_a_listener_sees_the_text_as_the_model_writes_it():
     assert bodies[0]["stream_options"] == {"include_usage": True}
 
 
-async def test_a_repair_after_streaming_is_delivered_as_the_whole_answer():
+async def test_a_cut_stream_is_delivered_as_it_arrived():
     bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
-        if bodies[-1].get("stream"):
-            return stream_reply("Штраф 500 [d:2]", finish="length")
-        return httpx.Response(200, json=chat_reply("Штраф 500 [d:2]."))
+        return stream_reply("Штраф 500 [d:2]", finish="length")
 
     seen: list[Any] = []
     plugin = await make_plugin(handler)
@@ -526,9 +549,9 @@ async def test_a_repair_after_streaming_is_delivered_as_the_whole_answer():
         await plugin.aclose()
 
     deltas = [event.text for event in seen if isinstance(event, AnswerDelta)]
-    assert deltas == ["Штраф 500 [d:2]"], "the repair is not appended as a second beginning"
-    assert answer.text == "Штраф 500 [d:2]."
-    assert bodies[1].get("stream") is None, "the repair call is blocking"
+    assert "".join(deltas) == answer.text
+    assert answer.text == "Штраф 500 [d:2]"
+    assert len(bodies) == 1, "a cut answer is not re-asked"
 
 
 async def test_json_verdict_answers_without_the_text_marker():
@@ -678,7 +701,7 @@ async def test_an_explicit_schema_in_extra_body_wins_over_the_builtin_one():
 async def test_json_verdict_refusal_drops_citations_the_model_still_quoted():
     def handler(request: httpx.Request) -> httpx.Response:
         payload = {
-            "answer": "ОТКАЗ: во фрагментах нет данных о сроках, есть только штраф [d:2]",
+            "answer": "во фрагментах нет данных о сроках, есть только штраф [d:2]",
             "refusal": True,
         }
         return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
@@ -693,12 +716,10 @@ async def test_json_verdict_refusal_drops_citations_the_model_still_quoted():
 
     assert answer.refused is True
     assert answer.citations == (), "a refusal must not carry the chunk it quoted"
-    assert answer.text == ("во фрагментах нет данных о сроках, есть только штраф"), (
-        "the marker goes with the citation: an id the reader cannot open is noise"
-    )
+    assert answer.text == "во фрагментах нет данных о сроках, есть только штраф"
 
 
-async def test_json_verdict_falls_back_to_the_marker_when_the_provider_ignores_the_schema():
+async def test_a_provider_that_ignores_the_schema_yields_the_prose_answer():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=chat_reply("ОТКАЗ: нет данных о сроках."))
 
@@ -710,42 +731,37 @@ async def test_json_verdict_falls_back_to_the_marker_when_the_provider_ignores_t
     finally:
         await plugin.aclose()
 
-    assert answer.refused is True
-    assert answer.citations == ()
+    assert answer.refused is None, "no verdict came, so nothing is claimed about the corpus"
+    assert answer.text == "ОТКАЗ: нет данных о сроках."
 
 
-async def test_a_provider_that_withdraws_the_schema_still_answers_as_text():
-    """The provider answered "This response_format type is unavailable now" for ~1 in 30.
+async def test_a_provider_that_withdraws_the_schema_fails_the_turn():
+    """A schema the provider refuses is a configuration fault, not a wording to interpret.
 
-    Every such request was a failed answer with no fallback: the schema lives in
-    `extra_body`, so the retry needs a second client, and the marker path does the rest.
+    The second, schema-free call used to read the refusal marker out of the prose, which is
+    exactly the guess this pipeline dropped (ADR-0113). The turn now fails with the reason
+    and one call, so the caller fixes the provider instead of reading a guessed label.
     """
     bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
-        if "response_format" in bodies[-1]:
-            return httpx.Response(
-                400, json={"error": {"message": "This response_format type is unavailable now"}}
-            )
-        return httpx.Response(200, json=chat_reply("ОТКАЗ: нет данных о сроках."))
+        return httpx.Response(
+            400, json={"error": {"message": "This response_format type is unavailable now"}}
+        )
 
     plugin = await make_plugin(
         handler, json_verdict=True, extra_body={"response_format": {"type": "json_schema"}}
     )
     try:
-        answer = await plugin.answer(
-            "какой срок", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
-        )
+        with pytest.raises(PermanentError, match="provider rejected the JSON schema"):
+            await plugin.answer(
+                "какой срок", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+            )
     finally:
         await plugin.aclose()
 
-    assert len(bodies) == 2, "one rejected call, one retry"
-    assert "response_format" in bodies[0]
-    assert "response_format" not in bodies[1], "the retry must not repeat the rejected field"
-    assert answer.refused is True
-    assert answer.citations == ()
-    assert answer.attrs["verdict"] == "text-fallback"
+    assert len(bodies) == 1, "no second call: the schema is not silently dropped"
 
 
 async def test_json_verdict_mode_does_not_stream_raw_json():
@@ -971,7 +987,60 @@ async def test_thinking_auto_escalates_on_refusal_and_recovers():
     assert answer.attrs["llm_calls"] == "2"
 
 
-async def test_thinking_auto_repairs_an_unquoted_answer_without_a_second_pass():
+async def test_thinking_auto_keeps_the_direct_answer_when_the_thinking_pass_refuses():
+    """The trigger is "no citation", not "wrong": a refusal must not win by default.
+
+    An uncited but correct answer is worth more than "no data", and the escalation trigger
+    alone is too weak a reason to retract it. The trace says which pass survived.
+    """
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200, json=chat_reply(json.dumps({"refusal": False, "answer": "Штраф 500"}))
+            )
+        payload = {"thinking": "В фрагменте нет суммы", "refusal": True, "answer": "нет данных"}
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, thinking="auto")
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 2
+    assert answer.refused is False
+    assert answer.text == "Штраф 500"
+    assert answer.attrs["thinking_pass"] == "direct:kept"
+    assert answer.attrs["thinking_escalated"] == "refused"
+    assert answer.attrs["llm_calls"] == "2", "both calls are paid for and must be reported"
+
+
+async def test_native_thinking_with_a_closed_template_is_refused() -> None:
+    """`native_thinking` asks for  tags the template omits when `enable_thinking` is false.
+
+    The pair would produce a "thinking" run without reasoning, so it fails at setup where the
+    contradiction is readable instead of inside a transcript that looks considered.
+    """
+    with pytest.raises(ValueError, match="native_thinking"):
+        PlainSettings(
+            native_thinking=True,
+            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+        )
+
+    # An open template (or none at all) stays allowed: that is the shape the native-thinking
+    # experiment uses.
+    assert PlainSettings(
+        native_thinking=True,
+        extra_body={"chat_template_kwargs": {"enable_thinking": True}},
+    ).native_thinking
+
+
+async def test_thinking_auto_escalates_an_answer_with_no_citation():
     from ocrrag_lib_answer import JSON_SCHEMA
 
     bodies: list[dict[str, Any]] = []
@@ -996,14 +1065,12 @@ async def test_thinking_auto_repairs_an_unquoted_answer_without_a_second_pass():
     finally:
         await plugin.aclose()
 
-    assert len(bodies) == 1
+    assert len(bodies) == 2
     assert bodies[0]["response_format"]["json_schema"]["schema"] == JSON_SCHEMA
     assert answer.text == "Штраф 500 [d:1]"
     assert answer.refused is False
     assert [c.chunk_id for c in answer.citations] == ["d:1"]
-    assert answer.attrs["thinking"] == "auto:direct"
-    assert answer.attrs["thinking_pass"] == "direct"
-    assert answer.attrs["llm_calls"] == "1"
+    assert answer.attrs["thinking"] == "auto:escalated"
 
 
 def test_json_thinking_legacy_flag_maps_to_thinking_on():

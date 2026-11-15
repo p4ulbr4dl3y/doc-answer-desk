@@ -112,8 +112,6 @@ def verdict_lines(answer: Answer) -> list[str]:
     lines: list[str] = []
     if answer.refused:
         lines.append("refused: the corpus holds no answer to this question")
-    if answer.truncated:
-        lines.append("truncated: the model hit its output limit, the answer is incomplete")
     if answer.escalation is not None:
         outcome = "answered" if answer.escalation.produced else answer.escalation.outcome
         lines.append(

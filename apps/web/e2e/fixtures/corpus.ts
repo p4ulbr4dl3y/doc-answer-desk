@@ -413,7 +413,6 @@ function question(seq: number, when: string, body: string): SessionMessage {
     citations: [],
     steps: [],
     grounding: 'answerer',
-    truncated: false,
     refused: null,
     escalation: null,
   }
@@ -434,7 +433,6 @@ function answer(
     citations,
     steps: [],
     grounding: 'answerer',
-    truncated: false,
     refused: null,
     escalation: null,
     ...extra,

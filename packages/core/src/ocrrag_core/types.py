@@ -42,7 +42,6 @@ class IngestStage(StrEnum):
 
     OCR = "ocr"
     CHUNKING = "chunking"
-    CONTEXTUALIZER = "contextualizer"
     EMBEDDING = "embedding"
     INDEXING = "indexing"
 
@@ -464,11 +463,10 @@ class Answer(Spec):
     citations: tuple[Citation, ...] = ()
     body: tuple[AnswerPart, ...] = ()
     grounding: Literal["answerer", "auto"] = "answerer"
-    # Explicit assertions from the answerer, not something a client guesses from wording:
-    # a refusal is a claim about the corpus, a truncation is the model hitting its token
-    # limit. `refused=None` keeps the signal absent for an answerer that does not say.
+    # Explicit assertion from the answerer, not something a client guesses from wording:
+    # a refusal is a claim about the corpus. `refused=None` keeps the signal absent for an
+    # answerer that does not say.
     refused: bool | None = None
-    truncated: bool = False
     steps: tuple[AgentStep, ...] = ()
     # Set by the core when a second answerer ran after the first one refused: who it was,
     # how it ended, what it cost. `None` on every answer the first answerer produced.
@@ -573,11 +571,11 @@ class EmbedOptions(Spec):
 class RetrieveOptions(Spec):
     k: int = 40
     mode: Literal["dense", "hybrid"] = "dense"
-    rrf_k: int = 60
+    rrf_k: int = Field(ge=1)  # no default: a quality knob, the spec states it
 
 
 class RerankOptions(Spec):
-    top_n: int = 8
+    top_n: int = Field(ge=0)  # no default: the evidence window, a quality knob
 
 
 class ContextOptions(Spec):
@@ -651,8 +649,8 @@ class StageOptions(Spec):
     ocr: OcrOptions = OcrOptions()
     chunk: ChunkOptions = ChunkOptions()
     embed: EmbedOptions = EmbedOptions()
-    retrieve: RetrieveOptions = RetrieveOptions()
-    rerank: RerankOptions = RerankOptions()
+    retrieve: RetrieveOptions = Field(default_factory=lambda: RetrieveOptions(k=40, rrf_k=60))
+    rerank: RerankOptions = Field(default_factory=lambda: RerankOptions(top_n=8))
     answer: AnswerOptions = AnswerOptions()
 
 

@@ -4,10 +4,11 @@ ADR-0004 makes the mode a pipeline config, not a core branch: this plugin is the
 next to the agent loop. It never reads `deps["search"]`, so "one retrieval, no second
 search" is a property of the code rather than a setting somebody can flip.
 
-Grounding is strict (ADR-0010): a citation must match a block that reached the prompt, and
-a refusal must carry the `ОТКАЗ:` marker or, in `json_verdict` mode, the `refusal` field of
-the structured reply. Both are read through `ocrrag_lib_answer`, the same helpers the agent
-uses, so the two modes cannot drift apart on what counts as evidence.
+Grounding is strict (ADR-0010): a citation must match a block that reached the prompt by exact
+id, and a refusal is only the `refusal` field of the structured reply (ADR-0113) - the prose is
+never re-read to guess one. Both are read through `ocrrag_lib_answer`, the same helpers the agent
+uses, so the two modes cannot drift apart on what counts as evidence. A provider that rejects the
+schema is a failed turn, not a licence to read the marker out of the prose.
 """
 
 from __future__ import annotations
@@ -32,18 +33,16 @@ from ocrrag_core import (
 )
 from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_answer import (
+    HitSelection,
     answer_body,
     append_history,
     citation_markers,
-    ground_answer,
-    has_denial,
     history_citations,
     normalize_citations_in_text,
-    opens_with_denial,
     parse_verdict,
-    refusal,
     resolve_citations,
     select_hits,
+    selection_attrs,
     strip_citation_markers,
     strip_tool_markup,
     user_message,
@@ -58,7 +57,6 @@ log = logging.getLogger(__name__)
 
 REFUSAL_FALLBACK = "В найденных фрагментах нет ответа на этот вопрос."
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
-REPAIR_PROMPT = "Ответ обрезан по лимиту токенов. Сформулируй его короче, сохранив факты и цитаты."
 
 
 @dataclass
@@ -72,7 +70,6 @@ class _Stats:
     cost_usd: float = 0.0
     list_cost_usd: float = 0.0
     priced: bool = False
-    verdict_fallback: bool = False
     context_overflow: bool = False
 
 
@@ -96,7 +93,6 @@ class PlainAnswerer:
         self._transport = transport
         self._client: ChatClient | None = None
         self._thinking_client: ChatClient | None = None
-        self._textual: ChatClient | None = None
 
     def _create_client(self, extra_body: dict[str, Any]) -> ChatClient:
         s = self._settings
@@ -133,20 +129,10 @@ class PlainAnswerer:
             self._client = self._create_client({**self._settings.extra_body, **fast_format})
             self._thinking_client = None
 
-        textual_body = dict(self._settings.extra_body)
-        needs_schema = self._settings.json_verdict or self._settings.thinking != "off"
-        has_schema = any(
-            "response_format" in f for f in (fast_format, thinking_format, textual_body)
-        )
-        if needs_schema and has_schema:
-            textual_body.pop("response_format", None)
-            self._textual = self._create_client(textual_body)
-
     async def aclose(self) -> None:
         client, self._client = self._client, None
         thinking_client, self._thinking_client = self._thinking_client, None
-        textual, self._textual = self._textual, None
-        for open_client in {client, thinking_client, textual}:
+        for open_client in {client, thinking_client}:
             if open_client is not None:
                 await open_client.aclose()
 
@@ -179,6 +165,17 @@ class PlainAnswerer:
                     thinking_status="auto:escalated",
                 )
                 second.attrs["thinking_pass"] = "escalated"
+                if second.refused and not first.refused:
+                    # The second pass is always asked when the first answer arrived without a
+                    # citation, and a careful re-read can end in a refusal. Returning it would
+                    # turn a grounded answer into "no data" on the strength of the escalation
+                    # trigger alone, so the direct answer stays and the trace says why.
+                    first.attrs["thinking_pass"] = "direct:kept"
+                    first.attrs["thinking_escalated"] = "refused"
+                    first.attrs["llm_calls"] = str(stats.llm_calls)
+                    first.attrs["prompt_tokens"] = str(stats.prompt_tokens)
+                    first.attrs["completion_tokens"] = str(stats.completion_tokens)
+                    return first
                 return second
             return first
 
@@ -203,16 +200,16 @@ class PlainAnswerer:
             raise PermanentError(f"{self.name}: answer() called before setup()")
 
         s = self._settings
-        shown_text, shown = select_hits(
+        selection = select_hits(
             hits, max_hits=s.max_hits, max_hit_chars=s.max_hit_chars, max_chars=s.max_context_chars
         )
-        seen = {hit.chunk.id: hit for hit in shown}
+        seen = {hit.chunk.id: hit for hit in selection.hits}
         earlier = history_citations(opts.history)
         system = served_system_prompt(s, thinking=thinking)
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
         append_history(messages, opts.history, max_tokens=s.max_history_tokens)
         history_count = len(messages) - 1
-        messages.append({"role": "user", "content": user_message(query, shown_text)})
+        messages.append({"role": "user", "content": user_message(query, selection.text)})
 
         if stats is None:
             stats = _Stats()
@@ -225,15 +222,11 @@ class PlainAnswerer:
             thinking=thinking,
             max_tokens=max_tokens,
         )
-        if reply.finish_reason == "length" and self._settings.repair_truncated:
-            repaired = await self._repair(messages, reply, stats=stats, thinking=thinking)
-            if repaired.content.strip():
-                reply = repaired
+        if reply.finish_reason == "length":
+            log.warning("%s: answer cut at the token limit", self.name)
 
         status = thinking_status or ("on" if thinking else "off")
-        answer = self._finish(
-            reply, seen, earlier, opts, stats, hits=hits, thinking_status=status, query=query
-        )
+        answer = self._finish(reply, seen, earlier, opts, stats, selection, thinking_status=status)
         self._trace(query, messages, reply, answer, seen)
         return answer
 
@@ -268,23 +261,21 @@ class PlainAnswerer:
                 messages, stats=stats, progress=progress, thinking=thinking, max_tokens=max_tokens
             )
         except PermanentError as exc:
-            has_fallback = (
-                self._settings.json_verdict or self._settings.thinking != "off"
-            ) and self._textual is not None
-            if not has_fallback or "response_format" not in str(exc).lower():
+            if not self._expects_schema() or "response_format" not in str(exc).lower():
                 raise
-            # Measured on the provider: about one answer in thirty hit this 400, and every
-            # one of them would have been a failed request. The marker path is already the
-            # fallback for a provider that ignores the schema; here it is the fallback for
-            # a provider that rejects it. Streaming stays off: the client is the textual one,
-            # and `parse_verdict` turns the marker into `refused`.
-            log.warning(
-                "%s: provider rejected the JSON schema, retrying as text: %s", self.name, exc
-            )
-            stats.verdict_fallback = True
-            return await self._chat(
-                messages, stats=stats, progress=None, textual=True, max_tokens=max_tokens
-            )
+            # A provider that does not implement `response_format` used to be retried without
+            # the schema, and the answer was then read out of the prose marker - the guess this
+            # mode no longer makes. The schema is the contract: without it `refused` would be a
+            # heuristic over wording, so a rejected schema is a failed turn with the reason.
+            raise PermanentError(
+                f"{self.name}: provider rejected the JSON schema (response_format): {exc}. "
+                "Answering without it would mean guessing the refusal from prose; turn off "
+                "json_verdict/thinking or point the plugin at a provider that implements it."
+            ) from exc
+
+    def _expects_schema(self) -> bool:
+        """Whether this turn asked the provider for a structured reply."""
+        return self._settings.json_verdict or self._settings.thinking != "off"
 
     async def _chat(
         self,
@@ -293,17 +284,12 @@ class PlainAnswerer:
         stats: _Stats,
         max_tokens: int | None = None,
         progress: ProgressSink | None = None,
-        textual: bool = False,
         thinking: bool = False,
     ) -> Reply:
         client = (
-            self._textual
-            if textual
-            else (
-                self._thinking_client
-                if (thinking and self._thinking_client is not None)
-                else self._client
-            )
+            self._thinking_client
+            if (thinking and self._thinking_client is not None)
+            else self._client
         )
         if client is None:
             raise PermanentError(f"{self.name}: answer() called before setup()")
@@ -314,9 +300,8 @@ class PlainAnswerer:
                 messages, temperature=self._settings.temperature, max_tokens=effective_max_tokens
             )
         else:
-            # Only the first call streams: a repair after a truncated answer would append
-            # a second beginning to text the listener has already shown. The final
-            # `AnswerCompleted` carries the repaired answer as a whole.
+            # Only the first call streams: a second pass after a cut answer would append
+            # a beginning to text the listener has already shown.
             stream = client.complete_stream(
                 messages, temperature=self._settings.temperature, max_tokens=effective_max_tokens
             )
@@ -333,25 +318,6 @@ class PlainAnswerer:
                 stats.list_cost_usd += reply.usage.list_cost_usd
         return reply
 
-    async def _repair(
-        self,
-        messages: Sequence[dict[str, Any]],
-        reply: Reply,
-        *,
-        stats: _Stats,
-        thinking: bool = False,
-    ) -> Reply:
-        """One retry with more room, mirroring the agent: a cut answer needs space, not less."""
-        repair_tokens = min(max(self._settings.max_tokens, 512) * 2, 4096)
-        retry_msgs = [
-            *messages,
-            {"role": "assistant", "content": reply.content},
-            {"role": "user", "content": REPAIR_PROMPT},
-        ]
-        return await self._chat(
-            retry_msgs, stats=stats, max_tokens=repair_tokens, thinking=thinking
-        )
-
     def _finish(
         self,
         reply: Reply,
@@ -359,15 +325,13 @@ class PlainAnswerer:
         earlier: Mapping[str, Citation],
         opts: AnswerOptions,
         stats: _Stats,
-        hits: Sequence[Hit] = (),
+        selection: HitSelection,
         thinking_status: str = "off",
-        query: str = "",
     ) -> Answer:
         text, stripped_markup = strip_tool_markup(reply.content.strip())
         if stripped_markup:
             log.warning("%s: dropped a textual tool call from the answer", self.name)
-        truncated = reply.finish_reason == "length"
-        verdict: bool | None = None
+        refused: bool | None = None
         if (
             self._settings.json_verdict
             or self._settings.json_thinking
@@ -376,47 +340,20 @@ class PlainAnswerer:
         ):
             parsed = parse_verdict(text)
             if parsed is None:
-                # A provider can ignore `response_format`; the marker path still works.
-                log.warning("%s: json verdict missing, falling back to the text marker", self.name)
+                # The only source of `refused` is the verdict field. A provider that ignored the
+                # schema leaves `refused=None` and the text as written: reading a refusal out of
+                # the prose is the guess this mode does not make.
+                log.warning("%s: json verdict missing, reading the text as an answer", self.name)
             else:
-                text, verdict = parsed
-        denied = refusal(text)
-        # A body with resolving citations is an answer, not a refusal: models sometimes
-        # open with `ОТКАЗ:` and then cite the very chunk that answers the question. The
-        # structured verdict outranks that guess in both directions: a chunk quoted next to
-        # "no data here" must not turn the refusal into a grounded answer.
-        markers = citation_markers(denied if denied is not None else text)
-        citations = resolve_citations(markers, seen, earlier, text=denied or text)[
-            : opts.max_citations
-        ]
-        if denied is not None:
-            if has_denial(denied) or not citations:
-                refused, citations = True, []
-                text = strip_citation_markers(denied).strip() or REFUSAL_FALLBACK
-            else:
-                refused, text = False, normalize_citations_in_text(denied, seen, citations)
-        elif not citations and (opens_with_denial(text) or not hits):
-            refused, citations = True, []
+                text, refused = parsed
+
+        markers = citation_markers(text)
+        citations = resolve_citations(markers, seen, earlier, text=text)[: opts.max_citations]
+        if refused:
+            citations = []
             text = strip_citation_markers(text).strip() or REFUSAL_FALLBACK
         else:
-            refused, text = False, normalize_citations_in_text(text, seen, citations)
-
-        if verdict:
-            refused, citations = True, []
-            text = (
-                strip_citation_markers(text).removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip()
-                or REFUSAL_FALLBACK
-            )
-
-        verification = "ok"
-        # An empty completion is a failed generation, not a numeric claim: grounding it
-        # would answer "no number confirms this" about text the model never wrote.
-        if not refused and text.strip():
-            grounded = ground_answer(
-                text, citations, seen, earlier, query=query, max_citations=opts.max_citations
-            )
-            text, citations, refused = grounded.text, list(grounded.citations), grounded.refused
-            verification = grounded.status
+            text = normalize_citations_in_text(text, citations)
 
         text = text or EMPTY_ANSWER
 
@@ -427,22 +364,15 @@ class PlainAnswerer:
             body=answer_body(text, citations),
             grounding="answerer",
             refused=refused,
-            truncated=truncated,
             attrs={
                 "llm_calls": str(stats.llm_calls),
                 "history_citations": str(len(earlier)),
                 "citations": "model" if citations else "none",
-                # Truncation is the typed flag; the fact is recorded for the log, not glued
-                # into the sentence a person is reading.
-                "truncation": "marker" if truncated else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
                 "context_overflow": "true" if stats.context_overflow else "false",
                 "thinking": thinking_status,
-                "verification": verification,
                 "verdict": (
-                    "text-fallback"
-                    if stats.verdict_fallback
-                    else "json"
+                    "json"
                     if (self._settings.json_verdict or self._settings.thinking != "off")
                     else "marker"
                 ),
@@ -454,6 +384,7 @@ class PlainAnswerer:
                 "cost_usd": f"{stats.cost_usd:.8f}" if stats.priced else "",
                 "list_cost_usd": f"{stats.list_cost_usd:.8f}" if stats.priced else "",
                 "model": self._settings.model,
+                **selection_attrs(selection),
             },
         )
 
@@ -485,7 +416,6 @@ class PlainAnswerer:
                 "text": answer.text,
                 "citations": [citation.chunk_id for citation in answer.citations],
                 "refused": answer.refused,
-                "truncated": answer.truncated,
                 "attrs": dict(answer.attrs),
             },
             "seen_chunk_ids": list(seen),

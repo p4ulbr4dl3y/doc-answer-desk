@@ -76,7 +76,6 @@ export const TITLE_SOURCES = [
 export const INGEST_STAGES = [
   'ocr',
   'chunking',
-  'contextualizer',
   'embedding',
   'indexing',
 ] as const
@@ -95,7 +94,6 @@ export const STAGE_PORTS = [
   'connector',
   'ocr',
   'chunker',
-  'contextualizer',
   'embedder',
   'store',
   'retriever',

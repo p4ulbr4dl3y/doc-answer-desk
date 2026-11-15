@@ -18,7 +18,6 @@ import pytest
 from litestar.testing import TestClient
 from ocrrag_api import create_app
 from ocrrag_core import AnswerOptions, Chunk, ConfigError, Hit, Registry
-from ocrrag_core.ports import PluginDeps
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -26,13 +25,6 @@ from ocrrag_core.testing import (
     FakeEmbedder,
     FakeOcr,
     FakeStore,
-)
-from ocrrag_plugin_answerer_agent.answerer import AgentAnswerer
-from ocrrag_plugin_answerer_agent.settings import (
-    AgentSettings,
-)
-from ocrrag_plugin_answerer_agent.settings import (
-    append_trace as _append_agent_trace,
 )
 from ocrrag_plugin_answerer_plain.answerer import PlainAnswerer
 from ocrrag_plugin_answerer_plain.settings import (
@@ -129,9 +121,9 @@ async def test_21_plain_trace_is_created_0600(tmp_path: Path) -> None:
     assert record["query"] == "какой штраф"
 
 
-async def test_21_agent_trace_is_created_0600(tmp_path: Path) -> None:
-    trace = tmp_path / "agent.jsonl"
-    _append_agent_trace(trace, {"query": "q"})
+async def test_21_trace_write_keeps_0600_across_appends(tmp_path: Path) -> None:
+    trace = tmp_path / "plain.jsonl"
+    _append_plain_trace(trace, {"query": "q"})
     assert stat.S_IMODE(trace.stat().st_mode) == 0o600
     _append_plain_trace(trace, {"query": "q2"})
     assert stat.S_IMODE(trace.stat().st_mode) == 0o600
@@ -155,16 +147,6 @@ async def test_21_setup_refuses_a_shared_trace_directory(tmp_path: Path) -> None
     with pytest.raises(ConfigError):
         await plain.setup(
             PlainSettings(base_url="http://test", trace_path=str(shared / "t.jsonl")), {}
-        )
-    agent = AgentAnswerer(transport=httpx.MockTransport(_chat_reply))
-
-    async def search(query: str, k: int | None = None, flt: object = None) -> list:
-        return []
-
-    with pytest.raises(ConfigError):
-        await agent.setup(
-            AgentSettings(base_url="http://test", trace_path=str(shared / "t.jsonl")),
-            PluginDeps(search=search),
         )
 
 

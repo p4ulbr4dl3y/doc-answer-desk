@@ -163,6 +163,8 @@ class AssistantMessage(EventBase):
     # same defaults `Answer` uses, so no migration is needed and the format stays v2.
     grounding: Literal["answerer", "auto"] = "answerer"
     refused: bool | None = None
+    # Legacy: answerers wrote this flag before it was dropped from `Answer`. Never written
+    # now; kept here so a journal recorded earlier still parses (the model is closed).
     truncated: bool = False
     # Who the deeper answerer was and how it ended. A reloaded dialogue shows the same
     # "deep search" chip a live turn did instead of silently losing it.
