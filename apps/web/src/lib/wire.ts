@@ -9,7 +9,7 @@
  *
  * A screen reads this instead of restating a list: a token the server accepts and the web
  * does not know is the difference between a feature and a broken switch, and the OpenAPI
- * schema cannot express it - `JobKind` and `KNOWN_SCOPES` are closed sets in code, and
+ * schema cannot express it - `IngestKind` and `KNOWN_SCOPES` are closed sets in code, and
  * `Block.type` is a free `string` on the stored-page route.
  *
  * Display words are not here. A Russian sentence is the adapter's (`src/lib`); this module
@@ -109,16 +109,15 @@ export const CAPABILITY_PORTS = [
   'lexical',
 ] as const
 
-/** `JobKind` (services): what a job was asked to ingest. */
+/** `IngestKind` (services): what a job on the queue can be; a turn is not one of them. */
 // prettier-ignore
-export const JOB_KINDS = [
+export const INGEST_KINDS = [
   'upload',
   'sources',
   'paths',
   'corpus',
   'reread',
   'batch',
-  'ask',
 ] as const
 
 /** `JobState` (services): the states a job moves through. */

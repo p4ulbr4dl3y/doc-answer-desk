@@ -735,7 +735,10 @@ export interface paths {
         };
         /**
          * Jobs
-         * @description This caller's jobs, newest first: a client need not remember ids across restarts.
+         * @description This caller's ingests, newest first: a client need not remember ids across restarts.
+         *
+         *     The queue is a window over documents, not over the ledger: a turn is a job too, but
+         *     its surface is the dialogue, so it is not here and `?kind=ask` is not a value (ADR-0121).
          */
         get: operations["jobs"];
         put?: never;
@@ -757,8 +760,9 @@ export interface paths {
          * JobsStream
          * @description The queue as it changes: a snapshot, then `stage`, `processed` or `state`.
          *
-         *     The scope check happens before the stream opens, so a token without `ingest` gets a
-         *     normal 403 instead of a connection that closes without saying why.
+         *     It carries the queue, not the ledger: a turn never appears here (ADR-0121). The scope
+         *     check happens before the stream opens, so a token without `ingest` gets a normal 403
+         *     instead of a connection that closes without saying why.
          */
         get: operations["jobsStream"];
         put?: never;
@@ -1552,6 +1556,16 @@ export interface components {
             job_id: string;
             state: components["schemas"]["JobState"];
         };
+        /**
+         * IngestKind
+         * @description The kinds a document job can have: what the queue may name, and nothing else.
+         *
+         *     `ask` is deliberately absent. A turn is a job, but it is not a queue entry, and the
+         *     type that crosses the wire cannot describe one (ADR-0121): the web vocabulary is
+         *     generated from this enum, so a leak becomes a type error instead of a review comment.
+         * @enum {string}
+         */
+        IngestKind: "upload" | "sources" | "paths" | "corpus" | "reread" | "batch";
         /** IngestReport */
         IngestReport: {
             chunks: number;
@@ -1597,12 +1611,6 @@ export interface components {
             target: string;
         };
         /**
-         * JobKind
-         * @description What a job was asked to ingest; the client supplies the words for each kind.
-         * @enum {string}
-         */
-        JobKind: "upload" | "sources" | "paths" | "corpus" | "reread" | "batch" | "ask";
-        /**
          * JobState
          * @enum {string}
          */
@@ -1624,7 +1632,7 @@ export interface components {
             failures: components["schemas"]["JobFailure"][];
             finished_at?: string | null;
             job_id: string;
-            kind: components["schemas"]["JobKind"];
+            kind: components["schemas"]["IngestKind"];
             processed: number;
             /** @default  */
             reread_id: string;
@@ -4886,7 +4894,10 @@ export interface operations {
     };
     jobs: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description only jobs of this ingest kind */
+                kind?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4900,6 +4911,21 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobsResponse"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
                 };
             };
             /** @description the bearer token is missing, unknown, revoked or expired */

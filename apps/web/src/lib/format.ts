@@ -1,6 +1,6 @@
 /** Presentation of ids, pages and timestamps; no data fetching and no policy. */
 
-import type { JobKind } from '@/api/types'
+import type { IngestKind } from '@/api/types'
 
 /**
  * Pages are zero-based on the wire and one-based for people, like every page number they
@@ -499,7 +499,7 @@ function jobNames(job: { targets: readonly string[] }): string[] {
  * What a job was asked to do, in words. `kind` and `targets` are data; the sentence is the
  * client's, so the same job can be named differently without a wire change.
  */
-export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] }): string {
+export function jobGoalLabel(job: { kind: IngestKind; targets: readonly string[] }): string {
   const names = jobNames(job)
   switch (job.kind) {
     case 'upload':
@@ -527,7 +527,7 @@ export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] })
  * The same job where the row already says where it came from: a list of rows all labelled
  * "Загрузка:" leaves the name less room and repeats the section's own title.
  */
-export function jobNameLabel(job: { kind: JobKind; targets: readonly string[] }): string {
+export function jobNameLabel(job: { kind: IngestKind; targets: readonly string[] }): string {
   const names = jobNames(job)
   const only = names[0]
   const many = (count: number) => `${count} ${plural(count, 'файл', 'файла', 'файлов')}`
