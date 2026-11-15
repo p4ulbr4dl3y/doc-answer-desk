@@ -24,8 +24,114 @@ import httpx
 import numpy as np
 import psycopg
 
-from ocrrag_lib_answer.terms import query_terms
 from ocrrag_lib_answer.tables import TABLE_RE, _TableParser
+
+# FROZEN COPY: `lib-answer/terms.py` was removed as dead code (only this probe used it).
+# The 5-letter stem and this stop list are what the numbers in this directory were measured
+# with, so they stay here verbatim instead of following the module out.
+_WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё0-9]+")
+_QUERY_STOP = frozenset(
+    {
+        "каков",
+        "какова",
+        "каково",
+        "каковы",
+        "какой",
+        "какая",
+        "какое",
+        "какие",
+        "каком",
+        "какому",
+        "каким",
+        "сколько",
+        "величина",
+        "величины",
+        "объем",
+        "объема",
+        "размер",
+        "размера",
+        "показатель",
+        "показателя",
+        "значение",
+        "значения",
+        "составил",
+        "составила",
+        "составило",
+        "составит",
+        "было",
+        "был",
+        "была",
+        "были",
+        "будет",
+        "нужно",
+        "нужен",
+        "нужна",
+        "требуется",
+        "указан",
+        "указана",
+        "указано",
+        "указать",
+        "пожалуйста",
+        "год",
+        "года",
+        "году",
+        "годов",
+        "годы",
+        "месяц",
+        "месяца",
+        "месяцев",
+        "дата",
+        "даты",
+        "число",
+        "количество",
+        "всего",
+        "итого",
+        "за",
+        "на",
+        "по",
+        "в",
+        "во",
+        "с",
+        "до",
+        "из",
+        "от",
+        "для",
+        "и",
+        "или",
+        "а",
+        "но",
+        "что",
+        "это",
+        "при",
+        "после",
+        "перед",
+        "более",
+        "менее",
+        "около",
+        "также",
+        "про",
+        "чем",
+        "как",
+        "где",
+        "когда",
+        "который",
+        "которая",
+        "которое",
+        "которые",
+        "указанный",
+        "указанная",
+    }
+)
+
+
+def query_terms(text: str) -> list[str]:
+    """Content words of a question, folded to a five-letter prefix."""
+    return [
+        token.casefold().replace("ё", "е")[:5]
+        for token in _WORD_RE.findall(text)
+        if len(token) >= 3 and token.casefold().replace("ё", "е") not in _QUERY_STOP
+    ]
+
 
 ROOT = Path(__file__).resolve().parent
 DSN = "postgresql://yegor@127.0.0.1:5432/ocrrag"
@@ -62,13 +168,9 @@ def rows_from_table(table_html: str) -> list[dict[str, Any]]:
         header = thead
         body = [row for row in rows if not row.in_thead]
     else:
-        header = [
-            row for row in rows if row.cells and all(cell.is_th for cell in row.cells)
-        ]
+        header = [row for row in rows if row.cells and all(cell.is_th for cell in row.cells)]
         body = [row for row in rows if row not in header]
-    head_text = " ".join(
-        cell.text for row in header for cell in row.cells if cell.text.strip()
-    )
+    head_text = " ".join(cell.text for row in header for cell in row.cells if cell.text.strip())
     out: list[dict[str, Any]] = []
     for index, row in enumerate(body):
         cells = [cell.text.strip() for cell in row.cells]
@@ -180,9 +282,7 @@ def _gold_ids(question: dict[str, Any], rows: list[dict[str, Any]]) -> set[str]:
     gold: set[str] = set()
     for row in rows:
         cell_norms = {norm(cell) for cell in row["cells"]}
-        if any(
-            cells and all(norm(cell) in cell_norms for cell in cells) for cells in wanted
-        ):
+        if any(cells and all(norm(cell) in cell_norms for cell in cells) for cells in wanted):
             gold.add(row["row_id"])
     if gold:
         return gold
@@ -297,16 +397,17 @@ def _bm25(
         rrf_order = sorted(range(total), key=lambda index: fused[index], reverse=True)[:top]
         for name, order in (("lexical", lexical_order), ("rrf", rrf_order)):
             ranked = [records[int(index)]["row_id"] for index in order]
-            found = next(
-                (rank for rank, row_id in enumerate(ranked, 1) if row_id in gold), None
-            )
+            found = next((rank for rank, row_id in enumerate(ranked, 1) if row_id in gold), None)
             for k in hits[name]:
                 if found is not None and found <= k:
                     hits[name][k] += 1
             details[name].append(
                 {"id": question["id"], "gold_rows": len(gold), "found_rank": found}
             )
-        print(f"{question['id']} lexical={details['lexical'][-1]['found_rank']} rrf={details['rrf'][-1]['found_rank']}", flush=True)
+        print(
+            f"{question['id']} lexical={details['lexical'][-1]['found_rank']} rrf={details['rrf'][-1]['found_rank']}",
+            flush=True,
+        )
     result = {
         "questions": len(questions),
         "rows": total,

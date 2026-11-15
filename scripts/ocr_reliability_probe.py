@@ -16,6 +16,7 @@ from pathlib import Path
 from ocrrag_core import Document, Page
 from ocrrag_lib_pdf import extract_digital_pdf_pages, raster_coverage_reason, render_page
 from ocrrag_plugin_ocr_hybrid.router import _text_chars, digital_page_defect
+from ocrrag_plugin_ocr_hybrid.settings import HybridSettings
 
 
 def _document(page: Page, uri: str) -> Document:
@@ -34,7 +35,7 @@ def probe(path: Path) -> list[str]:
             for block in page.blocks
             if block.bbox is not None and block.bbox.height > block.bbox.width * 1.5
         )
-        defect = digital_page_defect(page, texts[index]) or "-"
+        defect = digital_page_defect(page, texts[index], HybridSettings.model_validate({})) or "-"
         png = render_page(
             data, media_type="application/pdf", index=index, dpi=200, max_side=2600
         ).png

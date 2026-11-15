@@ -46,6 +46,9 @@ stages:
     dim: 1024
     table: rv2_chunks
     dsn: postgresql://yegor@127.0.0.1:5432/ocrrag
+    hnsw_ef_search: 40
+    bm25_k1: 1.2
+    bm25_b: 0.75
 - port: reranker
   plugin: llamacpp
   config:

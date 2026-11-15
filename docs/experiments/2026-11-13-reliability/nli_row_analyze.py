@@ -54,7 +54,9 @@ def main() -> None:
             "dev_false_answers": len(values_for(rows, "dev", lambda r: r["must_refuse"], PRIMARY)),
             "dev_answerable": len(values_for(rows, "dev", lambda r: not r["must_refuse"], PRIMARY)),
             "ood_false_answers": len(values_for(rows, "ood", lambda r: r["must_refuse"], PRIMARY)),
-            "clean_answerable": len(values_for(rows, "clean", lambda r: not r["must_refuse"], PRIMARY)),
+            "clean_answerable": len(
+                values_for(rows, "clean", lambda r: not r["must_refuse"], PRIMARY)
+            ),
         },
         "auc": {},
         "operating": {},

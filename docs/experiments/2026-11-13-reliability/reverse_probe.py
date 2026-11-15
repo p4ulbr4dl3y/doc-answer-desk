@@ -71,9 +71,7 @@ def reverse_values(answer: float | None, cites: list[float]) -> dict[str, float 
 def build_features() -> list[dict[str, Any]]:
     items = load_items()
     previous = load_previous()
-    texts = fetch_texts(
-        {chunk_id for item in items for chunk_id in item.citations}
-    )
+    texts = fetch_texts({chunk_id for item in items for chunk_id in item.citations})
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
     with sqlite3.connect(CACHE) as cache:
@@ -84,9 +82,7 @@ def build_features() -> list[dict[str, Any]]:
             if item.refused or not item.answer:
                 continue
             cite_texts = [
-                texts[chunk_id]
-                for chunk_id in dict.fromkeys(item.citations)
-                if chunk_id in texts
+                texts[chunk_id] for chunk_id in dict.fromkeys(item.citations) if chunk_id in texts
             ]
             cite_scores = (
                 [
@@ -117,20 +113,19 @@ def build_features() -> list[dict[str, Any]]:
 
 
 def values_for(
-    rows: list[dict[str, Any]], group: str, predicate: Callable[[dict[str, Any]], bool], feature: str
+    rows: list[dict[str, Any]],
+    group: str,
+    predicate: Callable[[dict[str, Any]], bool],
+    feature: str,
 ) -> list[float]:
     return [
         float(row["values"][feature])
         for row in rows
-        if row["group"] == group
-        and predicate(row)
-        and row["values"][feature] is not None
+        if row["group"] == group and predicate(row) and row["values"][feature] is not None
     ]
 
 
-def operating(
-    rows: list[dict[str, Any]], feature: str, threshold: float
-) -> dict[str, Any]:
+def operating(rows: list[dict[str, Any]], feature: str, threshold: float) -> dict[str, Any]:
     items = {
         "ood": [row for row in rows if row["group"] == "ood"],
         "dev": [row for row in rows if row["group"] == "dev"],
@@ -171,11 +166,7 @@ def operating(
         "dev_new_refusals": dev_new,
         "dev_false_refusals": dev_false,
         "clean_false_refusals": clean_new,
-        "clean_total": sum(
-            1
-            for row in rows
-            if row["group"] == "clean" and not row["must_refuse"]
-        ),
+        "clean_total": sum(1 for row in rows if row["group"] == "clean" and not row["must_refuse"]),
     }
 
 
@@ -183,12 +174,8 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {
         "counts": {
             "dev_false_answers": len(values_for(rows, "dev", lambda r: r["must_refuse"], PRIMARY)),
-            "dev_answerable": len(
-                values_for(rows, "dev", lambda r: not r["must_refuse"], PRIMARY)
-            ),
-            "ood_false_answers": len(
-                values_for(rows, "ood", lambda r: r["must_refuse"], PRIMARY)
-            ),
+            "dev_answerable": len(values_for(rows, "dev", lambda r: not r["must_refuse"], PRIMARY)),
+            "ood_false_answers": len(values_for(rows, "ood", lambda r: r["must_refuse"], PRIMARY)),
             "clean_answerable": len(
                 values_for(rows, "clean", lambda r: not r["must_refuse"], PRIMARY)
             ),

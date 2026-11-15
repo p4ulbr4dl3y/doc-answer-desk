@@ -65,9 +65,7 @@ def values_for(
     return [
         float(row["values"][feature])
         for row in rows
-        if row["group"] == group
-        and predicate(row)
-        and row["values"][feature] is not None
+        if row["group"] == group and predicate(row) and row["values"][feature] is not None
     ]
 
 
@@ -124,7 +122,9 @@ def operating(
         value = row["values"][feature]
         return value is not None and value <= threshold
 
-    group = {name: [row for row in rows if row["group"] == name] for name in ("dev", "ood", "clean")}
+    group = {
+        name: [row for row in rows if row["group"] == name] for name in ("dev", "ood", "clean")
+    }
     ood_items = [item for item in items if item.group == "ood"]
     dev_items = [item for item in items if item.group == "dev"]
     clean_items = [item for item in items if item.group == "clean"]
@@ -145,7 +145,8 @@ def operating(
         "ood_new_refusals": ood_new,
         "ood_refusal": (ood_before + ood_new) / total_ood if total_ood else None,
         "ood_total": total_ood,
-        "ood_false_left": sum(item.must_refuse and not item.refused for item in ood_items) - ood_new,
+        "ood_false_left": sum(item.must_refuse and not item.refused for item in ood_items)
+        - ood_new,
         "dev_near_miss_before": dev_before,
         "dev_near_miss_new": dev_new,
         "dev_near_miss_refusal": (dev_before + dev_new) / total_dev_refusal,
@@ -172,7 +173,9 @@ def summarize() -> dict[str, Any]:
             "dev_false_answers": len(values_for(rows, "dev", lambda r: r["must_refuse"], PRIMARY)),
             "dev_answerable": len(values_for(rows, "dev", lambda r: not r["must_refuse"], PRIMARY)),
             "ood_false_answers": len(values_for(rows, "ood", lambda r: r["must_refuse"], PRIMARY)),
-            "clean_answerable": len(values_for(rows, "clean", lambda r: not r["must_refuse"], PRIMARY)),
+            "clean_answerable": len(
+                values_for(rows, "clean", lambda r: not r["must_refuse"], PRIMARY)
+            ),
         },
         "auc": {},
         "operating": {},

@@ -58,8 +58,7 @@ def load_items() -> list[Item]:
     items: list[Item] = []
     for group, path in PREDICTIONS.items():
         labels = {
-            str(row["id"]): row
-            for row in map(json.loads, DATASETS[group].open(encoding="utf-8"))
+            str(row["id"]): row for row in map(json.loads, DATASETS[group].open(encoding="utf-8"))
         }
         for row in map(json.loads, path.open(encoding="utf-8")):
             label = labels.get(str(row["id"]))
@@ -96,8 +95,7 @@ def score_documents(
     query: str, documents: list[str], cache: sqlite3.Connection
 ) -> list[float | None]:
     keys = [
-        hashlib.sha256((query + "\0" + document).encode()).hexdigest()
-        for document in documents
+        hashlib.sha256((query + "\0" + document).encode()).hexdigest() for document in documents
     ]
     found = {
         key: score
@@ -218,9 +216,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         return [
             float(row["values"][feature])
             for row in rows
-            if row["group"] == group
-            and predicate(row)
-            and row["values"][feature] is not None
+            if row["group"] == group and predicate(row) and row["values"][feature] is not None
         ]
 
     dev_positive = pick("dev", lambda row: row["must_refuse"], "support")
@@ -261,8 +257,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
     result["ood_at_dev_threshold"] = {
         "caught": sum(
-            score <= threshold
-            for score in pick("ood", lambda row: row["must_refuse"], "support")
+            score <= threshold for score in pick("ood", lambda row: row["must_refuse"], "support")
         ),
         "total": len(ood_positive),
     }
@@ -275,13 +270,11 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         result["alternatives"][feature] = {
             **alternative,
             "ood_caught": sum(
-                score <= cut
-                for score in pick("ood", lambda row: row["must_refuse"], feature)
+                score <= cut for score in pick("ood", lambda row: row["must_refuse"], feature)
             ),
             "ood_total": len(ood_positive),
             "clean_false_refusal": sum(
-                score <= cut
-                for score in pick("clean", lambda row: not row["must_refuse"], feature)
+                score <= cut for score in pick("clean", lambda row: not row["must_refuse"], feature)
             ),
             "clean_total": len(clean_negative),
         }
