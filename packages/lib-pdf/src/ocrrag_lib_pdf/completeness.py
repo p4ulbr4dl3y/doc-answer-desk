@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from typing import Final
 
 import pypdfium2.raw as pdfium_c
 from ocrrag_core import Document, OcrFailed
@@ -11,6 +12,11 @@ from ocrrag_lib_storage import open_image
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from .render import _check_page_limit, _engine, _open_pdf
+
+# A pixel darker than this is a stroke candidate; the plate subtraction below removes fills.
+INK_LUMINANCE: Final[int] = 160
+SAMPLE_SIDE: Final[int] = 256
+MIN_INK_PIXELS: Final[int] = 32
 
 
 def pdf_raster_fractions(data: bytes) -> tuple[float, ...]:
@@ -83,23 +89,32 @@ def _stroke_foreground(gray: Image.Image) -> list[bool]:
     and subtracting those leaves the thin strokes a reader would call text.
     """
     dark = Image.frombytes(
-        "L", gray.size, bytes(255 if value < 160 else 0 for value in gray.tobytes())
+        "L", gray.size, bytes(255 if value < INK_LUMINANCE else 0 for value in gray.tobytes())
     )
     plates = dark.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
     return [value > 0 for value in ImageChops.subtract(dark, plates).tobytes()]
 
 
-def raster_coverage_reason(data: bytes, doc: Document, max_uncovered: float = 0.35) -> str:
+def raster_coverage_reason(
+    data: bytes,
+    doc: Document,
+    max_uncovered: float = 0.35,
+    *,
+    min_ink_pixels: int = MIN_INK_PIXELS,
+) -> str:
     """Check sampled foreground coverage, mapping candidate coordinates to image units.
 
-    An empty return value means no *detected* problem, not verified completeness.
+    An empty return value means no *detected* problem, not verified completeness. Both the
+    share of strokes a candidate may leave uncovered and the amount of ink needed before
+    the sample says anything are caller parameters, so the decision is visible where it is
+    used and in a plugin's spec rather than in this body.
     """
     with open_image(data) as source:
-        source.thumbnail((256, 256))
+        source.thumbnail((SAMPLE_SIDE, SAMPLE_SIDE))
         gray = source.convert("L")
     ink = _stroke_foreground(gray)
     count = sum(ink)
-    if count < 32:
+    if count < min_ink_pixels:
         return ""
     if len(doc.pages) != 1:
         return "coverage_unavailable"

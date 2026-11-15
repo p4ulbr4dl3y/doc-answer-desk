@@ -19,13 +19,14 @@ from typing import Any
 
 from ocrrag_core import Answer, AnswerOptions, Citation, Hit
 from ocrrag_lib_answer import (
+    HitSelection,
+    selection_attrs,
     answer_body,
     citation,
     citation_markers,
-    opens_with_denial,
     parse_verdict,
-    refusal,
     resolve_citations,
+    strip_citation_markers,
     strip_tool_markup,
 )
 from ocrrag_lib_llm import Reply, ToolCall
@@ -56,41 +57,30 @@ def shape_answer(
     earlier: Mapping[str, Citation],
     opts: AnswerOptions,
     stats: Stats,
+    *,
+    selection: HitSelection | None = None,
 ) -> Answer:
     """The answer mode's ending: text, citations, refusal, truncation."""
     text, stripped_markup = strip_tool_markup(reply.content.strip())
     if stripped_markup:
         log.warning("%s: dropped a textual tool call from the final answer", settings.model)
     truncated = reply.finish_reason == "length"
+    # A refusal is a field, never a wording (ADR-0113): `mode: search` never asks for the
+    # verdict, so its answers carry `refused=None` - "the searcher does not know" - and the
+    # text is passed through as written instead of being sniffed for a marker.
     verdict: bool | None = None
     if settings.json_verdict:
         parsed = parse_verdict(text)
         if parsed is None:
-            # A provider can ignore `response_format`; the marker path still works.
-            log.warning("%s: json verdict missing, falling back to the text marker", settings.model)
+            log.warning("%s: json verdict missing, the answer keeps refused=None", settings.model)
         else:
             text, verdict = parsed
-    denied = refusal(text)
-    # A body with resolving citations is an answer, not a refusal: models sometimes
-    # open with `ОТКАЗ:` and then cite the very chunk that answers the question. The
-    # structured verdict outranks that guess in both directions: a chunk quoted next to
-    # "no data here" must not turn the refusal into a grounded answer.
-    markers = citation_markers(denied if denied is not None else text)
-    citations = resolve_citations(markers, seen, earlier, text=denied or text)[: opts.max_citations]
-    refused = denied is not None and not citations
-    if denied is not None:
-        text = denied or REFUSAL_FALLBACK
-    if verdict:
-        refused = True
+    markers = citation_markers(text)
+    citations = resolve_citations(markers, seen, history=earlier, text=text)[: opts.max_citations]
+    refused = verdict
+    if refused:
         citations = []
-        text = text.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
-    # A second pass is told to open its refusal with the marker. When it opens with the
-    # denial instead, the answer is still a refusal: quoting the chunk being denied must
-    # not turn "в документах нет" into a grounded answer. Only the opening line counts,
-    # and only in this pass - elsewhere the same words are a caveat inside an answer.
-    if opts.prior is not None and not refused and opens_with_denial(text):
-        refused = True
-        citations = []
+        text = strip_citation_markers(text).strip() or REFUSAL_FALLBACK
 
     if not text:
         text = EMPTY_ANSWER
@@ -110,6 +100,7 @@ def shape_answer(
             citations="model" if citations else "none",
             tool_markup="stripped" if stripped_markup else "none",
             history_citations=len(earlier),
+            selection=selection,
         ),
     )
 
@@ -122,6 +113,7 @@ def handoff_answer(
     *,
     reason: str,
     stats: Stats,
+    selection: HitSelection | None = None,
 ) -> Answer:
     """The searcher's ending: the window, and the one word the searcher said about it.
 
@@ -148,6 +140,7 @@ def handoff_answer(
             citations="search" if citations else "none",
             tool_markup="none",
             history_citations=len(earlier),
+            selection=selection,
             extra={
                 "handoff": reason,
                 "window_ids": ",".join(hit.chunk.id for hit in window),
@@ -166,9 +159,11 @@ def attrs(
     tool_markup: str,
     history_citations: int,
     extra: Mapping[str, str] | None = None,
+    selection: HitSelection | None = None,
 ) -> dict[str, str]:
     """Diagnostics shared by both endings; `extra` is the mode-specific part."""
     return {
+        **(selection_attrs(selection) if selection is not None else {}),
         "llm_calls": str(stats.llm_calls),
         "tool_calls": str(stats.tool_calls),
         "tool_calls_rejected": str(stats.tool_calls_rejected),

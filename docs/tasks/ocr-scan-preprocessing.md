@@ -3,11 +3,17 @@ id: ocr-scan-preprocessing
 owner: arena
 scope: [packages/plugin-ocr-hybrid/**]
 depends_on: [ocr-hybrid-page-safety, ocr-ingest-quality-gate]
-status: review
+status: done
 dod: [unit-preprocessing, conformance-ocr, docs-check]
 ---
 
 # Conservative scan preprocessing retry
+
+> **Закрыто удалением.** Прод ни разу не включал `preprocess_scans: true`: гибридный OCR
+> и так рендерит страницы сам и решает по покрытию (`raster_coverage_reason`), а второй
+> фото-проход давал нулевую дельту при втором вызове модели. Вместе с полем удалены
+> `lib-pdf/preprocess.py`, `PreprocessReport` и событие `preprocess` в отчёте плагина
+> (ADR-0115). Текст ниже — исходная постановка, оставленная как запись.
 
 Replace unconditional destructive PDF preprocessing with one optional photometric retry
 of a low-quality OCR result. Original input is always read first. Apply to PDF page PNGs

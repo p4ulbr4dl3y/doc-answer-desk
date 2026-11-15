@@ -1,3 +1,7 @@
+#
+# ВАЖНО: `plugin: agent` больше не ставится в воркспейс (ADR-0115). Спека читается
+# только с `PYTHONPATH=labs` - там лежит вендоренная копия `ocrrag_plugin_answerer_agent`.
+# Прод её не монтирует: боевой ответчик - `plain` с `escalate_to: rewrite`.
 # Агентский режим v1: тот же ingest и retrieval, что в default.yaml, плюс answerer.
 # Отличие от plain-конфига - только стадия answerer (ADR-0004): индекс и поиск
 # идентичны, поэтому eval сравнивает режимы на одних и тех же чанках.

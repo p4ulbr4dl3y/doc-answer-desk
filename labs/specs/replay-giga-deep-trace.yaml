@@ -1,3 +1,7 @@
+#
+# ВАЖНО: `plugin: agent` больше не ставится в воркспейс (ADR-0115). Спека читается
+# только с `PYTHONPATH=labs` - там лежит вендоренная копия `ocrrag_plugin_answerer_agent`.
+# Прод её не монтирует: боевой ответчик - `plain` с `escalate_to: rewrite`.
 # Deep-pass trace collection: plain primary -> agent deep (beam-free), trace sink.
 #
 # This file is a template, not a spec: labs/deep_traces.py substitutes the provider key,

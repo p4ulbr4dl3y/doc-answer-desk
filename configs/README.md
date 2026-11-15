@@ -12,7 +12,7 @@ Pipeline spec — данные для сборки пайплайна, а не �
 | `default.yaml` | базовый pipeline с dense-поиском и реранком |
 | `paddle.yaml` | вариант базового pipeline с Paddle OCR |
 | `hybrid.yaml` | вариант с гибридным OCR |
-| `plain.yaml`, `agent.yaml` | варианты ответчика для сравнения режимов |
+| `plain.yaml`, `production.yaml` | варианты ответчика для сравнения режимов |
 | `mac-mlx.yaml` | локальный стек для Apple Silicon; см. [labs](../labs/README.md) |
 | `production.yaml.example` | шаблон оператора для Compose; нужно создать локальный `production.yaml` и настроить endpoints |
 

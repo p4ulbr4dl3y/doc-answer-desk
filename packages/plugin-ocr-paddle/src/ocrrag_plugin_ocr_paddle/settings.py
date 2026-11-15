@@ -36,14 +36,12 @@ class PaddleSettings(Spec):
     rec_model_dir: str = ""
     dpi: int = Field(200, ge=72, le=600)
     max_side: int = Field(2600, ge=512)
-    preprocess: bool = False
     adaptive_dpi: bool = False
     # Detector input cap. 960 and 1600 gave identical page text on the benchmark, so the
     # cheaper value is the default; raising it only helps tiny print on huge scans.
     det_limit_side_len: int = Field(960, ge=32)
     # oneDNN is the difference between 22 s and 131 s per page on 12 CPU cores.
     mkldnn: bool = True
-    textline_orientation: bool = False
     # Lines below this confidence are dropped before they reach the index.
     rec_score_threshold: float = Field(0.0, ge=0.0, le=1.0)
     # PP-DocLayoutV3 gives 25 classes, polygons and a reading order in one forward pass.

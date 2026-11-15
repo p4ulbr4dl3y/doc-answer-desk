@@ -174,13 +174,14 @@ class AgentAnswerer:
         # rediscovering the same table by re-running the same query.
         prior = opts.prior
         checked: frozenset[str] = frozenset(prior.chunk_ids) if prior is not None else frozenset()
-        initial_text, initial_hits = select_hits(
+        selection = select_hits(
             hits,
             max_hits=self._settings.max_initial_hits,
             max_hit_chars=self._settings.max_hit_chars,
             max_chars=self._settings.max_initial_chars,
         )
-        for hit in initial_hits:
+        initial_text = selection.text
+        for hit in selection.hits:
             seen[hit.chunk.id] = hit
         system = self._settings.search_prompt if search_mode else self._settings.system_prompt
         if prior is not None:
@@ -352,11 +353,19 @@ class AgentAnswerer:
             # A searcher never writes the answer, so the forced-final call is not made: the
             # window is handed over as it stands, and the trace says why the loop stopped.
             if final is not None:
-                answer = shape_answer(self._settings, final, seen, earlier, opts, stats)
+                answer = shape_answer(
+                    self._settings, final, seen, earlier, opts, stats, selection=selection
+                )
             else:
                 stats.steps_taken = steps
                 answer = handoff_answer(
-                    self._settings, seen, earlier, opts, reason=reason, stats=stats
+                    self._settings,
+                    seen,
+                    earlier,
+                    opts,
+                    reason=reason,
+                    stats=stats,
+                    selection=selection,
                 )
         else:
             if final is None:
@@ -368,7 +377,9 @@ class AgentAnswerer:
                     deadline=deadline,
                     progress=opts.progress,
                 )
-            answer = shape_answer(self._settings, final, seen, earlier, opts, stats)
+            answer = shape_answer(
+                    self._settings, final, seen, earlier, opts, stats, selection=selection
+                )
         self._trace(
             query,
             messages,

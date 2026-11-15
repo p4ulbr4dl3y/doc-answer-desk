@@ -1,7 +1,7 @@
 """`ocrrag-api`: serve the HTTP adapter for one pipeline spec.
 
 ocrrag-api --spec configs/pipeline/default.yaml
-ocrrag-api --spec configs/pipeline/agent.yaml --sessions data/sessions --port 8080
+ocrrag-api --spec configs/pipeline/production.yaml --sessions data/sessions --port 8080
 """
 
 from __future__ import annotations
@@ -36,7 +36,8 @@ def _parser() -> argparse.ArgumentParser:
         epilog=(
             "examples:\n"
             "  ocrrag-api --spec configs/pipeline/default.yaml\n"
-            "  ocrrag-api --spec configs/pipeline/agent.yaml --sessions data/sessions --port 8080"
+            "  ocrrag-api --spec configs/pipeline/production.yaml "
+            "--sessions data/sessions --port 8080"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

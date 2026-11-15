@@ -25,6 +25,7 @@ from ocrrag_lib_pdf import (
     MIN_RENDER_SIDE,
     PdfPageLimitExceeded,
     RenderedPage,
+    adaptive_dpi,
     extract_page_text,
     iter_pages,
     page_count,
@@ -467,3 +468,16 @@ def test_page_size_pdf_and_image():
 
     with pytest.raises(UnsupportedFormat):
         page_size(b"bad-data")
+
+
+def test_adaptive_dpi_ramp_is_a_parameter_not_a_constant() -> None:
+    # Adaptive DPI: a small receipt scales up, A4 stays at base 200 DPI.
+    assert adaptive_dpi((280.0, 400.0), base_dpi=200, max_dpi=300) > 240
+    assert adaptive_dpi((595.0, 842.0), base_dpi=200, max_dpi=300) == 200
+    # The shipped ramp puts a 280pt page at max_dpi and a 540pt page at base_dpi.
+    assert adaptive_dpi((200.0, 280.0), base_dpi=200, max_dpi=300) == 300
+    assert adaptive_dpi((540.0, 800.0), base_dpi=200, max_dpi=300) == 200
+    # Moving the ramp moves the decision, so a spec can state it.
+    assert adaptive_dpi((200.0, 280.0), base_dpi=200, max_dpi=300, compact_pt=100.0) < 300
+    with pytest.raises(ValueError, match="must be below"):
+        adaptive_dpi((200.0, 300.0), compact_pt=540.0, full_pt=280.0)

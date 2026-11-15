@@ -77,7 +77,6 @@ def _load_recognizer(settings: PaddleSettings) -> Any:
             text_recognition_model_dir=model_dir,
             use_doc_orientation_classify=False,
             use_doc_unwarping=False,
-            use_textline_orientation=settings.textline_orientation,
             enable_mkldnn=settings.mkldnn,
             text_det_limit_side_len=settings.det_limit_side_len,
             text_rec_score_thresh=settings.rec_score_threshold,

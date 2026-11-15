@@ -141,7 +141,7 @@ async def test_empty_hits_make_no_request():
     handler, calls = recording()
     reranker = await make(handler)
     try:
-        assert await reranker.rerank("q", [], RerankOptions()) == []
+        assert await reranker.rerank("q", [], RerankOptions(top_n=8)) == []
     finally:
         await reranker.aclose()
     assert calls == []
@@ -160,7 +160,7 @@ async def test_top_n_zero_makes_no_request():
 async def test_calling_before_setup_is_permanent():
     reranker = LlamaCppReranker()
     with pytest.raises(PermanentError, match="before setup"):
-        await reranker.rerank("q", [hit(0)], RerankOptions())
+        await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
 
 
 async def test_server_error_is_transient():
@@ -168,7 +168,7 @@ async def test_server_error_is_transient():
     reranker = await make(handler)
     try:
         with pytest.raises(TransientError, match="HTTP 503"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -178,7 +178,7 @@ async def test_rate_limit_is_transient():
     reranker = await make(handler)
     try:
         with pytest.raises(TransientError, match="HTTP 429"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -188,7 +188,7 @@ async def test_client_error_is_permanent():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="HTTP 400"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -199,7 +199,7 @@ async def test_ubatch_overflow_is_permanent_with_hint():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="-b/-ub"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -211,7 +211,7 @@ async def test_transport_error_is_transient():
     reranker = await make(boom)
     try:
         with pytest.raises(TransientError, match="transport error"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -225,7 +225,7 @@ async def test_non_json_body_is_permanent():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="not JSON"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -235,7 +235,7 @@ async def test_missing_results_is_permanent():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="no 'results'"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -245,7 +245,7 @@ async def test_wrong_result_count_is_permanent():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="2 scores for 1 documents"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -256,7 +256,7 @@ async def test_duplicate_index_is_permanent():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="duplicate rerank index 0"):
-            await reranker.rerank("q", [hit(0), hit(1)], RerankOptions())
+            await reranker.rerank("q", [hit(0), hit(1)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -267,7 +267,7 @@ async def test_index_out_of_range_is_permanent():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="out of range"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -278,7 +278,7 @@ async def test_non_numeric_score_is_permanent():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="not a number"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -289,7 +289,7 @@ async def test_non_finite_score_is_permanent():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="not finite"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -300,7 +300,7 @@ async def test_missing_score_key_is_permanent():
     reranker = await make(handler)
     try:
         with pytest.raises(PermanentError, match="has none of"):
-            await reranker.rerank("q", [hit(0)], RerankOptions())
+            await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
 
@@ -311,7 +311,7 @@ async def test_accepts_tei_score_key():
     )
     reranker = await make(handler)
     try:
-        out = await reranker.rerank("q", [hit(0)], RerankOptions())
+        out = await reranker.rerank("q", [hit(0)], RerankOptions(top_n=8))
     finally:
         await reranker.aclose()
     assert out[0].score == 1.5

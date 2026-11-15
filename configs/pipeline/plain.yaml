@@ -1,5 +1,5 @@
 # Обычный режим (ADR-0004): retrieval один раз, один ответ, без тулов.
-# Отличие от agent.yaml - только стадия answerer; ingest и поиск идентичны, поэтому
+# Отличие от production.yaml - только стадия answerer; ingest и поиск идентичны, поэтому
 # eval сравнивает режимы на одних и тех же чанках.
 #
 # `answer.auto_citations: false`: плагин собирает цитаты по маркерам [chunk_id] и не
@@ -13,7 +13,7 @@ options:
   ocr: {languages: [ru, en], bbox: true, tables: true}
   chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
   embed: {batch: 32}
-  retrieve: {k: 40, mode: dense}
+  retrieve: {k: 40, mode: dense, rrf_k: 60}
   rerank: {top_n: 8}
   answer:
     max_citations: 5
@@ -31,9 +31,9 @@ stages:
       max_side: 2600
       no_repeat_ngram_size: 24
       no_repeat_ngram_window: 1024
-  - {port: chunker, plugin: layout, config: {reading_order: geometry, drop_once_only: true, cut_without_boilerplate: true}}
+  - {port: chunker, plugin: layout, config: {reading_order: geometry, drop_once_only: true, cut_without_boilerplate: true, chars_per_token: 4.0}}
   - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
-  - {port: store, plugin: pgvector, config: {dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}
   - port: reranker
     plugin: llamacpp
     config:

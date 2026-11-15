@@ -130,3 +130,10 @@ def test_smooth_shadow_without_strokes_is_not_evidence():
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     assert raster_coverage_reason(buffer.getvalue(), document([])) == ""
+
+
+def test_ink_needed_to_judge_is_a_parameter() -> None:
+    # A few strokes are evidence at the shipped limit; asking for more means no judgement.
+    doc = document([BBox(x0=20, y0=20, x1=180, y1=40)])
+    assert raster_coverage_reason(page_image(), doc) == "uncovered_foreground"
+    assert raster_coverage_reason(page_image(), doc, min_ink_pixels=10_000) == ""

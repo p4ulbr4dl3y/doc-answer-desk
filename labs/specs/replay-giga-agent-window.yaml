@@ -1,3 +1,7 @@
+#
+# ВАЖНО: `plugin: agent` больше не ставится в воркспейс (ADR-0115). Спека читается
+# только с `PYTHONPATH=labs` - там лежит вендоренная копия `ocrrag_plugin_answerer_agent`.
+# Прод её не монтирует: боевой ответчик - `plain` с `escalate_to: rewrite`.
 # Live answer run with the widened answerer window (`s1-answerer-context-budget`).
 #
 # Identical retrieval to `replay-giga-agent.yaml`; only the answerer stage differs, and

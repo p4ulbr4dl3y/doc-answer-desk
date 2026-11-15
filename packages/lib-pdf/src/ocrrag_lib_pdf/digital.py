@@ -9,8 +9,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
-from ocrrag_core import BBox, Block, BlockType, Page
+from ocrrag_core import BBox, Block, BlockType, Page, Spec
 from ocrrag_lib_layout import reading_order
+from pydantic import Field
 
 _LIGATURE_TABLE: Final[dict[int, str]] = str.maketrans(
     {
@@ -39,6 +40,7 @@ _SECTION_HEADING_RE: Final = re.compile(
 )
 _LIST_START_RE: Final = re.compile(r"^\s*(?:[-•—*]|\d+[.)]|[а-яa-z]\))\s+\S+", re.IGNORECASE)
 _KEEP_OUT_TYPES: Final[frozenset[str]] = frozenset({"header", "footer", "page_number"})
+MAX_GARBLED_RATIO: Final[float] = 0.04
 
 
 @dataclass(frozen=True)
@@ -74,17 +76,37 @@ def normalize_pdf_text(text: str) -> str:
     return "\n".join(ln for ln in lines if ln).strip()
 
 
-def is_garbled_tounicode(text: str) -> bool:
-    """Return True when a PDF text layer exhibits broken `/ToUnicode` / PUA mojibake."""
+class TounicodeDefect(Spec):
+    """Bad `/ToUnicode` characters in a text layer: the measured share and the limit it broke.
+
+    The share is evidence, not a verdict, and the text itself never appears here.
+    """
+
+    chars: int = Field(ge=1)
+    bad_chars: int = Field(ge=0)
+    ratio: float = Field(ge=0, le=1)
+    max_ratio: float = Field(gt=0, le=1)
+
+
+def tounicode_defect(text: str, *, max_ratio: float = MAX_GARBLED_RATIO) -> TounicodeDefect | None:
+    """Broken `/ToUnicode` / PUA evidence with its measured share, or `None` within the limit."""
     non_ws = [ch for ch in text if not ch.isspace()]
     if not non_ws:
-        return False
+        return None
     bad = sum(
         1
         for ch in non_ws
         if ch == "\ufffd" or ("\ue000" <= ch <= "\uf8ff") or ("\x00" <= ch < "\x20") or ch == "\x7f"
     )
-    return (bad / len(non_ws)) > 0.04
+    ratio = bad / len(non_ws)
+    if ratio <= max_ratio:
+        return None
+    return TounicodeDefect(chars=len(non_ws), bad_chars=bad, ratio=ratio, max_ratio=max_ratio)
+
+
+def is_garbled_tounicode(text: str, *, max_ratio: float = MAX_GARBLED_RATIO) -> bool:
+    """Boolean view of `tounicode_defect` for callers that only branch on the verdict."""
+    return tounicode_defect(text, max_ratio=max_ratio) is not None
 
 
 def _clamp_box(

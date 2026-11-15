@@ -10,13 +10,13 @@ options:
   budget: {deadline_s: 3600, stage_deadline_s: 3600}
   chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
   embed: {batch: 16}
-  retrieve: {k: 40, mode: dense}
+  retrieve: {k: 40, mode: dense, rrf_k: 60}
   rerank: {top_n: 40}
 stages:
   - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
-  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: "", chars_per_token: 4.0}}
   - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
-  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks, hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}
   - port: reranker
     plugin: llamacpp
     config: {base_url: "http://127.0.0.1:8090", model: ru-reranker-edge-150m, batch: 8}

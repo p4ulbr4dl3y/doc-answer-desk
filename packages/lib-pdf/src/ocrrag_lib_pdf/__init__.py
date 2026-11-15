@@ -2,17 +2,14 @@
 
 from .completeness import pdf_raster_fractions, raster_coverage_reason
 from .digital import (
+    MAX_GARBLED_RATIO,
     DigitalPageInput,
     DigitalSpan,
+    TounicodeDefect,
     build_digital_pages,
     is_garbled_tounicode,
     normalize_pdf_text,
-)
-from .preprocess import (
-    PreprocessReport,
-    adaptive_dpi,
-    preprocess_png_bytes,
-    preprocess_raster,
+    tounicode_defect,
 )
 from .render import (
     MAX_PDF_PAGES,
@@ -20,6 +17,7 @@ from .render import (
     PdfEncryptedError,
     PdfPageLimitExceeded,
     RenderedPage,
+    adaptive_dpi,
     count_pdf_annotations,
     extract_digital_pdf_pages,
     extract_page_text,
@@ -30,14 +28,15 @@ from .render import (
 )
 
 __all__ = [
+    "MAX_GARBLED_RATIO",
     "MAX_PDF_PAGES",
     "MIN_RENDER_SIDE",
     "DigitalPageInput",
     "DigitalSpan",
     "PdfEncryptedError",
     "PdfPageLimitExceeded",
-    "PreprocessReport",
     "RenderedPage",
+    "TounicodeDefect",
     "adaptive_dpi",
     "build_digital_pages",
     "count_pdf_annotations",
@@ -49,8 +48,7 @@ __all__ = [
     "page_count",
     "page_size",
     "pdf_raster_fractions",
-    "preprocess_png_bytes",
-    "preprocess_raster",
     "raster_coverage_reason",
     "render_page",
+    "tounicode_defect",
 ]

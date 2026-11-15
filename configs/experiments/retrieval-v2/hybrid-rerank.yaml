@@ -21,9 +21,9 @@ options:
   rerank: {top_n: 40}
 stages:
   - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
-  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: "", chars_per_token: 4.0}}
   - {port: embedder, plugin: giga, config: {base_url: "http://[::1]:8098", dim: 1024}}
-  - {port: store, plugin: pgvector, config: {dim: 1024, table: rv2_chunks}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: rv2_chunks, hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}
   - port: reranker
     plugin: llamacpp
     config: {base_url: "http://[::1]:8090", model: ru-reranker-edge-150m, batch: 8}

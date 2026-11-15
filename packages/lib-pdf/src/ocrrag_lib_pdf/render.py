@@ -21,9 +21,36 @@ from ocrrag_lib_storage import image_frames, open_image
 from PIL import Image
 
 from .digital import DigitalPageInput, build_digital_pages
-from .preprocess import adaptive_dpi
 
 PDF_MAGIC = b"%PDF-"
+
+# Compact pages (receipts, A5) at the top of the ramp, A4 and larger at `base_dpi`.
+COMPACT_PAGE_PT: float = 280.0
+FULL_PAGE_PT: float = 540.0
+
+
+def adaptive_dpi(
+    page_size_pts: tuple[float, float],
+    *,
+    base_dpi: int = 200,
+    max_dpi: int = 300,
+    compact_pt: float = COMPACT_PAGE_PT,
+    full_pt: float = FULL_PAGE_PT,
+) -> int:
+    """Scale DPI up for compact pages (A5, receipts, slips) while keeping A4 at `base_dpi`.
+
+    `compact_pt` is where a page gets `max_dpi`, `full_pt` where it is already large enough
+    for `base_dpi`; sizes in between interpolate. A ramp that is not a ramp asks for the
+    configuration to be fixed instead of silently collapsing to `base_dpi`.
+    """
+    if compact_pt >= full_pt:
+        raise ValueError(f"compact_pt ({compact_pt}) must be below full_pt ({full_pt})")
+    longest = max(page_size_pts)
+    if longest <= 0 or longest >= full_pt or max_dpi <= base_dpi:
+        return base_dpi
+    ratio = min(1.0, max(0.0, (full_pt - longest) / (full_pt - compact_pt)))
+    return round(base_dpi + ratio * (max_dpi - base_dpi))
+
 
 # A PDF with more pages than this is refused before the first raster. Ten thousand empty
 # pages are cheap to author and expensive to process: the OCR queue would spend hours on
@@ -76,11 +103,18 @@ def iter_pages(
     dpi: int,
     max_side: int,
     adaptive_dpi_enabled: bool = False,
+    adaptive_dpi_compact_pt: float = COMPACT_PAGE_PT,
+    adaptive_dpi_full_pt: float = FULL_PAGE_PT,
 ) -> Iterator[RenderedPage]:
     """Rasterise each page of a PDF, or each page/frame of an image."""
     if media_type == "application/pdf" or data[:5] == PDF_MAGIC:
         yield from _iter_pdf(
-            data, dpi=dpi, max_side=max_side, adaptive_dpi_enabled=adaptive_dpi_enabled
+            data,
+            dpi=dpi,
+            max_side=max_side,
+            adaptive_dpi_enabled=adaptive_dpi_enabled,
+            adaptive_dpi_compact_pt=adaptive_dpi_compact_pt,
+            adaptive_dpi_full_pt=adaptive_dpi_full_pt,
         )
         return
     if media_type.startswith("image/"):
@@ -100,6 +134,8 @@ def render_page(
     dpi: int,
     max_side: int,
     adaptive_dpi_enabled: bool = False,
+    adaptive_dpi_compact_pt: float = COMPACT_PAGE_PT,
+    adaptive_dpi_full_pt: float = FULL_PAGE_PT,
 ) -> RenderedPage:
     """Rasterise exactly one page, without rendering the pages before it.
 
@@ -114,6 +150,8 @@ def render_page(
             dpi=dpi,
             max_side=max_side,
             adaptive_dpi_enabled=adaptive_dpi_enabled,
+            adaptive_dpi_compact_pt=adaptive_dpi_compact_pt,
+            adaptive_dpi_full_pt=adaptive_dpi_full_pt,
         )
     if media_type.startswith("image/"):
         count = image_frames(data)
@@ -163,6 +201,8 @@ def _render_pdf_page(
     dpi: int,
     max_side: int,
     adaptive_dpi_enabled: bool = False,
+    adaptive_dpi_compact_pt: float = COMPACT_PAGE_PT,
+    adaptive_dpi_full_pt: float = FULL_PAGE_PT,
 ) -> RenderedPage:
     if index < 0:
         raise IndexError(f"a document has no page {index}")
@@ -181,6 +221,8 @@ def _render_pdf_page(
                 dpi=dpi,
                 max_side=max_side,
                 adaptive_dpi_enabled=adaptive_dpi_enabled,
+                adaptive_dpi_compact_pt=adaptive_dpi_compact_pt,
+                adaptive_dpi_full_pt=adaptive_dpi_full_pt,
             )
         except Exception as exc:
             raise OcrFailed(f"cannot render page {index + 1}: {exc}") from exc
@@ -225,6 +267,8 @@ def _rasterise(
     dpi: int,
     max_side: int,
     adaptive_dpi_enabled: bool = False,
+    adaptive_dpi_compact_pt: float = COMPACT_PAGE_PT,
+    adaptive_dpi_full_pt: float = FULL_PAGE_PT,
 ) -> Image.Image:
     # Every call into the engine is serialised, not the whole document: the generator must
     # be able to yield a page and resume later, and a lock held across `yield` would be
@@ -232,7 +276,16 @@ def _rasterise(
     with _engine():
         page = document[index]
         p_size = page.get_size()
-        eff_dpi = adaptive_dpi(p_size, base_dpi=dpi) if adaptive_dpi_enabled else dpi
+        eff_dpi = (
+            adaptive_dpi(
+                p_size,
+                base_dpi=dpi,
+                compact_pt=adaptive_dpi_compact_pt,
+                full_pt=adaptive_dpi_full_pt,
+            )
+            if adaptive_dpi_enabled
+            else dpi
+        )
         scale = _render_scale(p_size, dpi=eff_dpi, max_side=max_side)
         # pypdfium2 5 leaves `scale` unannotated, so a type checker infers `int` from the
         # default; the runtime documents float (dpi / 72).
@@ -247,6 +300,8 @@ def _iter_pdf(
     dpi: int,
     max_side: int,
     adaptive_dpi_enabled: bool = False,
+    adaptive_dpi_compact_pt: float = COMPACT_PAGE_PT,
+    adaptive_dpi_full_pt: float = FULL_PAGE_PT,
 ) -> Iterator[RenderedPage]:
     with _engine():
         document = _open_pdf(data)
@@ -262,6 +317,8 @@ def _iter_pdf(
                     dpi=dpi,
                     max_side=max_side,
                     adaptive_dpi_enabled=adaptive_dpi_enabled,
+                    adaptive_dpi_compact_pt=adaptive_dpi_compact_pt,
+                    adaptive_dpi_full_pt=adaptive_dpi_full_pt,
                 )
             except Exception as exc:
                 raise OcrFailed(f"cannot render page {index + 1}: {exc}") from exc
