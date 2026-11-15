@@ -265,14 +265,23 @@ immutable`: URL адресует хеш источника, номер стра�
 | `GET` | `/v1/sources` | - | `{namespace, connector, location, sources[]}`: `{uri, document_id, title, pages, chunks, size}` |
 | `POST` | `/v1/sources/scan` | - | `{namespace, scanned_at, added[], changed[], unchanged[], missing[]}` |
 | `POST` | `/v1/ingest` | `{paths[], sources[], titles{}}` (`paths`/`sources` - не более одного; пусто - весь корпус; `titles` - названия по адресу из `sources`, ADR-0090) | `202 {job_id, state}` |
-| `GET` | `/v1/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
+| `GET` | `/v1/jobs` | `kind` (необязательно: `upload`, `sources`, `paths`, `corpus`, `reread`, `batch`; неизвестный - `400`) | `{jobs[]}` ингестов этого вызывающего, новые сверху; ход диалога в список не входит |
 | `GET` | `/v1/jobs/stream` | `poll` (0…30, по умолчанию 0.5) | SSE: `snapshot` при подключении, затем `state`, `stage`, `processed` |
-| `GET` | `/v1/jobs/{id}` | - | `{job_id, state, kind, targets[], current, stage, total, processed, error, retry_of, reread_thorough, failures[], units[], created_at, started_at, finished_at, documents[]}` |
+| `GET` | `/v1/jobs/{id}` | - | `{job_id, state, kind, targets[], current, stage, total, processed, error, retry_of, reread_thorough, failures[], units[], created_at, started_at, finished_at, documents[]}`; id хода - `404`, как неизвестный |
 | `POST` | `/v1/jobs/{id}/cancel` | - | `202 {job_id, state, ...}`: `cancelled` или `running` до следующего await |
 | `POST` | `/v1/jobs/{id}/retry` | - | `202 JobStatus` нового job; `409 JobConflict`, если повтор уже идёт или job не повторяем |
 | `DELETE` | `/v1/jobs/{id}/units/{index}` | - | `202 JobStatus`: файл убран из задания; `409 JobConflict`, если он уже прочитан, упал или задание завершено |
 | `PATCH` | `/v1/jobs/{id}/units/{index}` | `{title}` | `JobStatus`: ждущий файл назван (пустая строка — имя файла); `409 JobConflict`, если файл уже не ждёт |
 | `POST` | `/v1/jobs/{id}/units/{index}/retry` | - | `202 JobStatus` нового job из одного файла; `409 JobConflict`, если файл прочитан или задание ещё идёт |
+
+### Очередь — это ингест
+
+`/v1/jobs*` отвечает про документы. Ход диалога тоже durable job (ADR-0117), но его
+поверхность — сам диалог: `/v1/ask/stream` наблюдает за ним, `/v1/ask/stop` (скоуп `ask`)
+останавливает. Поэтому `kind` в DTO очереди не бывает `ask`, id хода на маршрутах выше
+отвечает `404` так же, как неизвестный, а `GET /v1/jobs/stream` шлёт только ингесты
+(ADR-0121). Держатель `ingest` не узнаёт из очереди ни о вопросе, ни о его тексте: `ask`
+остаётся правом на диалог, а не на очередь.
 
 `GET /v1/sources` связывает адрес с документом, который за ним стоит: `document_id` пуст,
 пока индекса нет, и называет документ, как только он появился. `title`, `pages` и
@@ -305,8 +314,10 @@ immutable`: URL адресует хеш источника, номер стра�
 `reread` - не вход `/v1/ingest`, а отдельный роут документа; его задание имеет `kind: reread`.
 `upload` создаётся только `POST /v1/documents`.
 
-Ёмкость очереди ограничена: незавершённых заданий (`queued` и `running`) не больше
-`MAX_PENDING_JOBS = 32` на процесс, считая всех вызывающих. Следующий `POST /v1/ingest`,
+Ёмкость очереди ограничена: незавершённых ингестов (`queued` и `running`) не больше
+`MAX_PENDING_JOBS = 32` на процесс, считая всех вызывающих. У домена хода свой бюджет
+(`MAX_PENDING_TURNS = 16`), и он не вычитается из этого: ожидающий ответ не занимает место
+документа, а документ не занимает его место (ADR-0120). Следующий `POST /v1/ingest`,
 `POST /v1/documents` и `POST /v1/jobs/{id}/retry` получает `429 JobQueueFull` с
 `Retry-After: 30` - до записи байтов и до появления задания в журнале. Один воркер
 обещает *когда*: за пределом глубины очередь не обещает ничего, и честнее отказать, чем
@@ -316,7 +327,7 @@ immutable`: URL адресует хеш источника, номер стра�
 изменении состояния. Журнал хранит единицы работы (`pending`, `running`, `done`,
 `failed`); `total` и `processed` считаются по ним. После рестарта `queued`/`running`
 возвращаются в очередь, `done` и `failed` единицы не повторяются; попыток процесса не
-больше трёх. `MAX_JOBS = 100` ограничивает только завершённую историю. Журнал v1
+больше трёх. Окно завершённой истории (`MAX_INGEST_JOBS = 100`, у хода `MAX_TURN_JOBS`) считается по домену: сто закрытых вопросов не вытесняют историю загрузок, и наоборот. Журнал v1
 читается и мигрирует в памяти (ADR-0037).
 
 `kind` (`upload`, `sources`, `paths`, `corpus`, `reread`) и `targets` описывают цель

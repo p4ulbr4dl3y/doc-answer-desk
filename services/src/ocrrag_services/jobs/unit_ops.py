@@ -20,6 +20,7 @@ from .job_units import takes_title, unit_title
 from .model import (
     TERMINAL_STATES,
     Job,
+    JobDomain,
     JobState,
     JobUnit,
     JobUnitConflict,
@@ -69,7 +70,13 @@ def unit_views(job: Job) -> tuple[UnitView, ...]:
 async def _owned(registry: Any, principal: Principal, job_id: str) -> Job | None:
     principal.require("ingest")
     job: Job | None = await registry.get(job_id)
-    if job is None or (not principal.sees_every_session() and job.subject != principal.subject):
+    if (
+        job is None
+        or job.domain is not JobDomain.ingest
+        or (not principal.sees_every_session() and job.subject != principal.subject)
+    ):
+        # Units belong to a file job: a turn has no files to take back or rename, and the
+        # queue's routes answer an unknown id rather than confirm a question exists.
         return None
     return job
 

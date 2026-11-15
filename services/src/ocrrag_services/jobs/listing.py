@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 
-from .model import MAX_INGEST_JOBS, MAX_TURN_JOBS, Job, JobDomain, JobKind
 from ..principal import Principal
+from .model import MAX_INGEST_JOBS, MAX_TURN_JOBS, Job, JobDomain, JobKind
 from .store import JobLedger
 
 __all__ = ["list_jobs"]

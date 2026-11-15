@@ -4,7 +4,7 @@
 The HTTP schema says what a field *is*; it cannot say which tokens a field may hold when
 that field is a free `str` on the wire (`Block.type`, `AgentStepView.kind`,
 `JobStatus.stage`, `PageReviewView.reasons`), and it does not carry the closed sets that
-live beside it (`JobKind` is a `StrEnum` in `services`, scopes in `services.keys`, the doubt
+live beside it (`IngestKind` is a `StrEnum` in `services`, scopes in `services.keys`, the doubt
 words in `lib-layout`, the upload formats in `lib-storage`). A client that needs those
 tokens today copies them, and the copy is what rots: ADR-0065 moved the provenance list to
 the server exactly because a second client must not re-invent it, and the copy in the
@@ -310,7 +310,7 @@ HEADER = """/**
  *
  * A screen reads this instead of restating a list: a token the server accepts and the web
  * does not know is the difference between a feature and a broken switch, and the OpenAPI
- * schema cannot express it - `JobKind` and `KNOWN_SCOPES` are closed sets in code, and
+ * schema cannot express it - `IngestKind` and `KNOWN_SCOPES` are closed sets in code, and
  * `Block.type` is a free `string` on the stored-page route.
  *
  * Display words are not here. A Russian sentence is the adapter's (`src/lib`); this module
@@ -384,9 +384,9 @@ def render() -> str:
         tokens(CORE_STAGES, "CAPABILITY_PORTS"),
     )
     emit(
-        "JOB_KINDS",
-        "`JobKind` (services): what a job was asked to ingest.",
-        tokens(JOBS_MODEL, "JobKind"),
+        "INGEST_KINDS",
+        "`IngestKind` (services): what a job on the queue can be; a turn is not one of them.",
+        tokens(JOBS_MODEL, "IngestKind"),
     )
     emit(
         "JOB_STATES",

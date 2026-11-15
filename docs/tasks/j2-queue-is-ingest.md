@@ -18,6 +18,11 @@ scope:
   - apps/web/src/api/types.ts
   - apps/web/src/lib/format.ts
   - apps/web/src/lib/format.test.ts
+  - apps/web/src/lib/wire.ts
+  - scripts/export_wire_vocab.py
+  - services/src/ocrrag_services/jobs/registry.py
+  - services/src/ocrrag_services/jobs/unit_ops.py
+  - services/tests/test_jobs_turns.py
   - apps/web/src/lib/jobs.test.ts
 depends_on: [j1-job-domains]
 status: doing

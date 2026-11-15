@@ -233,7 +233,7 @@ async def test_a_cancelled_turn_is_closed_and_the_question_stays_once(tmp_path: 
 
         job = await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="что в акте?")
         await answerer.entered.wait()
-        await registry.cancel(LOCAL_PRINCIPAL, job.id)
+        await registry.cancel_turn(LOCAL_PRINCIPAL, "s1")
         await answerer.left.wait()
         settled = await _settled(registry, job.id)
         tasks.cancel_scope.cancel()
@@ -269,7 +269,7 @@ async def test_a_turn_belongs_to_whoever_asked_it(tmp_path: Path) -> None:
         assert running is not None
         assert running.state is not JobState.cancelled
         assert await registry.turn_for_session(alice, "s1") is not None
-        await registry.cancel(LOCAL_PRINCIPAL, job.id)
+        await registry.cancel_turn(LOCAL_PRINCIPAL, "s1")
         await answerer.left.wait()
         await _settled(registry, job.id)
         tasks.cancel_scope.cancel()
@@ -292,7 +292,7 @@ async def test_a_dialogue_asks_one_question_at_a_time(tmp_path: Path) -> None:
         await answerer.entered.wait()
         with pytest.raises(TurnRunning):
             await registry.submit_turn(LOCAL_PRINCIPAL, session_id="s1", query="второй")
-        await registry.cancel(LOCAL_PRINCIPAL, job.id)
+        await registry.cancel_turn(LOCAL_PRINCIPAL, "s1")
         await answerer.left.wait()
         await _settled(registry, job.id)
         tasks.cancel_scope.cancel()

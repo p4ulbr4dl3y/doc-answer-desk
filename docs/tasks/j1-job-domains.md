@@ -8,6 +8,8 @@ scope:
   - docs/tasks/j1-job-domains.md
   - docs/tasks/README.md
   - services/src/ocrrag_services/jobs/__init__.py
+  - services/src/ocrrag_services/jobs/admission.py
+  - services/src/ocrrag_services/jobs/listing.py
   - services/src/ocrrag_services/jobs/model.py
   - services/src/ocrrag_services/jobs/store.py
   - services/src/ocrrag_services/jobs/pg.py

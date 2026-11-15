@@ -9,11 +9,18 @@ import anyio
 from litestar import get, post
 from litestar.datastructures import State
 from litestar.di import NamedDependency
-from litestar.exceptions import NotFoundException
+from litestar.exceptions import NotFoundException, ValidationException
 from litestar.params import FromPath, JSONBody, Parameter
 from litestar.response import ServerSentEvent, ServerSentEventMessage
 from ocrrag_services import Principal
-from ocrrag_services.jobs import Job, JobRegistry, UnitState, unit_views
+from ocrrag_services.jobs import (
+    IngestKind,
+    Job,
+    JobKind,
+    JobRegistry,
+    UnitState,
+    unit_views,
+)
 
 from ..job_schemas import JobFailure, JobsResponse, JobStatus, JobUnitStatus
 from ..openapi import INGEST_ERRORS, JOB_ERRORS, JOB_LIST_ERRORS, event_stream
@@ -52,9 +59,27 @@ async def ingest(
 
 
 @get("/jobs", responses=JOB_LIST_ERRORS)
-async def jobs(principal: NamedDependency[Principal], state: State) -> JobsResponse:
-    """This caller's jobs, newest first: a client need not remember ids across restarts."""
-    return JobsResponse(jobs=tuple(_job_status(job) for job in await state.jobs.list(principal)))
+async def jobs(
+    principal: NamedDependency[Principal],
+    state: State,
+    kind: Annotated[str | None, Parameter(description="only jobs of this ingest kind")] = None,
+) -> JobsResponse:
+    """This caller's ingests, newest first: a client need not remember ids across restarts.
+
+    The queue is a window over documents, not over the ledger: a turn is a job too, but
+    its surface is the dialogue, so it is not here and `?kind=ask` is not a value (ADR-0121).
+    """
+    listed = await state.jobs.list(principal, kinds=None if kind is None else (_kind_filter(kind),))
+    return JobsResponse(jobs=tuple(_job_status(job) for job in listed))
+
+
+def _kind_filter(kind: str) -> JobKind:
+    """The queue kind named by a client, or a 400: an unknown value is not a filter."""
+    try:
+        wanted = IngestKind(kind)
+    except ValueError:
+        raise ValidationException(detail=f"unknown ingest kind {kind!r}") from None
+    return JobKind(wanted.value)
 
 
 @get(
@@ -71,8 +96,9 @@ async def jobs_stream(
 ) -> ServerSentEvent:
     """The queue as it changes: a snapshot, then `stage`, `processed` or `state`.
 
-    The scope check happens before the stream opens, so a token without `ingest` gets a
-    normal 403 instead of a connection that closes without saying why.
+    It carries the queue, not the ledger: a turn never appears here (ADR-0121). The scope
+    check happens before the stream opens, so a token without `ingest` gets a normal 403
+    instead of a connection that closes without saying why.
     """
     principal.require("ingest")
     return ServerSentEvent(_stream_jobs(state.jobs, principal, poll), headers=SSE_HEADERS)
@@ -89,6 +115,15 @@ async def job_status(
 
 
 def _job_status(job: Job) -> JobStatus:
+    """The queue's view of one job: only an ingest is a queue entry (ADR-0121).
+
+    A turn answers exactly like an unknown id. The dialogue surface is where a question
+    exists, and a different code here would confirm to whoever holds `ingest` that one
+    was asked — the id is not the only thing the answer would leak.
+    """
+    kind = job.ingest_kind
+    if kind is None:
+        raise NotFoundException(detail=f"unknown job {job.id!r}")
     units = tuple(
         JobUnitStatus(
             index=unit.index,
@@ -107,7 +142,7 @@ def _job_status(job: Job) -> JobStatus:
     return JobStatus(
         job_id=job.id,
         state=job.state,
-        kind=job.kind,
+        kind=kind,
         targets=job.targets,
         current=job.current,
         stage=job.stage,
@@ -217,7 +252,7 @@ async def _stream_jobs(
                     name, data = change
                     sent = True
                     yield {"event": name, "data": data}
-        # A job that fell out of `MAX_JOBS` disappears from the list without an event:
+        # A job that fell out of `MAX_INGEST_JOBS` disappears from the list without an event:
         # the snapshot is a window, not a ledger, and the screen already has its result.
         seen = current
         now = anyio.current_time()

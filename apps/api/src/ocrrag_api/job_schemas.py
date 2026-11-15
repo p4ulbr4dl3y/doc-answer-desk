@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ocrrag_services import IngestReport
-from ocrrag_services.jobs import JobKind, JobState, UnitState
+from ocrrag_services.jobs import IngestKind, JobState, UnitState
 
 from .schemas import ApiModel, Title
 
@@ -46,7 +46,8 @@ class JobStatus(ApiModel):
     job_id: str
     state: JobState
     # The goal as data: a client words `upload`/`sources`/`paths`/`corpus` itself.
-    kind: JobKind
+    # `ask` is not a value here: a turn is not a queue entry (ADR-0121).
+    kind: IngestKind
     targets: tuple[str, ...] = ()
     current: str = ""
     # What the pipeline is doing with `current`; a client translates the tokens into words.

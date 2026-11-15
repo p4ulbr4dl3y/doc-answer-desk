@@ -81,6 +81,22 @@ class JobKind(StrEnum):
     ask = "ask"
 
 
+class IngestKind(StrEnum):
+    """The kinds a document job can have: what the queue may name, and nothing else.
+
+    `ask` is deliberately absent. A turn is a job, but it is not a queue entry, and the
+    type that crosses the wire cannot describe one (ADR-0121): the web vocabulary is
+    generated from this enum, so a leak becomes a type error instead of a review comment.
+    """
+
+    upload = "upload"
+    sources = "sources"
+    paths = "paths"
+    corpus = "corpus"
+    reread = "reread"
+    batch = "batch"
+
+
 @dataclass(frozen=True)
 class AskTurn:
     """What a queued turn asks, and where its answer goes.
@@ -289,6 +305,13 @@ class Job:
         it: no units, no `targets`, no retry by file, its own permission to stop.
         """
         return JobDomain.turn if self.turn is not None else JobDomain.ingest
+
+    @property
+    def ingest_kind(self) -> IngestKind | None:
+        """The queue kind of an ingest, or None for a turn: the DTO cannot say `ask`."""
+        if self.turn is not None:
+            return None
+        return IngestKind(self.kind.value)
 
     @property
     def kind(self) -> JobKind:

@@ -228,14 +228,18 @@ class JobRegistry(TurnQueue):
         A queued job is terminal immediately: its worker has not started. A running one is
         interrupted through its own cancel scope, so the OCR request in flight is aborted
         rather than left to finish. Cancelling an already cancelled job is a no-op, while a
-        finished job refuses: the state it reached is the truth.
+        finished job refuses: the state it reached is the truth. A turn is not here: the
+        queue's stop takes the `ingest` scope, a question has its own (ADR-0121).
         """
         principal.require("ingest")
         if self._leases:
             job = await self._ledger.load_one(job_id)
         else:
             job = self._jobs.get(job_id)
-        if job is None or (not principal.sees_every_session() and job.subject != principal.subject):
+        # A turn answers `None` too: an unknown id here, not a 403 (ADR-0121).
+        if job is None or job.domain is not JobDomain.ingest:
+            return None
+        if not principal.sees_every_session() and job.subject != principal.subject:
             return None
         return await self._stop(job)
 
@@ -296,8 +300,10 @@ class JobRegistry(TurnQueue):
             parent = await self._ledger.load_one(job_id)
         else:
             parent = self._jobs.get(job_id)
-        if parent is None or (
-            not principal.sees_every_session() and parent.subject != principal.subject
+        if (
+            parent is None
+            or parent.domain is not JobDomain.ingest
+            or (not principal.sees_every_session() and parent.subject != principal.subject)
         ):
             return None
         if parent.state not in (JobState.failed, JobState.partial, JobState.cancelled):
