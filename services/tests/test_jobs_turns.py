@@ -39,6 +39,7 @@ from ocrrag_services.jobs import (
     TERMINAL_STATES,
     AskTurn,
     Job,
+    JobDomain,
     JobKind,
     JobRegistry,
     JobState,
@@ -633,10 +634,12 @@ class _GatedPruneLedger(FileLedger):
         await super().admit(job, limit, local_pending)
         self.admitted.append(job.id)
 
-    async def forget_overflow(self, max_jobs: int, *, subject: str | None = None) -> list[str]:
+    async def forget_overflow(
+        self, max_jobs: int, *, domain: JobDomain | None = None, subject: str | None = None
+    ) -> list[str]:
         if self.broken:
             raise self.failure
-        return await super().forget_overflow(max_jobs, subject=subject)
+        return await super().forget_overflow(max_jobs, domain=domain, subject=subject)
 
 
 @pytest.mark.parametrize(

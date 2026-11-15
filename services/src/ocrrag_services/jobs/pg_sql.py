@@ -16,7 +16,7 @@ import socket
 from collections.abc import Sequence
 from typing import Any, Final, LiteralString
 
-from .model import Job
+from .model import Job, JobDomain
 from .pg_schema import row_to_job
 
 log = logging.getLogger(__name__)
@@ -25,6 +25,11 @@ log = logging.getLogger(__name__)
 # between replicas (the last-admin rule used the same shape for keys).
 _ADMIT_LOCK: Final[LiteralString] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:jobs:admit'))"
 _PENDING: Final[LiteralString] = "state IN ('queued', 'running')"
+# A row belongs to the turn domain exactly when it carries a turn payload. The question
+# is about the payload because the payload is the journal document both backends share;
+# the explicit `domain` column arrives with journal v6 (ADR-0120 §3, docs/tasks/j4-*).
+_INGEST_ROWS: Final[LiteralString] = "(payload->>'turn') IS NULL"
+_TURN_ROWS: Final[LiteralString] = "(payload->>'turn') IS NOT NULL"
 # What peers asked for, as the row has it now; an absent key leaves the writer's value.
 _KEEP_REQUESTS: Final[LiteralString] = (
     "jsonb_strip_nulls(jsonb_build_object("
@@ -32,6 +37,19 @@ _KEEP_REQUESTS: Final[LiteralString] = (
     " 'skip_requested', payload->'skip_requested',"
     " 'title_requested', payload->'title_requested'))"
 )
+
+
+def domain_clause(domain: JobDomain | None) -> LiteralString:
+    """The row predicate for one domain; no domain means both, so an empty fragment.
+
+    A constant, not a parameter: the SQL text must stay a literal for psycopg, and the
+    only values that can reach here are the two members of `JobDomain`.
+    """
+    if domain is JobDomain.ingest:
+        return _INGEST_ROWS
+    if domain is JobDomain.turn:
+        return _TURN_ROWS
+    return ""
 
 
 def default_node() -> str:

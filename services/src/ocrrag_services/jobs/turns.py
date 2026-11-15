@@ -35,9 +35,10 @@ from ..policy import MAX_FILTER_DOCUMENTS  # noqa: F401 - re-exported for caller
 from ..principal import Principal
 from ..use_cases.checks import check_filter, check_query, check_window
 from .model import (
-    MAX_JOBS,
+    MAX_TURN_JOBS,
     AskTurn,
     Job,
+    JobDomain,
     JobState,
     JobUnit,
     TurnRunning,
@@ -329,7 +330,7 @@ class TurnQueue:
         """
         if self._leases:
             subject = None if principal.sees_every_session() else principal.subject
-            jobs = await self._ledger.list_for(subject, MAX_JOBS)
+            jobs = await self._ledger.list_for(subject, MAX_TURN_JOBS, domain=JobDomain.turn)
         else:
             jobs = tuple(self._jobs.values())
         active = [

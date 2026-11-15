@@ -34,6 +34,7 @@ from .journal import _dump, _load
 from .model import (
     TERMINAL_STATES,
     Job,
+    JobDomain,
     JobQueueFull,
     JobState,
     UnitState,
@@ -133,10 +134,18 @@ class JobLedger(Protocol):
     # queue, so the rule lives with the rows. The file backend keeps that half in
     # `TurnQueue`, because there the process *is* the queue (ADR-0117 §5).
     async def admit(self, job: Job, limit: int, local_pending: int) -> None: ...
-    async def forget_overflow(self, max_jobs: int, *, subject: str | None = None) -> list[str]: ...
-    async def pending_count(self, local_pending: int) -> int: ...
+    # The three window questions are asked per domain: an empty `domain` means "both",
+    # which is what the conformance suite and a cluster-wide sweep want (ADR-0120).
+    async def forget_overflow(
+        self, max_jobs: int, *, domain: JobDomain | None = None, subject: str | None = None
+    ) -> list[str]: ...
+    async def pending_count(
+        self, local_pending: int, *, domain: JobDomain | None = None
+    ) -> int: ...
     async def has_active_retry(self, parent_id: str, local_active: bool) -> bool: ...
-    async def list_for(self, subject: str | None, limit: int) -> tuple[Job, ...]: ...
+    async def list_for(
+        self, subject: str | None, limit: int, *, domain: JobDomain | None = None
+    ) -> tuple[Job, ...]: ...
     async def unsettled_turns(self) -> tuple[Job, ...]: ...
     # Cluster operations; no-ops in the file backend (one process is the queue).
     async def claim_next(
@@ -227,12 +236,16 @@ class FileLedger:
             raise JobQueueFull(f"{limit} jobs are already unfinished; retry later")
         await self.save(job, strict=True)
 
-    async def forget_overflow(self, max_jobs: int, *, subject: str | None = None) -> list[str]:
-        """Same rule as the registry's old prune: per subject, newest `max_jobs` terminal."""
+    async def forget_overflow(
+        self, max_jobs: int, *, domain: JobDomain | None = None, subject: str | None = None
+    ) -> list[str]:
+        """Same rule as the registry's prune: per subject and domain, newest `max_jobs`."""
         jobs = await self.load()
         by_subject: dict[str, list[Job]] = {}
         for job in jobs:
             if subject is not None and job.subject != subject:
+                continue
+            if domain is not None and job.domain is not domain:
                 continue
             if job.state in TERMINAL_STATES:
                 by_subject.setdefault(job.subject, []).append(job)
@@ -245,7 +258,9 @@ class FileLedger:
 
     # --- accounting ----------------------------------------------------------
 
-    async def pending_count(self, local_pending: int) -> int:
+    async def pending_count(self, local_pending: int, *, domain: JobDomain | None = None) -> int:
+        # One process is the whole file queue, so its own count is the answer; the domain
+        # is already baked into it by the caller that counted.
         return local_pending
 
     async def has_active_retry(self, parent_id: str, local_active: bool) -> bool:
@@ -258,9 +273,16 @@ class FileLedger:
             for job in jobs
         )
 
-    async def list_for(self, subject: str | None, limit: int) -> tuple[Job, ...]:
+    async def list_for(
+        self, subject: str | None, limit: int, *, domain: JobDomain | None = None
+    ) -> tuple[Job, ...]:
         jobs = await self.load()
-        owned = [job for job in jobs if subject is None or job.subject == subject]
+        owned = [
+            job
+            for job in jobs
+            if (subject is None or job.subject == subject)
+            and (domain is None or job.domain is domain)
+        ]
         owned.sort(key=lambda job: (job.created_at, job.id), reverse=True)
         return tuple(owned[:limit])
 

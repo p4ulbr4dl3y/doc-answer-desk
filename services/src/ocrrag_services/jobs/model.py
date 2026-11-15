@@ -18,7 +18,12 @@ from ..principal import Principal
 from ..views import IngestReport
 
 # A local client does not need an unbounded history; the newest jobs are the useful ones.
+# The window is counted per domain (ADR-0120 §3): a person who asked two hundred questions
+# has not pushed their documents out of the queue, and vice versa. The two may diverge;
+# keeping one number today is a statement that neither needs its own yet.
 MAX_JOBS = 100
+MAX_INGEST_JOBS = MAX_JOBS
+MAX_TURN_JOBS = MAX_JOBS
 
 
 class JobState(StrEnum):
@@ -45,6 +50,18 @@ class UnitState(StrEnum):
 TERMINAL_STATES: Final[frozenset[JobState]] = frozenset(
     {JobState.done, JobState.partial, JobState.failed, JobState.cancelled}
 )
+
+
+class JobDomain(StrEnum):
+    """Who the work belongs to: an ingest of documents, or one question in a dialogue.
+
+    The domain decides the promises, not the mechanism: both domains share one ledger,
+    one lease and one recovery, while the list, the history window, the admission budget,
+    the lane, the observation and the permission to stop are the domain's own (ADR-0120).
+    """
+
+    ingest = "ingest"
+    turn = "turn"
 
 
 class JobKind(StrEnum):
@@ -264,6 +281,16 @@ class Job:
         return self.principal.subject
 
     @property
+    def domain(self) -> JobDomain:
+        """Which of the two surfaces this job belongs to.
+
+        A turn is a job because the answer must outlive the connection that asked for it
+        (ADR-0117), and everything a file job promises about its files does not apply to
+        it: no units, no `targets`, no retry by file, its own permission to stop.
+        """
+        return JobDomain.turn if self.turn is not None else JobDomain.ingest
+
+    @property
     def kind(self) -> JobKind:
         if self.turn is not None:
             return JobKind.ask
@@ -281,9 +308,13 @@ class Job:
 
     @property
     def targets(self) -> tuple[str, ...]:
-        """The entries the job names, in the vocabulary of its kind."""
+        """The entries the job names, in the vocabulary of its kind.
+
+        Files only: a turn names a question, not a file, and the question is read from
+        `turn.query` by the one surface that may show it (ADR-0120 §1).
+        """
         if self.turn is not None:
-            return (self.turn.query,)
+            return ()
         if self.batch_action:
             if self.batch_labels and len(self.batch_labels) == len(self.batch_ids):
                 return self.batch_labels

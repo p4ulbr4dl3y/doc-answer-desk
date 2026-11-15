@@ -10,12 +10,17 @@ can change without touching them (ADR-0018, ADR-0033, ADR-0117).
 
 from __future__ import annotations
 
+from .admission import MAX_PENDING_JOBS
 from .backend import open_jobs_ledger
 from .journal import JOURNAL_VERSION
 from .model import (
+    MAX_INGEST_JOBS,
+    MAX_JOBS,
+    MAX_TURN_JOBS,
     TERMINAL_STATES,
     AskTurn,
     Job,
+    JobDomain,
     JobKind,
     JobNotCancellable,
     JobNotRetryable,
@@ -30,8 +35,6 @@ from .model import (
 )
 from .registry import (
     MAX_ATTEMPTS,
-    MAX_JOBS,
-    MAX_PENDING_JOBS,
     MAX_PENDING_TURNS,
     JobRegistry,
 )
@@ -43,14 +46,17 @@ __all__ = [
     "DEFAULT_JOBS_ROOT",
     "JOURNAL_VERSION",
     "MAX_ATTEMPTS",
+    "MAX_INGEST_JOBS",
     "MAX_JOBS",
     "MAX_PENDING_JOBS",
     "MAX_PENDING_TURNS",
     "MAX_REPLAY_CHARS",
+    "MAX_TURN_JOBS",
     "TERMINAL_STATES",
     "AskTurn",
     "FileLedger",
     "Job",
+    "JobDomain",
     "JobKind",
     "JobLedger",
     "JobNotCancellable",

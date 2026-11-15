@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, LiteralString
 
 import anyio
 from ocrrag_core import PG_CONNECTION_OPTIONS, ConfigError, TransientError
@@ -34,6 +34,7 @@ from psycopg_pool import AsyncConnectionPool
 from .model import (
     TERMINAL_STATES,
     Job,
+    JobDomain,
     JobQueueFull,
     JobState,
     TurnRunning,
@@ -41,7 +42,14 @@ from .model import (
     _refresh_progress,
 )
 from .pg_schema import _CONNECT_TIMEOUT, apply_jobs_schema_async, jsonb, row_to_job
-from .pg_sql import _ADMIT_LOCK, _KEEP_REQUESTS, _PENDING, _jobs_from_rows, default_node
+from .pg_sql import (
+    _ADMIT_LOCK,
+    _KEEP_REQUESTS,
+    _PENDING,
+    _jobs_from_rows,
+    default_node,
+    domain_clause,
+)
 from .store import reset_interrupted
 
 log = logging.getLogger(__name__)
@@ -125,19 +133,25 @@ class PgJobsLedger:
         except (KeyError, TypeError, ValueError):
             return None
 
-    async def list_for(self, subject: str | None, limit: int) -> tuple[Job, ...]:
+    async def list_for(
+        self, subject: str | None, limit: int, *, domain: JobDomain | None = None
+    ) -> tuple[Job, ...]:
         pool = await self._ready_pool()
-        if subject is None:
-            query = "SELECT payload FROM jobs ORDER BY created_at DESC, id DESC LIMIT %s"
-            params: tuple[Any, ...] = (limit,)
-        else:
-            query = (
-                "SELECT payload FROM jobs WHERE subject = %s"
-                " ORDER BY created_at DESC, id DESC LIMIT %s"
-            )
-            params = (subject, limit)
+        clause = domain_clause(domain)
+        query = "SELECT payload FROM jobs"
+        params: list[Any] = []
+        where: list[LiteralString] = []
+        if subject is not None:
+            where.append("subject = %s")
+            params.append(subject)
+        if clause:
+            where.append(clause)
+        if where:
+            query += " WHERE " + " AND ".join(where)
+        query += " ORDER BY created_at DESC, id DESC LIMIT %s"
+        params.append(limit)
         async with pool.connection() as conn:
-            cur = await conn.execute(query, params)
+            cur = await conn.execute(query, tuple(params))
             rows = await cur.fetchall()
         return _jobs_from_rows(rows)
 
@@ -257,10 +271,14 @@ class PgJobsLedger:
             raise TurnRunning(f"session {job.turn.session_id!r} already has a turn in flight")
         raise TransientError(f"job {job.id} was not admitted")
 
-    async def pending_count(self, local_pending: int) -> int:
+    async def pending_count(self, local_pending: int, *, domain: JobDomain | None = None) -> int:
         pool = await self._ready_pool()
+        clause = domain_clause(domain)
+        query = f"SELECT count(*) AS n FROM jobs WHERE {_PENDING}"
+        if clause:
+            query += f" AND {clause}"
         async with pool.connection() as conn:
-            cur = await conn.execute(f"SELECT count(*) AS n FROM jobs WHERE {_PENDING}")
+            cur = await conn.execute(query)
             return int((await cur.fetchone() or {"n": 0})["n"])
 
     async def has_active_retry(self, parent_id: str, local_active: bool) -> bool:
@@ -273,19 +291,26 @@ class PgJobsLedger:
             row = await cur.fetchone()
             return bool(row and row["active"])
 
-    async def forget_overflow(self, max_jobs: int, *, subject: str | None = None) -> list[str]:
+    async def forget_overflow(
+        self, max_jobs: int, *, domain: JobDomain | None = None, subject: str | None = None
+    ) -> list[str]:
         pool = await self._ready_pool()
+        clause = domain_clause(domain)
+        window: LiteralString = (
+            "DELETE FROM jobs WHERE id IN ("
+            "  SELECT id FROM ("
+            "    SELECT id, row_number() OVER ("
+            "      PARTITION BY subject ORDER BY created_at DESC, id DESC"
+            "    ) AS rn FROM jobs"
+            "    WHERE state = ANY(%s::text[]) AND (%s::text IS NULL OR subject = %s::text)"
+        )
+        if clause:
+            window += f" AND {clause}"
+        window += "  ) ranked WHERE rn > %s) RETURNING id"
         try:
             async with pool.connection() as conn:
                 cur = await conn.execute(
-                    "DELETE FROM jobs WHERE id IN ("
-                    "  SELECT id FROM ("
-                    "    SELECT id, row_number() OVER ("
-                    "      PARTITION BY subject ORDER BY created_at DESC, id DESC"
-                    "    ) AS rn FROM jobs"
-                    "    WHERE state = ANY(%s::text[]) AND (%s::text IS NULL OR subject = %s::text)"
-                    "  ) ranked WHERE rn > %s"
-                    ") RETURNING id",
+                    window,
                     ([s.value for s in TERMINAL_STATES], subject, subject, max_jobs),
                 )
                 rows = await cur.fetchall()

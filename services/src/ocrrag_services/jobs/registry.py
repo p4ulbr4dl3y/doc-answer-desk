@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,13 +25,16 @@ from ..documents import authorize_paths
 from ..policy import MAX_FILTER_DOCUMENTS
 from ..principal import Principal
 from ..service import PipelineService
+from .admission import MAX_PENDING_JOBS, pending_count, prune
 from .batch import validate_batch
 from .cluster import claim_loop, heartbeat, sweep_loop
 from .job_units import checked_titles
+from .listing import list_jobs
 from .model import (
-    MAX_JOBS,
     TERMINAL_STATES,
     Job,
+    JobDomain,
+    JobKind,
     JobNotCancellable,
     JobNotRetryable,
     JobRetryActive,
@@ -58,13 +61,6 @@ log = logging.getLogger(__name__)
 
 # A job interrupted by a restart is retried; a file that kills the process is capped.
 MAX_ATTEMPTS = 3
-# One worker makes a queue a promise about *when*: past this depth it promises nothing.
-MAX_PENDING_JOBS = 32
-
-
-def _pending_count(jobs: Iterable[Job]) -> int:
-    """Unfinished work this node has committed to, whichever caller asked for it."""
-    return sum(1 for job in jobs if job.state in (JobState.queued, JobState.running))
 
 
 class JobRegistry(TurnQueue):
@@ -190,23 +186,22 @@ class JobRegistry(TurnQueue):
         return job
 
     async def _admit(self, job: Job, *, turn: bool = False) -> None:
-        """Accept one unit of work, or refuse because the queue is already long.
+        """Accept one unit of work, or refuse because its domain's queue is already long.
 
-        Admission is one decision against the durable store: file mode counts this
-        process, Postgres counts the cluster and refuses a second turn for a dialogue
-        that is still waiting — the partial unique index is that promise, the local lock
-        only spares a round trip. A turn gets its own headroom on top of the ingest
-        budget: a queue of documents must not silence a person waiting for an answer.
+        File mode counts this process, Postgres counts the cluster and refuses a second
+        turn for a dialogue that is still waiting; the partial unique index is that
+        promise. Each domain has its own budget (ADR-0120 §3), so a queue of documents
+        cannot silence a person waiting for an answer.
 
-        Housekeeping comes after the row is in, and it can fail on its own. The caller is
-        then told the submission failed, so the row must not stay: an admitted job nobody
-        heard about is work with no follower — for a turn, a dialogue that stays busy and
-        a question no one will ever answer.
+        Housekeeping runs after the row is in and can fail on its own. The caller then
+        hears a failure, so the row must not stay: an admitted job nobody heard about is
+        work with no follower.
         """
-        budget = MAX_PENDING_JOBS + (MAX_PENDING_TURNS if turn else 0)
-        await self._ledger.admit(job, budget, _pending_count(self._jobs.values()))
+        budget = MAX_PENDING_TURNS if turn else MAX_PENDING_JOBS
+        domain = JobDomain.turn if turn else JobDomain.ingest
+        await self._ledger.admit(job, budget, pending_count(self._jobs.values(), domain=domain))
         try:
-            await self._prune()
+            await prune(self._ledger, self._jobs)
         except (TransientError, OSError) as exc:
             await self._withdraw(job, exc)
             raise
@@ -328,15 +323,21 @@ class JobRegistry(TurnQueue):
         log.info("retrying ingest job %s as %s", parent.id, child.id)
         return child
 
-    async def list(self, principal: Principal) -> tuple[Job, ...]:
-        """Only this caller's jobs, newest first: an id is not the only secret."""
-        principal.require("ingest")
-        sees_all = principal.sees_every_session()
-        if self._leases:
-            return await self._ledger.list_for(None if sees_all else principal.subject, MAX_JOBS)
-        owned = [job for job in self._jobs.values() if sees_all or job.subject == principal.subject]
-        owned.sort(key=lambda job: (job.created_at, job.id), reverse=True)
-        return tuple(owned[:MAX_JOBS])
+    async def list(
+        self,
+        principal: Principal,
+        *,
+        domain: JobDomain = JobDomain.ingest,
+        kinds: Collection[JobKind] | None = None,
+    ) -> tuple[Job, ...]:
+        """This caller's jobs of one domain, newest first (ADR-0121)."""
+        return await list_jobs(
+            principal,
+            ledger=self._ledger if self._leases else None,
+            local=self._jobs,
+            domain=domain,
+            kinds=kinds,
+        )
 
     async def _run(self, job: Job, *, claimed: bool = False) -> None:
         async with self._lanes[job.turn is not None]:
@@ -453,7 +454,7 @@ class JobRegistry(TurnQueue):
                     log.info("resuming ingest job %s (attempt %d)", job.id, job.attempts + 1)
                     self._tasks.start_soon(self._run, job)
         await self._close_orphan_turns()
-        await self._prune()
+        await prune(self._ledger, self._jobs)
 
     async def _journal(self, job: Job, *, strict: bool = False) -> None:
         """Persist the whole job; `strict` surfaces the failure for admission paths.
@@ -476,12 +477,6 @@ class JobRegistry(TurnQueue):
                 raise LeaseLost(f"job {job.id} is owned by another node now")
             return
         await self._ledger.save(job, strict=strict)
-
-    async def _prune(self) -> None:
-        """Cap finished history; the rule lives in the ledger (per caller, global in pg)."""
-        stale = await self._ledger.forget_overflow(MAX_JOBS)
-        for job_id in stale:
-            self._jobs.pop(job_id, None)
 
     async def _withdraw(self, job: Job, exc: BaseException) -> None:
         """Undo an admission the caller is about to hear failed.

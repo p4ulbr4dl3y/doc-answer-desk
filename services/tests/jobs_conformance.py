@@ -20,6 +20,7 @@ import pytest
 from ocrrag_services.jobs.model import (
     AskTurn,
     Job,
+    JobDomain,
     JobQueueFull,
     JobState,
     JobUnit,
@@ -142,6 +143,26 @@ async def check_job_ledger(ledger: JobLedger, *, run: str) -> None:
     for job_id in stale:
         assert job_id not in remaining
     assert len(remaining) <= 1
+
+    # The window is counted per domain: a caller's turns are not the documents they
+    # pruned, and the two lists never mix (ADR-0120 §3). A domain filter on a ledger that
+    # ignores it would return the other kind here, which is exactly what the queue did.
+    turn_rows = await ledger.list_for(turns, 100, domain=JobDomain.turn)
+    assert {job.id for job in turn_rows} == {asked.id, closed.id, unasked.id}
+    assert await ledger.list_for(turns, 100, domain=JobDomain.ingest) == ()
+    assert await ledger.list_for(run, 100, domain=JobDomain.turn) == ()
+    assert {job.id for job in await ledger.list_for(run, 100, domain=JobDomain.ingest)} == remaining
+    # Pruning one domain leaves the other where it was: the oldest turn is still owed its
+    # ending although every ingest of this caller just left the window.
+    await ledger.forget_overflow(0, domain=JobDomain.ingest, subject=run)
+    assert await ledger.list_for(run, 100, domain=JobDomain.ingest) == ()
+    assert asked.id in {job.id for job in await ledger.unsettled_turns()}
+    await ledger.forget_overflow(0, domain=JobDomain.turn, subject=turns)
+    # The window holds finished work only: the question that has not ended yet stays.
+    assert {job.id for job in await ledger.list_for(turns, 100, domain=JobDomain.turn)} == {
+        unasked.id
+    }
+    assert asked.id not in {job.id for job in await ledger.unsettled_turns()}
 
     # Removal is idempotent and total.
     await ledger.remove(
