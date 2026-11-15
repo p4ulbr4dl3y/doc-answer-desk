@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import type { PageBlock } from '@/api/types'
 import type { FractionRect } from '@/lib/bbox'
 import { BLOCK_TYPE_WORD, BLOCK_TYPES } from '@/lib/corrections'
 import { blockHead, blockReads } from '@/lib/document'
+import type { TableRow } from '@/lib/page-table'
+import { clampInFigure, figurePopoverAnchor } from '@/lib/popover'
 import { editRows } from '@/lib/table-edit'
 import { tableMarkup, withTable } from '@/lib/table-markup'
 
@@ -94,7 +96,13 @@ export function PinnedBlock({
   }, [onClose])
 
   /** The rows of the block's first table, when there is a table to correct as a grid. */
-  const rows = block.type === 'table' && block.tables.length > 0 ? editRows(block.tables[0]!) : null
+  const [rows, setRows] = useState<TableRow[] | null>(() =>
+    block.type === 'table' && block.tables.length > 0 ? editRows(block.tables[0]!) : null,
+  )
+
+  useLayoutEffect(() => {
+    clampInFigure(root.current)
+  }, [block.block_id, rect.x, rect.y, rect.height, rows, confirmDelete])
 
   return (
     <div
@@ -105,14 +113,10 @@ export function PinnedBlock({
       style={{
         // A grid of five columns in a card 320px wide breaks every word in it: a table is
         // corrected in the width a table is read at, and the panel gives it that width.
-        left: rows ? '1%' : `${Math.min(62, Math.max(2, rect.x * 100))}%`,
-        top: `${
-          rect.y > 0.62
-            ? Math.max(2, (rect.y - 0.28) * 100)
-            : Math.min(84, (rect.y + rect.height) * 100 + 1)
-        }%`,
+        ...figurePopoverAnchor(rect, Boolean(rows)),
+        maxHeight: 'calc(100% - 1rem)',
       }}
-      className={`absolute z-30 max-w-[calc(100%-1rem)] rounded-panel border border-rule-strong bg-sheet p-3 text-ink shadow-pop transition-all animate-fade-in ${
+      className={`absolute z-30 max-w-[calc(100%-1rem)] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 text-ink shadow-pop transition-all animate-fade-in ${
         rows ? 'w-[min(100%-1rem,44rem)]' : 'w-80'
       }`}
     >
@@ -153,7 +157,10 @@ export function PinnedBlock({
             <TableEditor
               rows={rows}
               label="Таблица блока"
-              onChange={(next) => setText(withTable(block.text, tableMarkup(next)))}
+              onChange={(next) => {
+                setRows(next)
+                setText(withTable(block.text, tableMarkup(next)))
+              }}
             />
           ) : (
             <textarea

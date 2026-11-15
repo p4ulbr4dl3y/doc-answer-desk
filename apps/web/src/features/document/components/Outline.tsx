@@ -1,5 +1,7 @@
 import type { RefObject } from 'react'
 
+import { useChromeInset } from '@/hooks/useChromeInset'
+
 import {
   OUTLINE_EMPTY,
   OUTLINE_FIELD,
@@ -155,11 +157,15 @@ export function OutlineRail({
   itemRefs: RefObject<(HTMLButtonElement | null)[]>
   more: boolean
 }) {
+  const inset = useChromeInset()
+  const railTop = inset > 0 ? inset + 12 : undefined
+
   return (
     <nav
       aria-label="Содержание"
       /* The rail stands under the tools' strip, not under the masthead: a column whose
          first line is half-hidden behind a sticky band is a column with no heading. */
+      style={railTop ? { top: `${railTop}px` } : undefined}
       className="sticky top-[6.75rem] hidden w-56 shrink-0 self-start xl:block"
     >
       <p className="rule-label mb-2">Содержание</p>
@@ -168,6 +174,7 @@ export function OutlineRail({
           past its own height, and a 366-entry outline is 19 000px. */}
       <ul
         ref={boxRef}
+        style={railTop ? { maxHeight: `calc(100dvh - ${railTop + 88}px)` } : undefined}
         className={`max-h-[calc(100dvh-13rem)] space-y-0.5 overflow-y-auto border-l border-rule ${
           more ? 'scroll-shade' : ''
         }`}

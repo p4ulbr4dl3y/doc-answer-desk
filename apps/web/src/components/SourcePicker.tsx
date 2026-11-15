@@ -91,14 +91,15 @@ export function SourcePicker({
         onChange={setQuery}
       />
 
-      <div className="flex flex-col gap-3 px-4 pb-4 pt-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 pt-3">
         {/* A cut edge says it was cut: the last row of a ninety-seven-file list is not a
             boundary, and a scroll box that hides a row without saying so hides a choice. */}
         <ul
           ref={listRef}
-          // No top rule of its own: the search band above already drew the edge the list
-          // begins at, and two lines a pixel apart read as a seam.
-          className={`max-h-[min(45dvh,24rem)] divide-y divide-rule overflow-y-auto border-b border-rule py-1 ${
+          // No top or bottom rule on the scroller itself: the search band drew the top edge
+          // and the footer row below draws the bottom edge, so `.scroll-shade` never fades
+          // out a hairline.
+          className={`min-h-0 flex-1 divide-y divide-rule overflow-y-auto py-1 ${
             more ? 'scroll-shade' : ''
           }`}
         >
@@ -138,7 +139,7 @@ export function SourcePicker({
           ) : null}
         </ul>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-rule pt-3">
           <Button onClick={onAccept} disabled={selected.length === 0}>
             {`К загрузке (${selected.length})`}
           </Button>

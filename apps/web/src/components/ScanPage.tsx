@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { usePageImage } from '@/api/queries'
 import type { Page, PageBlock } from '@/api/types'
@@ -8,6 +8,7 @@ import { ApiError } from '@/lib/errors'
 import { pageLabel } from '@/lib/format'
 import { BLOCK_TYPE_WORD, BLOCK_TYPES } from '@/lib/corrections'
 import { blockReads } from '@/lib/document'
+import { clampInFigure, figurePopoverAnchor } from '@/lib/popover'
 import { regionBox, type RegionBox } from '@/lib/region'
 
 import { BlockTooltip } from './BlockTooltip'
@@ -150,6 +151,10 @@ export function ScanPage({
 
   const selected = region ? bboxFraction([region.x0, region.y0, region.x1, region.y1], page) : null
 
+  useLayoutEffect(() => {
+    if (selected && !drag) clampInFigure(regionRef.current)
+  }, [selected, drag, regionBusy, regionError])
+
   // The geometry arrives with the page and the raster arrives after it. The page's own shape
   // therefore holds the space the scan will take, so the text beside it is not pushed down
   // the moment the image lands — the box and the image are the same rectangle.
@@ -266,7 +271,7 @@ export function ScanPage({
               className={`pointer-events-none sticky z-10 -mb-13 flex justify-end pr-2 pt-2 md:-mb-10 ${
                 stickyOffset === 'pane'
                   ? 'top-0'
-                  : 'top-[calc(env(safe-area-inset-top)+3rem)] md:top-[6.5rem]'
+                  : 'top-[calc(env(safe-area-inset-top)+4.25rem)] md:top-[6.5rem]'
               }`}
             >
               <button
@@ -354,15 +359,8 @@ export function ScanPage({
               data-region-popover="true"
               onClick={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
-              style={{
-                left: `${Math.min(62, Math.max(2, selected.x * 100))}%`,
-                top: `${
-                  selected.y > 0.62
-                    ? Math.max(2, (selected.y - 0.28) * 100)
-                    : Math.min(84, (selected.y + selected.height) * 100 + 1)
-                }%`,
-              }}
-              className="absolute z-30 w-80 max-w-[calc(100%-1rem)] rounded-panel border border-rule-strong bg-sheet p-3 text-ink shadow-pop transition-all animate-fade-in"
+              style={{ ...figurePopoverAnchor(selected, false), maxHeight: 'calc(100% - 1rem)' }}
+              className="absolute z-30 w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 text-ink shadow-pop transition-all animate-fade-in"
             >
               <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-2">
                 {regionBusy ? (

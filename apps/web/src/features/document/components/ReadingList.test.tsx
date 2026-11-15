@@ -182,7 +182,7 @@ describe('scan bleed fallback', () => {
     expect(container.querySelector('.page-mark')?.className).toContain('max-w-measure')
   })
 
-  it('keeps normal sheet spacing for an empty page', () => {
+  it('renders scan full-bleed for a zero-block page when scan mode is active', () => {
     const { container } = render(
       <ReadingList
         pages={[{ page: PAGE, blocks: [] }]}
@@ -192,7 +192,22 @@ describe('scan bleed fallback', () => {
       />,
       { wrapper: withQuery() },
     )
+    expect(container.querySelector('#page-1')?.className).toContain('page-sheet-scan')
+    expect(container.querySelector('.page-mark')?.className).toContain('max-w-none')
+  })
+
+  it('keeps normal sheet spacing for an empty page in text mode', () => {
+    const { container, getByText } = render(
+      <ReadingList
+        pages={[{ page: PAGE, blocks: [] }]}
+        multiPage
+        editing={makeEditing({ mode: 'text' })}
+        listRef={{ current: null }}
+      />,
+      { wrapper: withQuery() },
+    )
     expect(container.querySelector('#page-1')?.className).not.toContain('page-sheet-scan')
     expect(container.querySelector('.page-mark')?.className).toContain('max-w-measure')
+    expect(getByText(/На этой странице нет распознанного текста/)).toBeInTheDocument()
   })
 })

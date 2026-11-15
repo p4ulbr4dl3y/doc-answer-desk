@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useCopy } from '@/hooks/useCopy'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { useRowClip } from '@/hooks/useRowClip'
+import { useScrollEdges } from '@/hooks/useScrollEdges'
 import type { TableRow } from '@/lib/document'
 import { plural } from '@/lib/format'
 import { firstHitRow } from '@/lib/find'
@@ -103,6 +104,7 @@ export function DocumentTable({
   const clip = useRowClip(bodyRef, `${rows.length}:${expanded}`, CUT_ROWS)
   /** A cut table says so: the last row is not the end of the table. */
   const more = useMoreBelow(scrollerRef, `${rows.length}:${expanded}:${clip}`)
+  const edges = useScrollEdges(scrollerRef, `${rows.length}:${expanded}:${clip}`, rows.length > 0)
   // The rows past the cut are the rows the reader cannot see: counted from the data, not
   // guessed from the box, so the button and the table cannot disagree.
   const hidden = cut ? Math.max(0, body.length - CUT_ROWS) : 0
@@ -207,111 +209,121 @@ export function DocumentTable({
           paragraph is read at, its left edge is the text's own edge, and a table wider than
           the text scrolls inside that box instead of widening it (ADR-0099, ADR-0104). */}
       <div
-        ref={scrollerRef}
-        role="region"
-        aria-label="Таблица"
-        // A box that scrolls and cannot be reached by Tab is a box a keyboard reader cannot
-        // read: the columns past the edge are there and unreachable. `tabIndex` is what
-        // makes the arrow keys move this box instead of the page (aria-label names it).
-        tabIndex={0}
-        onFocus={() => setAim((current) => current ?? { row: 0, cell: 0 })}
-        className={`scroll-x w-full max-w-full overflow-x-auto border border-rule bg-sheet outline-offset-2 ${
-          cut ? 'overflow-y-auto' : ''
-        } ${cut && more ? 'scroll-shade' : ''} ${
-          // A table a search sent the reader to is read in the page, not in a box: the found
-          // row must not sit inside a vertical scroll area inside a page that also scrolls.
-          found ? 'md:max-h-none max-h-none overflow-y-visible' : ''
-        }`}
-        // A clip that ends between two rows, not inside one.
-        style={cut && clip ? { maxHeight: `${clip}px` } : undefined}
-        // A table the reader found by searching is read in the flow of the page: a box that
-        // scrolls sideways and stands 600px tall turns the document's own find into a
-        // scrollbar hunt, and the found row is somewhere inside a scroll area inside a page.
-        data-found={found ? 'true' : undefined}
+        className="scroll-frame relative border border-rule bg-sheet"
+        data-scroll-left={edges.left ? 'true' : undefined}
+        data-scroll-right={edges.right ? 'true' : undefined}
       >
-        {/* boundary-allow: WB03 ADR-0067 */}
-        <table
-          className="numeric w-full border-collapse text-left text-body"
-          data-expanded={expanded ? 'true' : undefined}
+        <div
+          ref={scrollerRef}
+          role="region"
+          aria-label="Таблица"
+          // A box that scrolls and cannot be reached by Tab is a box a keyboard reader cannot
+          // read: the columns past the edge are there and unreachable. `tabIndex` is what
+          // makes the arrow keys move this box instead of the page (aria-label names it).
+          tabIndex={0}
+          onFocus={() => setAim((current) => current ?? { row: 0, cell: 0 })}
+          className={`scroll-x w-full max-w-full overflow-x-auto outline-offset-2 ${
+            cut ? 'overflow-y-auto' : ''
+          } ${cut && more && !edges.left && !edges.right ? 'scroll-shade' : ''} ${
+            // A table a search sent the reader to is read in the page, not in a box: the found
+            // row must not sit inside a vertical scroll area inside a page that also scrolls.
+            found ? 'max-h-none' : ''
+          }`}
+          // A clip that ends between two rows, not inside one.
+          style={cut && clip ? { maxHeight: `${clip}px` } : undefined}
+          // A table the reader found by searching is read in the flow of the page: a box that
+          // scrolls sideways and stands 600px tall turns the document's own find into a
+          // scrollbar hunt, and the found row is somewhere inside a scroll area inside a page.
+          data-found={found ? 'true' : undefined}
         >
-          {/* A table is announced with its name: "таблица" alone is a shape, not a place in
-              the document. The columns come from the header row the reader can see. */}
-          <caption className="sr-only">
-            {`Таблица: ${captionOf(header, body)}${tall ? ', показаны не все строки' : ''}`}
-          </caption>
-          {header ? (
-            <thead className="sticky top-0 z-10 bg-paper">
-              {/* boundary-allow: WB03 ADR-0067 */}
-              <tr>
-                {header.cells.map((cell, index) => {
-                  const column = columnAt(0, index)
-                  return (
-                    <th
-                      key={index}
-                      scope={scopeOf(cell, 0, column) ?? 'col'}
-                      colSpan={cell.colspan}
-                      rowSpan={cell.rowspan}
-                      className={`${headerClass(aligns[column] === 'right')} ${width(column) ?? ''}`}
-                    >
-                      <span className={cellText(cell.text, kinds[column] === 'hug')}>
-                        <Text value={cell.text} query={query} />
-                      </span>
-                    </th>
-                  )
-                })}
-                {/* boundary-allow: WB03 ADR-0067 */}
-              </tr>
-            </thead>
-          ) : null}
-          <tbody ref={bodyRef} className="divide-y divide-rule/70">
-            {body.map((row, rowIndex) => (
-              /* boundary-allow: WB03 ADR-0067 */ <tr
-                key={rowIndex}
-                data-row={anchor ? rowIndex : undefined}
-                // `.row-track` is the row under the pointer, named in `styles.css`: five columns
-                // of numbers under one hairline are read as five lanes, and the eye needs the
-                // row, not the line (ADR-0104). A picked row keeps its own marker instead.
-                className={`align-top ${aim?.row === rowIndex ? 'bg-marker-soft/40' : 'row-track'}`}
-              >
-                {row.cells.map((cell, cellIndex) => {
-                  const column = columnAt((header ? 1 : 0) + rowIndex, cellIndex)
-                  const address = `${rowIndex}-${cellIndex}`
-                  const tagged = aim?.row === rowIndex && aim.cell === cellIndex
-                  const scope = scopeOf(cell, rowIndex + (header ? 1 : 0), column)
-                  const Tag = scope ? 'th' : 'td'
-                  const draw = isTotalRow(row.cells) ? totalClass : numericClass
-                  return (
-                    /* boundary-allow: WB03 ADR-0067 */ <Tag
-                      key={cellIndex}
-                      scope={scope}
-                      colSpan={cell.colspan}
-                      rowSpan={cell.rowspan}
-                      data-cell={address}
-                      // The ring is the picked cell, and it is drawn on the cell itself: a
-                      // button inside the first cell was the old "mode", and it looked like
-                      // an invitation to copy that one cell rather than a place the reader
-                      // could move.
-                      id={`cell-${address}`}
-                      // A tap picks a cell too: on a phone the finger is the cursor, and the
-                      // mode that could only be walked with a keyboard would leave the
-                      // reader tapping the one cell they wanted and getting nothing.
-                      onClick={() => setAim({ row: rowIndex, cell: cellIndex })}
-                      className={`${draw('px-3 py-2', cell.text)} ${width(column) ?? ''} cursor-pointer ${
-                        tagged ? 'outline outline-2 -outline-offset-2 outline-marker' : ''
-                      }`}
-                    >
-                      <span className={cellText(cell.text, kinds[column] === 'hug')}>
-                        <Text value={cell.text} query={query} />
-                      </span>
-                    </Tag>
-                  )
-                })}
-                {/* boundary-allow: WB03 ADR-0067 */}
-              </tr>
-            ))}
-          </tbody>
           {/* boundary-allow: WB03 ADR-0067 */}
-        </table>
+          <table
+            className="numeric w-full border-collapse text-left text-body"
+            data-expanded={expanded ? 'true' : undefined}
+          >
+            {/* A table is announced with its name: "таблица" alone is a shape, not a place in
+                the document. The columns come from the header row the reader can see. */}
+            <caption className="sr-only">
+              {`Таблица: ${captionOf(header, body)}${tall ? ', показаны не все строки' : ''}`}
+            </caption>
+            {header ? (
+              <thead className="sticky top-0 z-10 bg-paper">
+                {/* boundary-allow: WB03 ADR-0067 */}
+                <tr>
+                  {header.cells.map((cell, index) => {
+                    const column = columnAt(0, index)
+                    return (
+                      <th
+                        key={index}
+                        scope={scopeOf(cell, 0, column) ?? 'col'}
+                        colSpan={cell.colspan}
+                        rowSpan={cell.rowspan}
+                        className={`${headerClass(aligns[column] === 'right')} ${width(column) ?? ''}`}
+                      >
+                        <span className={cellText(cell.text, kinds[column] === 'hug')}>
+                          <Text value={cell.text} query={query} />
+                        </span>
+                      </th>
+                    )
+                  })}
+                  {/* boundary-allow: WB03 ADR-0067 */}
+                </tr>
+              </thead>
+            ) : null}
+            <tbody ref={bodyRef}>
+              {body.map((row, rowIndex) => {
+                const total = isTotalRow(row.cells)
+                const draw = total ? totalClass : numericClass
+                return (
+                  /* boundary-allow: WB03 ADR-0067 */ <tr
+                    key={rowIndex}
+                    data-row={anchor ? rowIndex : undefined}
+                    // `.row-track` is the row under the pointer, named in `styles.css`: five columns
+                    // of numbers under one hairline are read as five lanes, and the eye needs the
+                    // row, not the line (ADR-0104). A picked row keeps its own marker instead.
+                    className={`align-top ${aim?.row === rowIndex ? 'bg-marker-soft/40' : 'row-track'}`}
+                  >
+                    {row.cells.map((cell, cellIndex) => {
+                      const column = columnAt((header ? 1 : 0) + rowIndex, cellIndex)
+                      const address = `${rowIndex}-${cellIndex}`
+                      const tagged = aim?.row === rowIndex && aim.cell === cellIndex
+                      const scope = scopeOf(cell, rowIndex + (header ? 1 : 0), column)
+                      const Tag = scope ? 'th' : 'td'
+                      const rule = rowIndex > 0 && !total ? 'border-t border-rule/70 ' : ''
+                      return (
+                        /* boundary-allow: WB03 ADR-0067 */ <Tag
+                          key={cellIndex}
+                          scope={scope}
+                          colSpan={cell.colspan}
+                          rowSpan={cell.rowspan}
+                          data-cell={address}
+                          // The ring is the picked cell, and it is drawn on the cell itself: a
+                          // button inside the first cell was the old "mode", and it looked like
+                          // an invitation to copy that one cell rather than a place the reader
+                          // could move.
+                          id={`cell-${address}`}
+                          // A tap picks a cell too: on a phone the finger is the cursor, and the
+                          // mode that could only be walked with a keyboard would leave the
+                          // reader tapping the one cell they wanted and getting nothing.
+                          onClick={() => setAim({ row: rowIndex, cell: cellIndex })}
+                          className={`${draw(`${rule}px-3 py-2`, cell.text)} ${width(column) ?? ''} cursor-pointer ${
+                            tagged ? 'outline outline-2 -outline-offset-2 outline-marker' : ''
+                          }`}
+                        >
+                          <span className={cellText(cell.text, kinds[column] === 'hug')}>
+                            <Text value={cell.text} query={query} />
+                          </span>
+                        </Tag>
+                      )
+                    })}
+                    {/* boundary-allow: WB03 ADR-0067 */}
+                  </tr>
+                )
+              })}
+            </tbody>
+            {/* boundary-allow: WB03 ADR-0067 */}
+          </table>
+        </div>
       </div>
       {cut ? (
         <div className="mt-2 flex flex-wrap items-center justify-center gap-2">

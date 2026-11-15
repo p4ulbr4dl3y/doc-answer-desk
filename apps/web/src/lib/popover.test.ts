@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { coverOwnCard, panelAnchor, panelShift, roomAround, stickyTopInset } from './popover'
+import {
+  clampInFigure,
+  coverOwnCard,
+  figurePopoverAnchor,
+  panelAnchor,
+  panelShift,
+  roomAround,
+  stickyTopInset,
+  tooltipPosition,
+} from './popover'
 
 /** A box measured in a window of the given height. jsdom has no layout, so it is faked. */
 function box(top: number, bottom: number, windowHeight: number): DOMRect {
@@ -135,5 +144,61 @@ describe('panelShift', () => {
 
   it('says nothing about a panel that has not been measured', () => {
     expect(panelShift(0, 0, 1280)).toBe(0)
+  })
+})
+
+describe('tooltipPosition', () => {
+  it('places the tooltip below and right of the cursor when there is room', () => {
+    expect(
+      tooltipPosition(
+        { x: 100, y: 120 },
+        { width: 200, height: 100 },
+        { width: 1200, height: 900 },
+      ),
+    ).toEqual({ left: 114, top: 134, maxHeight: 884 })
+  })
+
+  it('flips left and up near the bottom-right viewport edge without overflowing', () => {
+    const pos = tooltipPosition(
+      { x: 1180, y: 880 },
+      { width: 220, height: 160 },
+      { width: 1200, height: 900 },
+    )
+    expect(pos.left).toBe(1180 - 220 - 14)
+    expect(pos.top).toBe(880 - 160 - 14)
+    expect(pos.left).toBeGreaterThanOrEqual(8)
+    expect(pos.top).toBeGreaterThanOrEqual(8)
+  })
+})
+
+describe('figurePopoverAnchor', () => {
+  it('clamps narrow popovers horizontally inside the figure width', () => {
+    const style = figurePopoverAnchor({ x: 0.72, y: 0.2, height: 0.1 }, false)
+    expect(style.left).toBe('max(0.5rem, min(72.00%, calc(100% - 20.5rem)))')
+    expect(style.top).toBe('31.00%')
+  })
+
+  it('anchors above with bottom percentage when the region is in the lower half', () => {
+    const style = figurePopoverAnchor({ x: 0.05, y: 0.7, height: 0.1 }, true)
+    expect(style.left).toBe('0.5rem')
+    expect(style.bottom).toBe('31.00%')
+  })
+})
+
+describe('clampInFigure', () => {
+  it('pulls a figure popover inside horizontal and vertical offsetParent bounds', () => {
+    const figure = document.createElement('figure')
+    const el = document.createElement('div')
+    figure.append(el)
+    Object.defineProperty(figure, 'clientWidth', { value: 320, configurable: true })
+    Object.defineProperty(figure, 'clientHeight', { value: 400, configurable: true })
+    Object.defineProperty(el, 'offsetParent', { value: figure, configurable: true })
+    Object.defineProperty(el, 'offsetLeft', { value: 240, configurable: true })
+    Object.defineProperty(el, 'offsetTop', { value: -12, configurable: true })
+    Object.defineProperty(el, 'offsetWidth', { value: 120, configurable: true })
+    Object.defineProperty(el, 'offsetHeight', { value: 200, configurable: true })
+    clampInFigure(el)
+    expect(el.style.left).toBe('192px')
+    expect(el.style.top).toBe('8px')
   })
 })

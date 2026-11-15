@@ -5,6 +5,7 @@ import { plural } from '@/lib/format'
 import { splitHeader } from '@/lib/page-table'
 import { cellColumns, tableSize } from '@/lib/table'
 import { useFitsAsGrid } from '@/hooks/useFitsAsGrid'
+import { useScrollEdges } from '@/hooks/useScrollEdges'
 import { columnAligns, previewColumns, previewPairs, previewTemplate } from '@/lib/table-fit'
 import {
   captionOf,
@@ -28,6 +29,7 @@ import { Text } from './Marker'
  * (ADR-0118, the prototype's `table.t th, table.t td { padding: 6px 6px 6px 0 }`).
  */
 const PREVIEW_CELL = 'border-b border-rule/70 py-1 pr-1.5'
+const PREVIEW_CELL_OPEN = 'py-1 pr-1.5'
 
 /**
  * A table as a reader reads it in a small space: header and rows in a grid, no controls,
@@ -86,6 +88,7 @@ export function TablePreview({
   // The measurement decides the mode. `key` is the content: a different window of rows is a
   // different table, and the width the last one needed says nothing about this one.
   const grid = useFitsAsGrid(box, `${rows.length}:${size.width}`)
+  const edges = useScrollEdges(box, `${rows.length}:${size.width}:${grid}`, grid)
   // The cut applies to records exactly as it applies to the grid: a preview that showed six
   // rows as records and five as a grid would make `max` depend on the width of the box.
   const shownRows = header ? [header, ...shown] : shown
@@ -109,7 +112,9 @@ export function TablePreview({
         aria-label="Таблица"
         tabIndex={0}
         data-mode={grid ? 'grid' : 'pairs'}
-        className="scroll-x max-w-full overflow-x-auto outline-offset-2"
+        data-scroll-left={grid && edges.left ? 'true' : undefined}
+        data-scroll-right={grid && edges.right ? 'true' : undefined}
+        className={`${grid ? 'scroll-x overflow-x-auto ' : ''}max-w-full outline-offset-2`}
       >
         {pairs ? (
           // Records, not cells: one card is one row of the table, its heading as the name.
@@ -149,7 +154,10 @@ export function TablePreview({
             // the words' full width and the whole table is 587 px inside a 554 px box that had
             // 443 px of room for that column (measured). `min-w-full` lets the grid take the
             // box and grow past it only when the numbers alone do not fit.
-            style={{ gridTemplateColumns: previewTemplate(layout) }}
+            style={{
+              gridTemplateColumns:
+                layout.length === 1 ? 'minmax(min-content, 1fr)' : previewTemplate(layout),
+            }}
           >
             {header ? (
               <div role="row" className="contents">
@@ -172,6 +180,10 @@ export function TablePreview({
             ) : null}
             {shown.map((row, rowIndex) => {
               const total = isTotalRow(row.cells)
+              const nextIsTotal =
+                rowIndex + 1 < shown.length && isTotalRow(shown[rowIndex + 1]!.cells)
+              const base =
+                rowIndex === shown.length - 1 || nextIsTotal ? PREVIEW_CELL_OPEN : PREVIEW_CELL
               const draw = total ? totalClass : numericClass
               return (
                 <div key={rowIndex} role="row" className="contents">
@@ -181,7 +193,7 @@ export function TablePreview({
                       <div
                         key={cellIndex}
                         role="cell"
-                        className={`${draw(PREVIEW_CELL, cell.text)} align-top`}
+                        className={`${draw(base, cell.text)} align-top`}
                         style={span(cell.colspan, cell.rowspan)}
                       >
                         <span className={cellText(cell.text, hug(column))}>

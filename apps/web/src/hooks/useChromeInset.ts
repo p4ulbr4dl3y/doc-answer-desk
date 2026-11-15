@@ -16,7 +16,16 @@ export function useChromeInset(): number {
     const measure = () => setInset(stickyTopInset())
     measure()
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
+    if (observer && typeof document !== 'undefined') {
+      for (const node of document.querySelectorAll('header, [data-sticky-chrome="true"]')) {
+        observer.observe(node)
+      }
+    }
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
   }, [])
   return inset
 }

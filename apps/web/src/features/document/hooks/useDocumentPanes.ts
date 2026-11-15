@@ -21,43 +21,20 @@ import {
   type ScrollGuard,
 } from '@/lib/panes'
 import type { DocumentSearch } from '@/lib/search'
-import { PANES_MEDIA, paneHeight, panePull } from '@/lib/split'
-
-const SPLIT_RATIO_KEY = 'ocrrag.split.ratio'
-const MIN_SPLIT = 0.3
-const MAX_SPLIT = 0.7
-
-// Two ratios, because they answer two questions: how much of a phone's height the text gets
-// when the panes are stacked, and how much of a wide screen's width it gets when they stand
-// side by side. A reader who gave the scan most of a monitor did not ask for a sliver of
-// text on the phone.
-const COLUMN_RATIO_KEY = 'ocrrag.split.columns'
-const DEFAULT_SPLIT = 0.6
-const DEFAULT_COLUMNS = 0.5
-
-function readRatio(key: string, fallback: number): number {
-  try {
-    const stored = window.localStorage.getItem(key)
-    const value = stored === null ? Number.NaN : Number(stored)
-    if (Number.isFinite(value) && value >= MIN_SPLIT && value <= MAX_SPLIT) return value
-  } catch {
-    // Private mode or blocked storage: the default ratio still works for this tab.
-  }
-  return fallback
-}
-
-function writeRatio(key: string, value: number): void {
-  try {
-    window.localStorage.setItem(key, String(value))
-  } catch {
-    // The ratio is a preference, not state the document depends on.
-  }
-}
-
-/** 50/50 is the one ratio worth snapping to; every other size is a deliberate drag. */
-function snapToHalf(value: number): number {
-  return Math.abs(value - 0.5) < 0.035 ? 0.5 : value
-}
+import {
+  COLUMN_RATIO_KEY,
+  DEFAULT_COLUMNS,
+  DEFAULT_SPLIT,
+  MAX_SPLIT,
+  MIN_SPLIT,
+  PANES_MEDIA,
+  SPLIT_RATIO_KEY,
+  paneHeight,
+  panePull,
+  readSplitRatio,
+  snapSplitToHalf,
+  writeSplitRatio,
+} from '@/lib/split'
 
 type Axis = 'rows' | 'columns'
 
@@ -98,8 +75,10 @@ export function useDocumentPanes(
   )
   const [paneRoom, setPaneRoom] = useState<number | null>(null)
   const [paneCancel, setPanePull] = useState(0)
-  const [splitRatio, setSplitRatio] = useState(() => readRatio(SPLIT_RATIO_KEY, DEFAULT_SPLIT))
-  const [columnRatio, setColumnRatio] = useState(() => readRatio(COLUMN_RATIO_KEY, DEFAULT_COLUMNS))
+  const [splitRatio, setSplitRatio] = useState(() => readSplitRatio(SPLIT_RATIO_KEY, DEFAULT_SPLIT))
+  const [columnRatio, setColumnRatio] = useState(() =>
+    readSplitRatio(COLUMN_RATIO_KEY, DEFAULT_COLUMNS),
+  )
 
   useLayoutEffect(() => {
     if (!comparing) return
@@ -126,17 +105,31 @@ export function useDocumentPanes(
     measure()
     window.addEventListener('resize', measure)
     query?.addEventListener('change', measure)
+    const observers: ResizeObserver[] = []
+    if (typeof ResizeObserver === 'function' && splitRef.current) {
+      const ro = new ResizeObserver(measure)
+      const parent = splitRef.current.parentElement
+      if (parent) {
+        for (const child of parent.children) {
+          if (child !== splitRef.current) ro.observe(child)
+        }
+      }
+      const main = splitRef.current.closest('main')
+      if (main) ro.observe(main)
+      observers.push(ro)
+    }
     return () => {
       window.removeEventListener('resize', measure)
       query?.removeEventListener('change', measure)
+      for (const ro of observers) ro.disconnect()
     }
   }, [comparing])
 
   // Two ratios, one write: a preference is remembered the moment it is dragged, and writing
   // both is cheaper than knowing which one moved.
   useEffect(() => {
-    writeRatio(SPLIT_RATIO_KEY, splitRatio)
-    writeRatio(COLUMN_RATIO_KEY, columnRatio)
+    writeSplitRatio(SPLIT_RATIO_KEY, splitRatio)
+    writeSplitRatio(COLUMN_RATIO_KEY, columnRatio)
   }, [splitRatio, columnRatio])
 
   useLayoutEffect(() => {
@@ -344,7 +337,7 @@ export function useDocumentPanes(
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
-    setRatio(axis)(snapToHalf)
+    setRatio(axis)(snapSplitToHalf)
     requestAnimationFrame(syncNow)
   }
 

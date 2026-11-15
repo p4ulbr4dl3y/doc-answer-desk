@@ -150,4 +150,12 @@ describe('TablePreview', () => {
     expect(screen.queryByText(/^строка \d+ из \d+$/)).toBeNull()
     expect(screen.queryByText('без заголовков')).toBeNull()
   })
+
+  it('stretches a single-column table to fill its container cleanly', () => {
+    const single: TableRow[] = [row([cell('Раздел', true)], true), row([cell('Пункт первый')])]
+    const { container } = render(<TablePreview rows={single} />)
+    const grid = container.querySelector('[role="table"]') as HTMLElement
+    expect(grid.style.gridTemplateColumns).toBe('minmax(min-content, 1fr)')
+    expect(grid.className).not.toContain('border-rule-strong')
+  })
 })

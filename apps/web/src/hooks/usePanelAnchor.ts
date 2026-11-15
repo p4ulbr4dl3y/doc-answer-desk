@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from 'react'
 import type { RefObject } from 'react'
 
 import type { Panel, PanelSide } from '@/lib/popover'
-import { panelAnchor, roomAround } from '@/lib/popover'
+import { panelAnchor, roomAround, stickyTopInset } from '@/lib/popover'
 
 /**
  * Where a popover hangs: the offset that lines its right edge up with the control that
@@ -35,7 +35,7 @@ export function usePanelAnchor(
       const box = row.getBoundingClientRect()
       setAnchor({
         ...panelAnchor(rect, box, window.innerWidth, ideal),
-        panel: roomAround(rect),
+        panel: roomAround(rect, undefined, stickyTopInset()),
       })
     }
     measure()

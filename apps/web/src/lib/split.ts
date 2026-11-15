@@ -42,3 +42,34 @@ export function paneHeight(topInDocument: number, viewport: number): number {
   if (!Number.isFinite(topInDocument) || !Number.isFinite(viewport)) return PANE_MIN
   return Math.max(PANE_MIN, Math.round(viewport - PANE_FOOT - topInDocument))
 }
+
+export const SPLIT_RATIO_KEY = 'ocrrag.split.ratio'
+export const COLUMN_RATIO_KEY = 'ocrrag.split.columns'
+export const MIN_SPLIT = 0.3
+export const MAX_SPLIT = 0.7
+export const DEFAULT_SPLIT = 0.6
+export const DEFAULT_COLUMNS = 0.5
+
+export function readSplitRatio(key: string, fallback: number): number {
+  try {
+    const stored = window.localStorage.getItem(key)
+    const value = stored === null ? Number.NaN : Number(stored)
+    if (Number.isFinite(value) && value >= MIN_SPLIT && value <= MAX_SPLIT) return value
+  } catch {
+    // Private mode or blocked storage: the default ratio still works for this tab.
+  }
+  return fallback
+}
+
+export function writeSplitRatio(key: string, value: number): void {
+  try {
+    window.localStorage.setItem(key, String(value))
+  } catch {
+    // The ratio is a preference, not state the document depends on.
+  }
+}
+
+/** 50/50 is the one ratio worth snapping to; every other size is a deliberate drag. */
+export function snapSplitToHalf(value: number): number {
+  return Math.abs(value - 0.5) < 0.035 ? 0.5 : value
+}

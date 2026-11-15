@@ -51,7 +51,7 @@ export function BlockRow({
           label={`Тип блока ${position + 1}`}
           // Wide enough for the longest word a type can have — «номер страницы» —
           // so a select never clips the name it was added to make readable.
-          className="w-32 md:w-40"
+          className="w-40 max-w-full"
         />
         <Button
           variant="ghost"

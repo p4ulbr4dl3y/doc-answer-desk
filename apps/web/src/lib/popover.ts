@@ -116,3 +116,76 @@ export function panelShift(left: number, width: number, viewportWidth: number, m
   // left edge and keeps its right side visible, instead of trading one clipped edge for another.
   return over > 0 ? -Math.min(over, wanted) : 0
 }
+
+/**
+ * Clamp a cursor tooltip inside the viewport using its measured box dimensions. Falls back
+ * cleanly before layout measurement (`width === 0` or `height === 0`).
+ */
+export function tooltipPosition(
+  at: { x: number; y: number },
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+  gap = 14,
+  margin = 8,
+): { left: number; top: number; maxHeight: number } {
+  const maxHeight = Math.max(120, viewport.height - margin * 2)
+  const w = size.width
+  const h = Math.min(size.height, maxHeight)
+
+  let left = at.x + gap
+  if (w > 0 && left + w + margin > viewport.width) {
+    const flipped = at.x - gap - w
+    left = flipped >= margin ? flipped : Math.max(margin, viewport.width - w - margin)
+  } else {
+    left = Math.max(margin, left)
+  }
+
+  let top = at.y + gap
+  if (h > 0 && top + h + margin > viewport.height) {
+    const flipped = at.y - gap - h
+    top = flipped >= margin ? flipped : Math.max(margin, viewport.height - h - margin)
+  } else {
+    top = Math.max(margin, top)
+  }
+
+  return { left: Math.round(left), top: Math.round(top), maxHeight }
+}
+
+/**
+ * Compute initial CSS anchor styles for a popover living inside a `<figure>` scan sheet.
+ * Keeps narrow cards inside the figure width using CSS `min`/`max` against `100%` and flips
+ * upward with `bottom` when the block sits in the lower portion of the scan.
+ */
+export function figurePopoverAnchor(
+  rect: { x: number; y: number; height: number },
+  wide: boolean,
+): { left: string; top?: string; bottom?: string } {
+  const leftPct = Math.max(1, Math.min(98, rect.x * 100))
+  const left = wide ? '0.5rem' : `max(0.5rem, min(${leftPct.toFixed(2)}%, calc(100% - 20.5rem)))`
+  const openAbove = rect.y > 0.55
+  if (openAbove) {
+    const bottomPct = Math.max(2, Math.min(96, (1 - rect.y) * 100 + 1))
+    return { left, bottom: `${bottomPct.toFixed(2)}%` }
+  }
+  const topPct = Math.max(2, Math.min(84, (rect.y + rect.height) * 100 + 1))
+  return { left, top: `${topPct.toFixed(2)}%` }
+}
+
+/**
+ * Clamp an already-positioned `<figure>` popover strictly inside its `<figure>` bounds after
+ * layout measurement so tall editors or low blocks never extend past top/bottom/right edges.
+ */
+export function clampInFigure(el: HTMLElement | null, margin = 8): void {
+  const parent = el?.offsetParent as HTMLElement | null
+  if (!el || !parent || !parent.clientWidth || !parent.clientHeight) return
+  if (el.offsetLeft + el.offsetWidth > parent.clientWidth - margin) {
+    el.style.left = `${Math.max(margin, parent.clientWidth - el.offsetWidth - margin)}px`
+  }
+  if (el.offsetTop < margin) {
+    el.style.bottom = ''
+    el.style.top = `${margin}px`
+  } else if (el.offsetTop + el.offsetHeight > parent.clientHeight - margin) {
+    el.style.bottom = ''
+    el.style.top = `${Math.max(margin, parent.clientHeight - el.offsetHeight - margin)}px`
+  }
+}

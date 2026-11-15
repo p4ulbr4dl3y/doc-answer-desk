@@ -210,13 +210,12 @@ export function SessionScreen() {
       {/* The column reaches the window's bottom edge where the composer is
           `sticky` and the dialogue stands beside its index. `self-stretch` and `flex-1`
           fill the full viewport height so the composer sits on the bottom edge without a gap. */}
-      <div className="mx-auto flex w-full min-w-0 max-w-measure flex-1 flex-col gap-6 self-stretch 2xl:order-2">
-        {/* One hairline between the title and the text, not two: where the phone carries a
-            strip, that strip's own edge is the rule, and the header does not draw a second
-            one 66 pixels above it around an empty band. */}
+      <div
+        className={`mx-auto flex w-full min-w-0 max-w-measure flex-1 flex-col gap-6 self-stretch ${showIndex && hasDock ? '2xl:order-2' : ''}`}
+      >
         <div
           ref={headerRef}
-          className={`pb-4 ${showIndex ? 'lg:border-b lg:border-rule' : 'border-b border-rule'}`}
+          className={`pb-4 ${showIndex ? (hasDock ? '2xl:border-b 2xl:border-rule' : 'lg:border-b lg:border-rule') : 'border-b border-rule'}`}
         >
           <SessionHeader
             sessionId={sessionId}
@@ -235,6 +234,7 @@ export function SessionScreen() {
             items={turns.outline}
             title={turns.session?.title ?? 'Диалог'}
             showTitle={titleGone}
+            className={hasDock ? '2xl:hidden' : undefined}
           />
         ) : null}
 
@@ -313,42 +313,37 @@ export function SessionScreen() {
         ) : null}
 
         {/* The composer is pinned above the tab bar on a phone; the spacer lets the last
-            answer scroll clear of it. On a wide screen it is pinned to the bottom edge the
-            same way: reading back through a long answer must not put the field out of reach,
-            and scrolling down to type is a tax on every follow-up question. */}
+            answer scroll clear of it. */}
         {allowed ? (
-          <div
-            aria-hidden="true"
-            className={`md:hidden ${tabs.openCitations.length > 0 ? 'hidden' : ''}`}
-            style={{ height: composerGap }}
-          />
-        ) : null}
-
-        {allowed ? (
-          <div
-            ref={composerRef}
-            className={`composer-dock fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper px-4 pb-2 pt-2 md:sticky md:bottom-0 md:mt-auto md:border-0 md:px-0 md:pb-3 md:pt-3 ${
-              // The source sheet covers the lower half on a phone; an input hidden behind
-              // it is still focusable and reads as a broken control, so it leaves.
-              tabs.openCitations.length > 0 ? 'max-lg:hidden' : ''
-            }`}
-          >
-            <div className="mx-auto w-full max-w-7xl">
-              <Composer
-                value={text}
-                onChange={setText}
-                onSubmit={() => void submit()}
-                pending={ask.pending}
-                onCancel={stop}
-                placeholder="Продолжить диалог…"
-                documents={scope.options}
-                selected={scope.chosen}
-                onAddDocument={scope.addDocument}
-                scopeFull={scope.full}
-                onRemoveDocument={scope.removeDocument}
-              />
+          <>
+            <div
+              aria-hidden="true"
+              className={`md:hidden ${tabs.openCitations.length > 0 ? 'hidden' : ''}`}
+              style={{ height: composerGap }}
+            />
+            <div
+              ref={composerRef}
+              className={`composer-dock fixed inset-x-0 bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper px-4 pb-2 pt-2 md:sticky md:bottom-0 md:mt-auto md:border-0 md:px-0 md:pb-3 md:pt-3 ${
+                tabs.openCitations.length > 0 ? 'max-lg:hidden' : ''
+              }`}
+            >
+              <div className="mx-auto w-full max-w-measure">
+                <Composer
+                  value={text}
+                  onChange={setText}
+                  onSubmit={() => void submit()}
+                  pending={ask.pending}
+                  onCancel={stop}
+                  placeholder="Продолжить диалог…"
+                  documents={scope.options}
+                  selected={scope.chosen}
+                  onAddDocument={scope.addDocument}
+                  scopeFull={scope.full}
+                  onRemoveDocument={scope.removeDocument}
+                />
+              </div>
             </div>
-          </div>
+          </>
         ) : (
           <EmptyState title="Нельзя задавать вопросы">
             Вы можете читать диалог, но не задавать вопросы. Попросите администратора расширить

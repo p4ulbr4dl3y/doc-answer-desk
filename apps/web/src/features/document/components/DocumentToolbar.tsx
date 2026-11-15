@@ -159,7 +159,7 @@ export function DocumentToolbar({
           </span>
         </button>
         {/* `relative` here, so the popovers below hang from this row and not from the masthead. */}
-        <div className="relative flex min-w-0 items-center gap-1">
+        <div className="relative flex min-w-0 flex-1 items-center justify-end gap-1">
           {searchControl}
           {outlineCount > 1 ? (
             <Button
@@ -210,7 +210,7 @@ export function DocumentToolbar({
             />
           ) : null}
           {isEditing && (
-            <div className="hidden items-center gap-1.5 md:flex">
+            <div className={`hidden items-center gap-1.5 ${searchOpen ? 'lg:flex' : 'md:flex'}`}>
               {restoreOrReread}
               {cancelBtn}
               {saveBtn}
@@ -253,7 +253,9 @@ export function DocumentToolbar({
               /* As wide as the form inside it, not as wide as a panel may be: one line
                  («Страница · 1 · из 36») and one act need 200 px, and 320 left a third of
                  the surface empty on both sides of the only thing it holds. */
-              className="absolute top-full z-20 mt-2 w-auto max-w-[calc(100vw-2rem)] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 shadow-pop"
+              className={`absolute z-20 w-auto max-w-[calc(100vw-2rem)] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 shadow-pop ${
+                pagesAnchor.panel.side === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'
+              }`}
             >
               <PageJumpForm current={currentPage} pageCount={pageCount} onSubmit={onGoToPage} />
             </div>
@@ -266,9 +268,9 @@ export function DocumentToolbar({
                 width: outlineAnchor.width,
                 maxHeight: outlineAnchor.panel.size || undefined,
               }}
-              className={`absolute top-full z-20 mt-2 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop ${
-                comparing ? '' : 'xl:hidden'
-              } ${outlinePanelMore ? 'scroll-shade' : ''}`}
+              className={`absolute z-20 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop ${
+                outlineAnchor.panel.side === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'
+              } ${comparing ? '' : 'xl:hidden'} ${outlinePanelMore ? 'scroll-shade' : ''}`}
             >
               <OutlinePanel
                 items={outline}
@@ -286,7 +288,9 @@ export function DocumentToolbar({
       {isEditing ? (
         <div
           data-editing-bar="true"
-          className="mt-2 flex min-w-0 items-center justify-between gap-2 border-t border-rule pt-2 md:hidden"
+          className={`mt-2 flex min-w-0 items-center justify-between gap-2 border-t border-rule pt-2 ${
+            searchOpen ? 'lg:hidden' : 'md:hidden'
+          }`}
         >
           {cancelBtn}
           <div className="flex items-center gap-1.5">

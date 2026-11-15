@@ -78,10 +78,35 @@ export function SearchHitRow({
   // `table_row` is null on an old server, prose, and a table the parser did not split; all
   // three take the old path unchanged (ADR-0118).
   const table = useMemo(() => (hit.table_row ? windowRows(hit.table_row) : []), [hit.table_row])
+  const hasTable = Boolean(hit.table_row && table.length > 0)
   const text = useMemo(
     () => tidyPassage(table.length > 0 ? withoutTableRows(passage) : passage),
     [passage, table.length],
   )
+  // Keep document order when a heading or sentence precedes the `|` table rows in `passage`.
+  const proseFirst = useMemo(() => {
+    if (!hasTable || !text) return false
+    const firstLine = passage.split('\n').find((line) => line.trim() !== '')
+    return Boolean(firstLine && !firstLine.trimStart().startsWith('|'))
+  }, [hasTable, passage, text])
+
+  const tableBlock =
+    hit.table_row && table.length > 0 ? (
+      <div className="relative z-[1] mt-2">
+        <TablePreview
+          rows={table}
+          query={marking}
+          index={hit.table_row.index}
+          total={hit.table_row.total}
+        />
+      </div>
+    ) : null
+
+  const proseBlock = text ? (
+    <p className="prose-text relative z-[1] mt-2 whitespace-pre-line break-words">
+      <Snippet text={text} query={marking} />
+    </p>
+  ) : null
 
   return (
     <li className="row-lift group relative px-4 py-4">
@@ -125,31 +150,8 @@ export function SearchHitRow({
             {file}
           </p>
         ) : null}
-        {hit.table_row && table.length > 0 ? (
-          // The grid is the fragment. A row that prints `| 1 · Сыр · 228` beside it would be
-          // the same evidence in the shape this change removed. The guard is on `table_row`
-          // itself: inside it the window is known to exist, and `index`/`total` come straight
-          // from it without a second null check.
-          <div className="relative z-[1] mt-2">
-            <TablePreview
-              rows={table}
-              query={marking}
-              index={hit.table_row.index}
-              total={hit.table_row.total}
-            />
-          </div>
-        ) : null}
-        {/* `pre-line`, not `normal`: the cleaned fragment keeps a line per table row, and
-            that line is the only thing that says where one row of numbers ends. A wrapped
-            sentence is one line of text and flows as one. */}
-        {text ? (
-          // `relative z-[1]`: the row's link covers the whole row through `::after`, and a
-          // cover takes the pointer before the text under it does. Lifting the paragraph is
-          // what lets a drag select the words instead of starting the document.
-          <p className="prose-text relative z-[1] mt-2 whitespace-pre-line break-words">
-            <Snippet text={text} query={marking} />
-          </p>
-        ) : null}
+        {proseFirst ? proseBlock : tableBlock}
+        {proseFirst ? tableBlock : proseBlock}
         {/* A row of a table is not a sentence, and the divider between its cells is not one
             either: «Наименование · Сумма · Арендная плата · 120 000» read as prose is four
             values in a row with nothing saying which column is which. The label says what

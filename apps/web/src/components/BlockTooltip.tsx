@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { PageBlock } from '@/api/types'
@@ -5,6 +6,7 @@ import { BLOCK_TYPE_WORD } from '@/lib/corrections'
 import { blockHead, blockReads } from '@/lib/document'
 import { plural } from '@/lib/format'
 import { hasHeaderRow, pageTable } from '@/lib/page-table'
+import { tooltipPosition } from '@/lib/popover'
 
 import { BlockReading } from './BlockReading'
 import { TablePreview } from './TablePreview'
@@ -25,13 +27,36 @@ import { TablePreview } from './TablePreview'
  * that is the honest boundary, not a fallback.
  *
  * It hangs on the cursor, not on the block: measured against the window, it opens away from
- * the edge the pointer is near, so it never rides off the screen.
+ * the edge the pointer is near and clamps to the viewport, so it never rides off the screen.
  */
 export function BlockTooltip({ block, at }: { block: PageBlock; at: { x: number; y: number } }) {
-  const windowWidth = typeof window !== 'undefined' ? window.innerWidth : 1024
-  const windowHeight = typeof window !== 'undefined' ? window.innerHeight : 768
-  const toLeft = at.x > windowWidth * 0.65
-  const above = at.y > windowHeight * 0.7
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState(() =>
+    tooltipPosition(
+      at,
+      { width: 0, height: 0 },
+      {
+        width: typeof window !== 'undefined' ? window.innerWidth : 1024,
+        height: typeof window !== 'undefined' ? window.innerHeight : 768,
+      },
+    ),
+  )
+
+  useLayoutEffect(() => {
+    const el = boxRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const next = tooltipPosition(
+      at,
+      { width: rect.width, height: rect.height },
+      { width: window.innerWidth, height: window.innerHeight },
+    )
+    setPos((prev) =>
+      prev.left === next.left && prev.top === next.top && prev.maxHeight === next.maxHeight
+        ? prev
+        : next,
+    )
+  }, [at, block])
 
   // A table is wider than a paragraph: the box has to hold two columns of headings before
   // it wraps them into a word per line.
@@ -45,16 +70,16 @@ export function BlockTooltip({ block, at }: { block: PageBlock; at: { x: number;
 
   return createPortal(
     <div
+      ref={boxRef}
       role="tooltip"
       data-block-tooltip="true"
-      className={`pointer-events-none fixed z-50 ${
-        grid ? 'max-w-[min(92vw,36rem)]' : 'max-w-sm'
+      className={`pointer-events-none fixed z-50 overflow-y-auto ${
+        grid ? 'min-w-[min(88vw,20rem)] max-w-[min(92vw,36rem)]' : 'max-w-sm'
       } rounded-control border border-rule-strong bg-sheet p-2.5 text-caption text-ink shadow-pop transition-opacity duration-75 animate-fade-in`}
       style={{
-        left: toLeft ? undefined : `${at.x + 14}px`,
-        right: toLeft ? `${windowWidth - at.x + 14}px` : undefined,
-        top: above ? undefined : `${at.y + 14}px`,
-        bottom: above ? `${windowHeight - at.y + 14}px` : undefined,
+        left: pos.left,
+        top: pos.top,
+        maxHeight: pos.maxHeight,
       }}
     >
       <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-rule pb-1">

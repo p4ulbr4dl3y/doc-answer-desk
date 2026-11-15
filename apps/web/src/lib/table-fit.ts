@@ -179,7 +179,10 @@ export function previewColumns(
   const kinds = columnKinds(rows, starts, width)
   // The one column of prose takes the surplus, and only up to the width a column of words
   // stays readable at: a bare `1fr` would let one name column eat the whole box and push
-  // every number out of view on a wide screen.
+  // every number out of view on a wide screen. When every column hugs (`<= 16` chars), an
+  // `auto` track lets CSS Grid stretch the slack column (or all columns for a pure-number
+  // grid) to fill `min-w-full` instead of stopping row rules mid-box while keeping the grid's
+  // `min-content` floor intact.
   const slack = slackColumn(rows, starts, width)
   return kinds.map((kind, index) => ({
     kind,
@@ -187,7 +190,9 @@ export function previewColumns(
     // that is the whole number, so it never wraps. `minmax` is the same floor with a ceiling.
     width:
       kind === 'hug'
-        ? 'min-content'
+        ? width > 1 && (index === slack || slack === null)
+          ? 'auto'
+          : 'min-content'
         : index === slack
           ? 'minmax(min-content, 1fr)'
           : `minmax(min-content, ${FLOW_MAX})`,

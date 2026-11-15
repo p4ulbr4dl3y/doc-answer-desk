@@ -84,10 +84,7 @@ export function ReadingList({
         const hasDoubtOrRevision = revision > 0 || reasons.length > 0
         const showMark = (multiPage || hasDoubtOrRevision) && editing.editing !== page.index
         const scanBleed =
-          editing.mode === 'scan' &&
-          editing.scanAvailable &&
-          blocks.length > 0 &&
-          editing.editing !== page.index
+          editing.mode === 'scan' && editing.scanAvailable && editing.editing !== page.index
 
         return (
           <li

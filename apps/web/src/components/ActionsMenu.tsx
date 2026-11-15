@@ -83,9 +83,14 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
     const panel = menuRef.current
     if (!open || !anchor || !panel) return
     const rect = panel.getBoundingClientRect()
-    const shift = panelShift(anchor.right - rect.width, rect.width, anchor.viewport.width)
-    const below = anchor.viewport.height - anchor.bottom - 8
-    const up = rect.height > below && anchor.top - 8 >= rect.height
+    const shift = panelShift(
+      Math.min(anchor.right, anchor.viewport.width - 8) - rect.width,
+      rect.width,
+      anchor.viewport.width,
+    )
+    const below = anchor.viewport.height - anchor.bottom - 12
+    const above = anchor.top - 12
+    const up = rect.height > below && above > below
     if (shift !== place.shift || up !== place.up) setPlace({ shift, up })
   }, [open, anchor, place])
 
@@ -128,7 +133,10 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                   ? { bottom: anchor.viewport.height - anchor.top + 4 }
                   : { top: anchor.bottom + 4 }),
                 right: Math.max(8, anchor.viewport.width - anchor.right),
-                maxHeight: 'calc(100vh - 1rem)',
+                maxHeight: Math.max(
+                  120,
+                  place.up ? anchor.top - 12 : anchor.viewport.height - anchor.bottom - 12,
+                ),
                 ...(place.shift ? { transform: `translateX(${place.shift}px)` } : {}),
               }}
               className="z-40 w-max min-w-44 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop"

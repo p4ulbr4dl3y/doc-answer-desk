@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { createPortal } from 'react-dom'
 
 import { trapTab } from '@/lib/dom'
 
@@ -148,7 +149,7 @@ export function Sheet({
     if (distance > 60 || (distance > 20 && distance / elapsed > 0.5)) dismiss.current()
   }
 
-  return (
+  const node = (
     <>
       {over ? (
         // The page behind a surface the reader did not come from: it stays readable, it just
@@ -157,7 +158,7 @@ export function Sheet({
           key="scrim"
           aria-hidden="true"
           onClick={onDismiss}
-          className="fixed inset-0 z-30 bg-ink/25"
+          className="fixed inset-0 z-40 bg-ink/25"
         />
       ) : null}
       <aside
@@ -170,7 +171,7 @@ export function Sheet({
         aria-label={label}
         style={{ transform: drag > 0 ? `translateY(${drag}px)` : undefined }}
         className={
-          `${drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'} outline-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 z-40 flex max-h-[70dvh] flex-col overflow-hidden rounded-t-panel border border-rule-strong bg-sheet shadow-pop ${PLACE[place]} ${className}` /* design-allow: R6 ADR-0038 */
+          `${drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'} outline-none fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] flex-col overflow-hidden rounded-t-panel border border-rule-strong bg-sheet pb-[env(safe-area-inset-bottom)] shadow-pop lg:pb-0 ${PLACE[place]} ${className}` /* design-allow: R6 ADR-0038 */
         }
       >
         <div
@@ -186,4 +187,9 @@ export function Sheet({
       </aside>
     </>
   )
+
+  // Modal sheets (`< lg` or `place="over"`) portal to `document.body` so they never get
+  // trapped inside a parent route's stacking context below `<nav z-30>` or `<header>`.
+  if (sheet && typeof document !== 'undefined') return createPortal(node, document.body)
+  return node
 }

@@ -27,7 +27,10 @@ export function CellPick({
       aria-label="Выбор ячейки"
       className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-rule bg-sheet px-2 py-1"
     >
-      <p role="status" className="min-w-0 font-mono text-caption text-ink-soft">
+      <p
+        role="status"
+        className="min-w-0 max-w-full break-words font-mono text-caption text-ink-soft"
+      >
         {where}
         {text ? <span className="text-ink"> · {text}</span> : null}
       </p>
