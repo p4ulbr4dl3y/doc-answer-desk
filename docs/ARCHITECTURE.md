@@ -38,6 +38,13 @@ seconds per page. A dialogue turn goes further: `POST /ask/stream` with a sessio
 `kind: ask` job before the first frame and streams a *follower* of it (ADR-0117), so the
 answer outlives the tab and the worker that started it.
 
+The job ledger is one table with two domains (ADR-0120). `ingest` is work over files,
+`turn` is a question being answered (ADR-0117); the domain belongs to the row — the journal
+document states it from version 6 and the table keeps it in a generated column (ADR-0122) —
+so the file queue answers with ingests only (ADR-0121), each domain has its own window,
+admission budget, claim lane and stop route, and neither is a derived view of the other.
+Leases, fencing, recovery and the claim loop stay shared: two domains are not two ledgers.
+
 Identity is not a stage (ADR-0021). `apps/api` authenticates (tokens, secrets, HTTP
 status codes stay there) and produces a `Principal`; `services` authorizes: every use
 case takes the principal as an explicit argument, checks a scope and owns the session

@@ -25,11 +25,12 @@ log = logging.getLogger(__name__)
 # between replicas (the last-admin rule used the same shape for keys).
 _ADMIT_LOCK: Final[LiteralString] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:jobs:admit'))"
 _PENDING: Final[LiteralString] = "state IN ('queued', 'running')"
-# A row belongs to the turn domain exactly when it carries a turn payload. The question
-# is about the payload because the payload is the journal document both backends share;
-# the explicit `domain` column arrives with journal v6 (ADR-0120 §3, docs/tasks/j4-*).
-_INGEST_ROWS: Final[LiteralString] = "(payload->>'turn') IS NULL"
-_TURN_ROWS: Final[LiteralString] = "(payload->>'turn') IS NOT NULL"
+# Which domain a row belongs to is a column since journal v6 (ADR-0122): the table keeps
+# the answer beside the row, so listing one domain is an index lookup instead of a jsonb
+# expression repeated in every statement. The column is generated from the payload, so it
+# cannot drift from the document it describes.
+_INGEST_ROWS: Final[LiteralString] = "domain = 'ingest'"
+_TURN_ROWS: Final[LiteralString] = "domain = 'turn'"
 # What peers asked for, as the row has it now; an absent key leaves the writer's value.
 _KEEP_REQUESTS: Final[LiteralString] = (
     "jsonb_strip_nulls(jsonb_build_object("
@@ -50,6 +51,30 @@ def domain_clause(domain: JobDomain | None) -> LiteralString:
     if domain is JobDomain.turn:
         return _TURN_ROWS
     return ""
+
+
+# Every asked turn whose ending was never written. Not "the newest `MAX_JOBS` rows": a
+# dialogue turn is old news the moment the next document is queued, so one answer that
+# never arrived must be found under a hundred newer jobs (I11, ADR-0120).
+_UNSETTLED_TURNS: Final[LiteralString] = (
+    "SELECT payload FROM jobs WHERE state = ANY(%s::text[]) AND "
+    + _TURN_ROWS
+    + " AND (payload->>'turn_question_seq')::integer > 0"
+    " AND coalesce(payload->>'turn_closed', 'false') <> 'true'"
+    " ORDER BY created_at, id"
+)
+
+
+def lane_domain(turns: bool | None) -> str | None:
+    """The `domain` value a claim lane names, or `None` for "whichever row is older".
+
+    The lane is a flag rather than the domain itself because the cluster has exactly two
+    lanes (ADR-0119 §5); naming it `domain: JobDomain` is the change that waits for a
+    third domain, not a behaviour.
+    """
+    if turns is None:
+        return None
+    return (JobDomain.turn if turns else JobDomain.ingest).value
 
 
 def default_node() -> str:

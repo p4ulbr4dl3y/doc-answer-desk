@@ -18,16 +18,24 @@ from .model import AskTurn, Job, JobState, JobUnit, UnitState
 # Version 3 adds batch intent. Older workers must reject it, not mistake a batch for a
 # whole-corpus ingest. Version 4 adds per-unit requests and the `skipped` unit state: an
 # older worker would read a file its owner took back. Version 5 adds a queued turn: an
-# older worker would read it as an ingest of nothing and fail it (ADR-0117). Versions 1–4
-# remain readable (ADR-0037, ADR-0092).
-JOURNAL_VERSION = 5
-_UNIT_VERSIONS = (2, 3, 4, JOURNAL_VERSION)
-_TURN_VERSION = JOURNAL_VERSION
+# older worker would read it as an ingest of nothing and fail it (ADR-0117). Version 6
+# says what the job is in its own fields — `domain` and `kind` — instead of leaving every
+# reader to infer it from the payload; the inference stays only as the check that the two
+# agree (ADR-0122). Versions 1–5 remain readable (ADR-0037, ADR-0092).
+JOURNAL_VERSION = 6
+_UNIT_VERSIONS = (2, 3, 4, 5, JOURNAL_VERSION)
+_TURN_VERSION = 5
+_DOMAIN_VERSION = 6
 
 
 def _dump(job: Job) -> dict[str, Any]:
     return {
         "version": JOURNAL_VERSION,
+        # What the job is, written down rather than inferred: a reader that has to guess
+        # from the payload is the reader that once listed a question in the document queue
+        # (ADR-0122).
+        "domain": job.domain.value,
+        "kind": job.kind.value,
         "id": job.id,
         "principal": job.principal.model_dump(mode="json"),
         "paths": list(job.paths),
@@ -117,7 +125,7 @@ def _load(payload: dict[str, Any]) -> Job:
         if version in _UNIT_VERSIONS
         else _legacy_units(payload, state)
     )
-    return Job(
+    job = Job(
         id=str(payload["id"]),
         principal=Principal.model_validate(payload["principal"]),
         paths=tuple(str(item) for item in payload.get("paths", [])),
@@ -156,6 +164,22 @@ def _load(payload: dict[str, Any]) -> Job:
         units=units,
         documents=[IngestReport.model_validate(item) for item in payload.get("documents", [])],
     )
+    if version >= _DOMAIN_VERSION:
+        _check_domain(job, payload)
+    return job
+
+
+def _check_domain(job: Job, payload: dict[str, Any]) -> None:
+    """What the document says the job is must be what the job does (ADR-0122).
+
+    A v6 document states `domain` and `kind`; the rest of the payload is still what a
+    worker acts on, so a disagreement is a corrupt row, not a preference. Refusing to
+    read it is what keeps one ledger entry from being a document and a question at once.
+    """
+    declared = (payload.get("domain"), payload.get("kind"))
+    derived = (job.domain.value, job.kind.value)
+    if declared != derived:
+        raise ValueError(f"job {job.id!r} says {declared} but its payload is {derived}")
 
 
 def _load_unit(payload: dict[str, Any]) -> JobUnit:

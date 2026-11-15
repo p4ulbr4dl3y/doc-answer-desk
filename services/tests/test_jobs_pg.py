@@ -33,6 +33,7 @@ from ocrrag_services.jobs.model import (
     TERMINAL_STATES,
     AskTurn,
     Job,
+    JobDomain,
     JobQueueFull,
     JobState,
     JobUnit,
@@ -595,3 +596,67 @@ async def test_two_replicas_admitting_one_dialogue_at_once_let_one_turn_in(
     finally:
         await a.aclose()
         await b.aclose()
+
+
+# --- journal v6: the domain is a column (ADR-0122) -----------------------------
+
+
+def _insert_as_an_old_replica(job: Job) -> None:
+    """Write the row the way a replica still running version 5 does: no `domain`/`kind`."""
+    payload = _dump(job)
+    for field in ("domain", "kind"):
+        payload.pop(field)
+    payload["version"] = 5
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO jobs (id, subject, state, retry_of, created_at, payload)"
+            " VALUES (%s, %s, %s, '', now(), %s)",
+            (job.id, job.subject, job.state.value, json.dumps(payload)),
+        )
+
+
+async def test_a_v5_row_gets_its_domain_from_the_payload(
+    pg_available: bool, ledger: PgJobsLedger
+) -> None:
+    """The columns are computed from the row, so a document older than them still lands.
+
+    The old replica writes no domain at all; a column filled by an `UPDATE` would leave
+    this row invisible to `WHERE domain = 'turn'`, and a `NOT NULL` one would have refused
+    the insert. The reader still gets the same job: the payload is unchanged.
+    """
+    ingest = _job("v6-ingest")
+    turn = _turn("v6-turn", session=f"{ACTOR}-v6")
+    for job in (ingest, turn):
+        _insert_as_an_old_replica(job)
+
+    with psycopg.connect(DSN) as conn:
+        cur = conn.execute(
+            "SELECT id, domain, kind FROM jobs WHERE id = ANY(%s)",
+            ([ingest.id, turn.id],),
+        )
+        columns = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
+
+    assert columns[ingest.id] == ("ingest", "paths")
+    assert columns[turn.id] == ("turn", "ask")
+    # The row is visible to the domain query because of the column, not because of a
+    # backfill that already ran: no `UPDATE` wrote these ids.
+    ids = {job.id for job in await ledger.list_for(ACTOR, 50, domain=JobDomain.turn)}
+    assert turn.id in ids
+    assert ingest.id not in ids
+
+
+async def test_a_v6_row_carries_the_domain_its_writer_named(
+    pg_available: bool, ledger: PgJobsLedger
+) -> None:
+    """A row written by this code says what it is in the payload and in the column."""
+    job = _job("v6-written")
+    job.batch_action = "delete"
+    job.batch_ids = ("doc-1",)
+    await ledger.save(job)
+
+    with psycopg.connect(DSN) as conn:
+        cur = conn.execute("SELECT domain, kind FROM jobs WHERE id = %s", (job.id,))
+        row = cur.fetchone()
+
+    assert row is not None
+    assert (row[0], row[1]) == (job.domain.value, job.kind.value) == ("ingest", "batch")

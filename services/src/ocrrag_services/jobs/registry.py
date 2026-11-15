@@ -12,23 +12,19 @@ lease can no longer write the row, and `MAX_PENDING_JOBS` is counted across the 
 from __future__ import annotations
 
 import logging
-import secrets
 from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import anyio
 from anyio.abc import TaskGroup
-from ocrrag_core import ConfigError, OcrRagError, TransientError
+from ocrrag_core import OcrRagError, TransientError
 
 from ..documents import authorize_paths
-from ..policy import MAX_FILTER_DOCUMENTS
 from ..principal import Principal
 from ..service import PipelineService
 from .admission import MAX_PENDING_JOBS, pending_count, prune
-from .batch import validate_batch
 from .cluster import claim_loop, heartbeat, sweep_loop
-from .job_units import checked_titles
 from .listing import list_jobs
 from .model import (
     TERMINAL_STATES,
@@ -44,15 +40,15 @@ from .model import (
     _fail_running,
     _now,
     _outcome,
-    _refresh_progress,
     _release_running,
     retry_child,
     retry_units,
 )
 from .store import DEFAULT_JOBS_ROOT, FileLedger, JobLedger, LeaseLost, reset_interrupted
+from .submission import new_job
 from .turns import MAX_PENDING_TURNS, TurnQueue, TurnWatch, run_turn
 from .unit_ops import rename_unit, skip_unit
-from .worker import ingest, planned_units
+from .worker import ingest
 
 if TYPE_CHECKING:
     from ..sessions import ChatService
@@ -147,41 +143,23 @@ class JobRegistry(TurnQueue):
         """Authorize at submission and make the job durable before answering 202."""
         principal.require("ingest")
         authorize_paths(principal, paths)
-        if upload_items and (paths or sources or upload_id or reread_id or batch_action):
-            raise ConfigError("an upload batch cannot name other work")
-        if len(upload_items) > MAX_FILTER_DOCUMENTS:
-            raise ConfigError(f"at most {MAX_FILTER_DOCUMENTS} uploads per batch")
-        if upload_id and (paths or sources):
-            raise ConfigError("an upload job cannot also name paths or sources")
-        if reread_id and (paths or sources or upload_id):
-            raise ConfigError("a re-read job names one document and nothing else")
-        validate_batch(
-            batch_action,
-            batch_ids,
-            batch_attrs or {},
-            other=bool(paths or sources or upload_id or upload_items or reread_id),
-        )
-        job = Job(
-            id=secrets.token_hex(6),
-            principal=principal,
-            paths=tuple(paths),
-            sources=tuple(sources),
-            source_titles=checked_titles(sources, source_titles),
+        job = new_job(
+            principal,
+            paths=paths,
+            sources=sources,
+            source_titles=source_titles,
             upload_id=upload_id,
             upload_name=upload_name,
             upload_title=upload_title,
-            upload_items=tuple(upload_items),
+            upload_items=upload_items,
             reread_id=reread_id,
             reread_label=reread_label,
-            reread_thorough=reread_thorough and bool(reread_id),
+            reread_thorough=reread_thorough,
             batch_action=batch_action,
-            batch_ids=tuple(batch_ids),
-            batch_labels=tuple(batch_labels),
-            batch_attrs=dict(batch_attrs or {}),
+            batch_ids=batch_ids,
+            batch_labels=batch_labels,
+            batch_attrs=batch_attrs,
         )
-        job.units = planned_units(job)
-        if job.units:
-            _refresh_progress(job)
         await self._admit(job)
         return job
 

@@ -46,9 +46,11 @@ from .pg_sql import (
     _ADMIT_LOCK,
     _KEEP_REQUESTS,
     _PENDING,
+    _UNSETTLED_TURNS,
     _jobs_from_rows,
     default_node,
     domain_clause,
+    lane_domain,
 )
 from .store import reset_interrupted
 
@@ -166,11 +168,7 @@ class PgJobsLedger:
         pool = await self._ready_pool()
         async with pool.connection() as conn:
             cur = await conn.execute(
-                "SELECT payload FROM jobs WHERE state = ANY(%s::text[])"
-                " AND (payload->>'turn_question_seq')::integer > 0"
-                " AND coalesce(payload->>'turn_closed', 'false') <> 'true'"
-                " ORDER BY created_at, id",
-                ([state.value for state in TERMINAL_STATES],),
+                _UNSETTLED_TURNS, ([state.value for state in TERMINAL_STATES],)
             )
             rows = await cur.fetchall()
         return _jobs_from_rows(rows)
@@ -326,9 +324,9 @@ class PgJobsLedger:
         async with pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 "SELECT id FROM jobs WHERE state = 'queued'"
-                " AND (%s::boolean IS NULL OR (payload->>'turn' IS NOT NULL) = %s::boolean)"
+                " AND (%s::text IS NULL OR domain = %s::text)"
                 " ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
-                (turns, turns),
+                (lane_domain(turns), lane_domain(turns)),
             )
             row = await cur.fetchone()
             if row is None:

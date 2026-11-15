@@ -330,7 +330,7 @@ async def test_requests_survive_the_journal_and_a_restart(tmp_path: Path) -> Non
         ],
     )
     payload = _dump(job)
-    assert payload["version"] == JOURNAL_VERSION == 5
+    assert payload["version"] == JOURNAL_VERSION == 6
     assert _load(json.loads(json.dumps(payload))) == job
     (tmp_path / "cafe02.json").write_text(json.dumps(payload), encoding="utf-8")
 
