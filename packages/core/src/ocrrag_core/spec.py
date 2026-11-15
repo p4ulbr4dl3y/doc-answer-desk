@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import yaml
-from pydantic import Field
+from pydantic import Field, ValidationError
 
+from .errors import ConfigError
 from .stage_kinds import STAGE_KINDS, validate_structure
 from .types import (
     AnswerOptions,
@@ -19,6 +20,8 @@ from .types import (
     Spec,
     StageOptions,
 )
+
+QUALITY_KNOBS: Final = {("retrieve", "rrf_k"), ("rerank", "top_n")}
 
 
 class StageRef(Spec):
@@ -82,9 +85,32 @@ class PipelineSpec(Spec):
         return tuple(stage.port for stage in self.enabled_stages())
 
 
+def _quality_knob_hint(exc: ValidationError) -> str:
+    """Name the quality knob a spec forgot, instead of pydantic's bare "Field required".
+
+    RRF damping and the rerank window have no default in the models on purpose: both move
+    recall and precision, so the number belongs to the spec and its diff.
+    """
+    missing = [
+        ".".join(str(part) for part in error["loc"][-2:])
+        for error in exc.errors()
+        if error["type"] == "missing" and tuple(error["loc"][-2:]) in QUALITY_KNOBS
+    ]
+    if not missing:
+        return ""
+    names = ", ".join(missing)
+    return f"\n{names} is required: a quality parameter, state it in the spec"
+
+
 def load_spec(path: str | Path) -> PipelineSpec:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    spec = PipelineSpec.model_validate(raw)
+    try:
+        spec = PipelineSpec.model_validate(raw)
+    except ValidationError as exc:
+        hint = _quality_knob_hint(exc)
+        if hint:
+            raise ConfigError(f"{path}: {exc}{hint}") from exc
+        raise
     validate_structure(spec)
     return spec
 

@@ -207,11 +207,11 @@ corpus_version: smoke
 options:
   chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
   embed: {batch: 32}
-  retrieve: {k: 5, mode: dense}
+  retrieve: {k: 5, mode: dense, rrf_k: 60}
   rerank: {top_n: 3}
 stages:
   - {port: ocr, plugin: replay}
-  - {port: chunker, plugin: layout}
+  - {port: chunker, plugin: layout, config: {chars_per_token: 4.0}}
   - {port: embedder, plugin: smoke}
   - {port: store, plugin: fake}
   - {port: reranker, plugin: smoke}

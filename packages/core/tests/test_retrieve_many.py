@@ -85,7 +85,7 @@ def _wide_options() -> StageOptions:
     """The production split: 40 candidates retrieved, 8 shown by the rerank window."""
 
     return default_options().model_copy(
-        update={"retrieve": RetrieveOptions(k=40), "rerank": RerankOptions(top_n=8)}
+        update={"retrieve": RetrieveOptions(k=40, rrf_k=60), "rerank": RerankOptions(top_n=8)}
     )
 
 

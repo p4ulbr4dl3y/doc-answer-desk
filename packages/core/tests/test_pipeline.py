@@ -178,13 +178,13 @@ async def test_hybrid_mode_requires_lexical_index():
 
     with pytest.raises(CapabilityMismatch, match="LexicalIndex"):
         await Pipeline.build(
-            make_spec(options=StageOptions(retrieve=RetrieveOptions(k=3, mode="hybrid"))),
+            make_spec(options=StageOptions(retrieve=RetrieveOptions(k=3, mode="hybrid", rrf_k=60))),
             make_registry(store={"fake": DenseOnlyStore}),
         )
 
 
 async def test_hybrid_mode_fuses_dense_and_lexical():
-    spec = make_spec(options=StageOptions(retrieve=RetrieveOptions(k=3, mode="hybrid")))
+    spec = make_spec(options=StageOptions(retrieve=RetrieveOptions(k=3, mode="hybrid", rrf_k=60)))
     pipeline = await Pipeline.build(spec, make_registry())
     try:
         await pipeline.ingest(SourceRef(uri=DOC_URI))
@@ -312,7 +312,7 @@ async def test_ingest_names_the_document_from_its_own_heading():
 
 async def test_ingest_reports_each_stage_it_is_about_to_run():
     """A job can say "распознавание" while OCR is minutes long, without a port change."""
-    pipeline = await Pipeline.build(make_spec(with_contextualizer=True), make_registry())
+    pipeline = await Pipeline.build(make_spec(), make_registry())
     seen: list[IngestEvent] = []
     try:
         await pipeline.ingest_document(SourceRef(uri=DOC_URI), progress=seen.append)
@@ -322,7 +322,6 @@ async def test_ingest_reports_each_stage_it_is_about_to_run():
     assert [event.stage for event in seen] == [
         IngestStage.OCR,
         IngestStage.CHUNKING,
-        IngestStage.CONTEXTUALIZER,
         IngestStage.EMBEDDING,
         IngestStage.INDEXING,
     ]

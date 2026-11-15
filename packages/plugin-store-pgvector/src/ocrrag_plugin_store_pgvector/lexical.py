@@ -7,10 +7,10 @@ Nothing here writes chunks except the one-time `doc_len` backfill for pre-BM25 r
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from ocrrag_core.types import Hit, StoreFilter
-from psycopg import AsyncConnection, sql
+from psycopg import sql
 
 from . import mapping, schema
 
@@ -167,7 +167,27 @@ async def search_lexical(
         ts_stats=ts_stats,
     )
     async with store._connection() as conn, conn.cursor() as cur:
-        await backfill_doc_len(store, conn, ns)
+        # Rows written before BM25 carry `doc_len = -1`; score them, do not guess. The
+        # backfill runs at most once per namespace: after it, every row has a length and
+        # the guard query is a cheap indexed miss. Same analyzer and same `tsv` as the
+        # index, so the number cannot drift from what `ts_stat` reports at query time.
+        await cur.execute(
+            sql.SQL("SELECT 1 FROM {table} WHERE ns = %s AND doc_len < 0 LIMIT 1").format(
+                table=sql.Identifier(schema.table(store))
+            ),
+            (ns,),
+        )
+        if await cur.fetchone() is not None:
+            await cur.execute(
+                _BACKFILL_SQL.format(table=sql.Identifier(schema.table(store))), (ns, ns)
+            )
+            await cur.execute(
+                _REFRESH_LEN_SQL.format(
+                    documents=sql.Identifier(schema.documents_table(store)),
+                    table=sql.Identifier(schema.table(store)),
+                ),
+                (ns,),
+            )
         # Order follows the statement: scope, corpus stats, the `where` clause, BM25
         # weights, the limit of the scored set, then the namespace for the final fetch.
         await cur.execute(
@@ -188,33 +208,6 @@ async def search_lexical(
         )
         rows = await cur.fetchall()
     return [mapping.hit(row, "bm25") for row in rows]
-
-
-async def backfill_doc_len(store: PgVectorStore, conn: AsyncConnection[Any], ns: str) -> None:
-    """Rows written before BM25 carry `doc_len = -1`; score them, do not guess.
-
-    The backfill runs at most once per namespace: after it, every row has a length and
-    the guard query is a cheap indexed miss. Same analyzer and same `tsv` as the index,
-    so the number cannot drift from what `ts_stat` reports at query time.
-    """
-    insert = _BACKFILL_SQL.format(table=sql.Identifier(schema.table(store)))
-    async with conn.cursor() as cur:
-        await cur.execute(
-            sql.SQL("SELECT 1 FROM {table} WHERE ns = %s AND doc_len < 0 LIMIT 1").format(
-                table=sql.Identifier(schema.table(store))
-            ),
-            (ns,),
-        )
-        if await cur.fetchone() is None:
-            return
-        await cur.execute(insert, (ns, ns))
-        await cur.execute(
-            _REFRESH_LEN_SQL.format(
-                documents=sql.Identifier(schema.documents_table(store)),
-                table=sql.Identifier(schema.table(store)),
-            ),
-            (ns,),
-        )
 
 
 async def count_lexical(store: PgVectorStore, ns: str) -> int:

@@ -380,7 +380,27 @@ async def install_schema(store: PgVectorStore) -> None:
         for statement in ddl:
             async with conn.cursor() as cur:
                 await cur.execute(statement)
-    actual = await column_dim(store)
+    # The column type is the only truth about the embedding space: a table created at
+    # another dim keeps accepting rows of the wrong width.
+    dim_stmt = sql.SQL(
+        """
+        SELECT format_type(a.atttypid, a.atttypmod)
+        FROM pg_attribute AS a
+        JOIN pg_class AS c ON c.oid = a.attrelid
+        JOIN pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE c.relname = %s
+          AND n.nspname = current_schema()
+          AND a.attname = 'embedding'
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+        """
+    )
+    async with store._connection() as conn, conn.cursor() as cur:
+        await cur.execute(dim_stmt, (table(store),))
+        row = await cur.fetchone()
+    stored = row[0] if row is not None and isinstance(row[0], str) else None
+    dim_match = _DIM_RE.match(stored) if stored is not None else None
+    actual = int(dim_match["dim"]) if dim_match else None
     if actual != settings.dim:
         raise StoreUnavailable(
             f"pgvector: table {settings.table!r} stores vector({actual}) but store.dim="
@@ -406,26 +426,3 @@ async def has_column(store: PgVectorStore, name: str, *, table: str | None = Non
     async with store._connection() as conn, conn.cursor() as cur:
         await cur.execute(stmt, (resolved, name))
         return await cur.fetchone() is not None
-
-
-async def column_dim(store: PgVectorStore) -> int | None:
-    stmt = sql.SQL(
-        """
-        SELECT format_type(a.atttypid, a.atttypmod)
-        FROM pg_attribute AS a
-        JOIN pg_class AS c ON c.oid = a.attrelid
-        JOIN pg_namespace AS n ON n.oid = c.relnamespace
-        WHERE c.relname = %s
-          AND n.nspname = current_schema()
-          AND a.attname = 'embedding'
-          AND a.attnum > 0
-          AND NOT a.attisdropped
-        """
-    )
-    async with store._connection() as conn, conn.cursor() as cur:
-        await cur.execute(stmt, (table(store),))
-        row = await cur.fetchone()
-    if row is None or not isinstance(row[0], str):
-        return None
-    match = _DIM_RE.match(row[0])
-    return int(match["dim"]) if match else None

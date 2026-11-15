@@ -24,6 +24,8 @@ from psycopg import sql
 
 DIM = 8
 DSN = os.environ.get("OCRAG_PGVECTOR_DSN", LOCAL_DSN)
+# The retrieval knobs a production spec states; a test store runs on the measured ones.
+KNOBS: dict[str, float] = {"hnsw_ef_search": 40, "bm25_k1": 1.2, "bm25_b": 0.75}
 # Tests own a table per session: a developer database may already hold `chunks` at another
 # `dim`, and tests must not read, write or depend on that data.
 TABLE = f"it_{uuid.uuid4().hex[:12]}"
@@ -89,7 +91,7 @@ async def make_store(dim: int = DIM, **overrides: Any) -> PgVectorStore:
     _require_postgres()
     overrides.setdefault("table", TABLE)
     plugin = PgVectorStore()
-    settings = PgVectorSettings(dsn=DSN, dim=dim, **overrides)
+    settings = PgVectorSettings(dsn=DSN, dim=dim, **{**KNOBS, **overrides})
     try:
         await plugin.setup(settings, MappingProxyType({}))
     except StoreUnavailable:

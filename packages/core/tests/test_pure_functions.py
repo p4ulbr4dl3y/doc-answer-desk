@@ -48,17 +48,17 @@ def test_rrf_is_scale_free():
     """A BM25 score of 12.3 must not dominate a cosine of 0.81."""
     big = [hit("a:1", score=12.3), hit("a:2", score=0.5)]
     small = [hit("a:3", score=0.81), hit("a:1", score=0.3)]
-    fused = reciprocal_rank_fusion([big, small])
+    fused = reciprocal_rank_fusion([big, small], k=60)
     assert fused[0].chunk.id == "a:1"
 
 
 def test_rrf_weights_and_validation():
     dense = [hit("a:1")]
     lexical = [hit("a:2")]
-    weighted = reciprocal_rank_fusion([dense, lexical], weights=[1.0, 0.0])
+    weighted = reciprocal_rank_fusion([dense, lexical], k=60, weights=[1.0, 0.0])
     assert weighted[0].chunk.id == "a:1"
     with pytest.raises(ValueError, match="weights"):
-        reciprocal_rank_fusion([dense], weights=[1.0, 1.0])
+        reciprocal_rank_fusion([dense], k=60, weights=[1.0, 1.0])
     with pytest.raises(ValueError, match="rrf k"):
         reciprocal_rank_fusion([dense], k=0)
 

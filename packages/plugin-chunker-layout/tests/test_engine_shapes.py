@@ -27,7 +27,7 @@ def _document(pages: list[Page]) -> Document:
 
 async def _chunks(doc: Document, max_tokens: int) -> list:
     chunker = LayoutChunker()
-    await chunker.setup(LayoutSettings(), {})
+    await chunker.setup(LayoutSettings(chars_per_token=4.0), {})
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=max_tokens, overlap=0, min_tokens=0))
     await chunker.aclose()
     return chunks

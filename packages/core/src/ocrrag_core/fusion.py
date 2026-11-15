@@ -14,10 +14,13 @@ from .types import Hit
 def reciprocal_rank_fusion(
     rankings: Sequence[Sequence[Hit]],
     *,
-    k: int = 60,
+    k: int,
     weights: Sequence[float] | None = None,
 ) -> list[Hit]:
     """Merge ranked lists by reciprocal rank: score += w / (k + rank).
+
+    `k` is required: the damping constant is a quality knob, so the caller names it
+    (`retrieve.rrf_k` in the spec) instead of inheriting a number from this module.
 
     Robust to incomparable score scales: a BM25 score of 12.3 and a cosine of 0.81
     never need to be normalised against each other.

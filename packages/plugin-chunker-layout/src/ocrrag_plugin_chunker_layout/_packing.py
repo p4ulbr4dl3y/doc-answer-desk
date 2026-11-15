@@ -31,19 +31,26 @@ class _Unit:
         return self.kind == "table"
 
 
-def _tail(units: Sequence[_Unit], overlap: int) -> list[_Unit]:
-    """Trailing whole blocks that fit into `overlap` tokens: the seed of the next chunk."""
+def _tail(units: Sequence[_Unit], overlap: int) -> tuple[list[_Unit], int]:
+    """Trailing whole blocks that fit into `overlap` tokens, plus the count of short boundaries.
+
+    Only whole blocks are carried, and a table or an already-split block is never cut for the
+    sake of overlap, so the seed can be shorter than `overlap`. The second element is `1` when a
+    trailing block was left out, `0` when the whole overlap was carried; the caller sums it into
+    a per-document counter, so a partial overlap is reported instead of happening silently.
+    """
     if overlap <= 0:
-        return []
+        return [], 0
     tail: list[_Unit] = []
     total = 0
     for unit in reversed(units):
         if unit.is_table or unit.parts > 1 or total + unit.tokens > overlap:
-            break
+            tail.reverse()
+            return tail, 1
         tail.append(unit)
         total += unit.tokens
     tail.reverse()
-    return tail
+    return tail, 0
 
 
 def _merge_short_groups(
@@ -139,7 +146,7 @@ def _split_unit(
     unit: _Unit,
     budget: int,
     counter: _Counter,
-    chars_per_token: float,
+    chars_per_token: float | None,
     max_chars: int = 0,
     *,
     one_row: bool = False,

@@ -10,7 +10,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from conftest import DSN, TABLE, drop_tables
+from conftest import DSN, KNOBS, TABLE, drop_tables
 from ocrrag_core.conformance.store import check_store, seed_document, seed_items
 from ocrrag_core.errors import StoreUnavailable
 from ocrrag_core.types import ChunkVec, StoreFilter
@@ -94,7 +94,7 @@ async def test_stats_counters_migrate_from_old_schema(pg_available: bool) -> Non
             )
 
         plugin = PgVectorStore()
-        settings = PgVectorSettings(dsn=DSN, dim=dim, table=table)
+        settings = PgVectorSettings(dsn=DSN, dim=dim, table=table, **KNOBS)
         await plugin.setup(settings, MappingProxyType({}))
         try:
             stats = await plugin.document_stats("ns")
@@ -255,7 +255,9 @@ async def test_setup_is_idempotent_and_namespaces_are_isolated(
 ) -> None:
     await store.upsert(ns, seed_items("doc-a", 2, DIM))
     again = PgVectorStore()
-    await again.setup(PgVectorSettings(dsn=DSN, dim=DIM, table=TABLE), MappingProxyType({}))
+    await again.setup(
+        PgVectorSettings(dsn=DSN, dim=DIM, table=TABLE, **KNOBS), MappingProxyType({})
+    )
     try:
         assert await again.count(ns) == 2, "re-running setup lost data"
         assert await again.count(f"{ns}_other") == 0, "namespaces are not isolated"
@@ -265,7 +267,7 @@ async def test_setup_is_idempotent_and_namespaces_are_isolated(
 
 async def test_dim_mismatch_raises_store_unavailable(store: PgVectorStore) -> None:
     wrong = PgVectorStore()
-    settings = PgVectorSettings(dsn=DSN, dim=DIM + 1, table=TABLE)
+    settings = PgVectorSettings(dsn=DSN, dim=DIM + 1, table=TABLE, **KNOBS)
     with pytest.raises(StoreUnavailable, match=r"store\.dim"):
         await wrong.setup(settings, MappingProxyType({}))
     await wrong.aclose()
@@ -273,7 +275,9 @@ async def test_dim_mismatch_raises_store_unavailable(store: PgVectorStore) -> No
 
 async def test_aclose_closes_pool(store: PgVectorStore, ns: str) -> None:
     plugin = PgVectorStore()
-    await plugin.setup(PgVectorSettings(dsn=DSN, dim=DIM, table=TABLE), MappingProxyType({}))
+    await plugin.setup(
+        PgVectorSettings(dsn=DSN, dim=DIM, table=TABLE, **KNOBS), MappingProxyType({})
+    )
     await plugin.aclose()
     with pytest.raises(StoreUnavailable, match=r"not set up"):
         await plugin.count(ns)

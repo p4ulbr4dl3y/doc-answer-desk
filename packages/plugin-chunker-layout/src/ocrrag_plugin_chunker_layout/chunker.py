@@ -20,7 +20,7 @@ from ocrrag_lib_layout import DEFAULT_GAP_RATIO
 from ocrrag_lib_layout import reading_order as geometric_order
 from pydantic import BaseModel, ConfigDict, Field
 
-from ._counter import _Counter, _load_tokenizer
+from ._counter import _Counter, _counter_for
 from ._packing import (
     _merge_short_groups,
     _merge_short_tail,
@@ -82,7 +82,10 @@ class LayoutSettings(BaseModel):
     cut_without_boilerplate: bool = False
     fallback_gap_ratio: float = Field(default=0.0, ge=0, lt=1)
     tokenizer_path: str = ""
-    chars_per_token: float = Field(default=4.0, gt=0)
+    # Explicit character counting: set it and leave `tokenizer_path` empty to count
+    # `len(text)/chars_per_token`. `None` (default) means the tokenizer is mandatory, because a
+    # guessed ratio silently breaks the embedder's budget on Cyrillic BPE (~2 chars/token).
+    chars_per_token: float | None = Field(default=None, gt=0)
     reading_order: Literal["geometry", "emission"] = "geometry"
     gap_ratio: float = Field(default=DEFAULT_GAP_RATIO, gt=0, lt=1)
     split_oversize: bool = True
@@ -101,13 +104,16 @@ class LayoutChunker:
 
     def __init__(self) -> None:
         self._settings = LayoutSettings()
-        self._counter = _Counter(None, LayoutSettings().chars_per_token)
+        # Unconfigured on purpose: `count()` raises until `setup` names a tokenizer or a ratio.
+        self._counter = _Counter(None, None)
 
     async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         settings = LayoutSettings.model_validate(config)
-        tokenizer = await anyio.to_thread.run_sync(_load_tokenizer, settings.tokenizer_path)
+        counter = await anyio.to_thread.run_sync(
+            _counter_for, settings.tokenizer_path, settings.chars_per_token
+        )
         self._settings = settings
-        self._counter = _Counter(tokenizer, settings.chars_per_token)
+        self._counter = counter
 
     async def aclose(self) -> None:
         """Stateless after setup: nothing to release."""
@@ -118,8 +124,19 @@ class LayoutChunker:
         units = self._units(doc, max_tokens, max_chars, respect_layout=opts.respect_layout)
         if not units:
             return []
+        groups, short_overlap = self._pack(units, opts, max_chars)
+        if short_overlap:
+            logger.warning(
+                "layout: overlap is short of %d tokens at %d of %d chunk boundaries (document %s): "
+                "only whole trailing blocks are carried, and a table or an already-split block is "
+                "never cut for overlap",
+                opts.overlap,
+                short_overlap,
+                len(groups),
+                doc.id,
+            )
         groups = _merge_short_groups(
-            self._pack(units, opts, max_chars),
+            groups,
             opts.min_tokens,
             max_tokens,
             self._counter,
@@ -268,13 +285,15 @@ class LayoutChunker:
 
     def _pack(
         self, units: Sequence[_Unit], opts: ChunkOptions, max_chars: int = 0
-    ) -> list[list[_Unit]]:
+    ) -> tuple[list[list[_Unit]], int]:
+        """Chunk groups, plus the number of boundaries whose overlap came out short."""
         max_tokens = max(1, opts.max_tokens)
         overlap = min(max(0, opts.overlap), max_tokens - 1)
         groups: list[list[_Unit]] = []
         current: list[_Unit] = []
         accumulated_tokens = 0
         accumulated_chars = 0
+        short_overlap = 0
 
         for unit in units:
             unit_chars = len(unit.text)
@@ -290,7 +309,12 @@ class LayoutChunker:
             boundary = current and (unit.standalone or current[-1].standalone)
             if current and (overflow_chars or overflow_tokens or boundary):
                 groups.append(current)
-                current = _tail(current, overlap) if not boundary else []
+                if boundary:
+                    current = []
+                    trimmed = False
+                else:
+                    current, left_out = _tail(current, overlap)
+                    trimmed = bool(left_out)
                 # Trim overlap from start if candidate still overflows
                 while current and (
                     (
@@ -301,6 +325,9 @@ class LayoutChunker:
                     or self._size([*current, unit]) > max_tokens
                 ):
                     current = current[1:]
+                    trimmed = True
+                if trimmed:
+                    short_overlap += 1
                 accumulated_tokens = sum(u.tokens for u in current) + max(0, len(current) - 1)
                 accumulated_chars = sum(len(u.text) for u in current) + max(0, len(current) - 1)
 
@@ -310,7 +337,7 @@ class LayoutChunker:
 
         if current:
             groups.append(current)
-        return groups
+        return groups, short_overlap
 
     def _dedup_repeated_headers(self, groups: list[list[_Unit]]) -> None:
         """Drop the header a table repeats when it continues the table from the last page."""
@@ -388,8 +415,8 @@ __all__ = [
     "_chunk_id",
     "_close_dangling_row",
     "_content",
+    "_counter_for",
     "_header_split",
-    "_load_tokenizer",
     "_merge_short_groups",
     "_merge_short_tail",
     "_normalised",

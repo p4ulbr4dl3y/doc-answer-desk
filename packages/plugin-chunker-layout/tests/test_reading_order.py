@@ -75,7 +75,7 @@ def _document(blocks: list[Block]) -> Document:
 
 async def test_chunker_packs_in_reading_order() -> None:
     chunker = LayoutChunker()
-    await chunker.setup(LayoutSettings(), {})
+    await chunker.setup(LayoutSettings(chars_per_token=4.0), {})
     chunks = await chunker.chunk(
         _document(_two_columns()), ChunkOptions(max_tokens=10_000, overlap=0)
     )
@@ -86,7 +86,7 @@ async def test_chunker_packs_in_reading_order() -> None:
 
 async def test_chunker_can_keep_emission_order() -> None:
     chunker = LayoutChunker()
-    await chunker.setup(LayoutSettings(reading_order="emission"), {})
+    await chunker.setup(LayoutSettings(reading_order="emission", chars_per_token=4.0), {})
     chunks = await chunker.chunk(
         _document(_two_columns()), ChunkOptions(max_tokens=10_000, overlap=0)
     )

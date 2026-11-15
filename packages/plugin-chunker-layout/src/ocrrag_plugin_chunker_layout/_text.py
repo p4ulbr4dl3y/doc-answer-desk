@@ -88,55 +88,26 @@ def _graphemes(text: str) -> list[str]:
 def _pack_pieces(
     pieces: Sequence[str], budget: int, counter: _Counter, max_chars: int = 0
 ) -> list[str]:
-    """Linear O(N) greedy concatenation of ordered pieces.
+    """Greedy concatenation of ordered pieces, every candidate verified by the exact counter.
 
-    A piece is never broken here. Tracks character and estimated token counts to avoid
-    quadratic counter.count() calls on every piece. Checks exact counter only when approaching
-    the token budget.
+    A piece is never broken here. Per-piece counts are not summed as a shortcut: the count of
+    a join is not the sum of its parts (a BPE merge can make it smaller), and the budget is a
+    contract with the embedder rather than a hint, so the only number that decides is
+    `counter.count(candidate)`.
     """
     if not pieces:
         return []
     parts: list[str] = []
     current: list[str] = []
-    current_chars = 0
-    estimated_tokens = 0
 
     for piece in pieces:
-        p_len = len(piece)
-        p_tokens = counter.count(piece)
-        candidate_chars = current_chars + p_len
-
-        # Fast path check for max_chars
-        if current and max_chars > 0 and candidate_chars > max_chars:
-            parts.append("".join(current))
-            current = [piece]
-            current_chars = p_len
-            estimated_tokens = p_tokens
-            continue
-
-        # Check token budget
         if current:
-            # If conservatively below budget, accumulate without calling counter.count()
-            if estimated_tokens + p_tokens < budget - 8 and (
-                max_chars <= 0 or candidate_chars <= max_chars
-            ):
-                current.append(piece)
-                current_chars = candidate_chars
-                estimated_tokens += p_tokens
-                continue
-
-            # Approaching or exceeding budget: verify exact count
             candidate = "".join(current) + piece
             if counter.count(candidate) > budget or (max_chars > 0 and len(candidate) > max_chars):
                 parts.append("".join(current))
                 current = [piece]
-                current_chars = p_len
-                estimated_tokens = p_tokens
                 continue
-
         current.append(piece)
-        current_chars = candidate_chars
-        estimated_tokens += p_tokens
 
     if current:
         parts.append("".join(current))
@@ -144,7 +115,11 @@ def _pack_pieces(
 
 
 def _split_text(
-    text: str, budget: int, counter: _Counter, chars_per_token: float, max_chars: int = 0
+    text: str,
+    budget: int,
+    counter: _Counter,
+    chars_per_token: float | None,
+    max_chars: int = 0,
 ) -> list[str]:
     """Lines, then sentences, then words, then characters: structural first, never inside a word."""
     by_lines = _pack_pieces(text.splitlines(keepends=True), budget, counter, max_chars)
@@ -170,9 +145,14 @@ def _split_text(
     ):
         return by_words
 
-    # Pathological input: grapheme clusters, combining marks kept attached
+    # Pathological input: grapheme clusters, combining marks kept attached. The starting width
+    # is the declared ratio, or the ratio this very text measured with the exact counter; every
+    # candidate below is then verified against `counter`, so the seed only sets the first try.
+    per_token = chars_per_token
+    if per_token is None:
+        per_token = len(text) / max(1, counter.count(text))
     clusters = _graphemes(text)
-    limit = max(1, int(budget * chars_per_token))
+    limit = max(1, int(budget * per_token))
     if max_chars > 0:
         limit = min(limit, max_chars)
     while limit > 1:

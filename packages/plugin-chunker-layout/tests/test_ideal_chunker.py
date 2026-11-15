@@ -84,7 +84,7 @@ async def test_chunker_renders_block_tables():
         ),
     )
     chunker = LayoutChunker()
-    await chunker.setup(LayoutSettings(), {})
+    await chunker.setup(LayoutSettings(chars_per_token=4.0), {})
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=800))
     assert len(chunks) == 1
     assert "<table><thead><tr><th>Колонка 1</th><th>Колонка 2</th></tr></thead>" in chunks[0].text
@@ -173,7 +173,7 @@ async def test_cross_page_header_carryover():
     )
     chunker = LayoutChunker()
     # High max_tokens so each page is one chunk (separate chunks)
-    await chunker.setup(LayoutSettings(), {})
+    await chunker.setup(LayoutSettings(chars_per_token=4.0), {})
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=60, overlap=0))
     assert len(chunks) == 2
     # Chunk for page 1 should have received the carried-over header
@@ -234,7 +234,7 @@ async def test_merge_short_intermediate_chunk():
         ),
     )
     chunker = LayoutChunker()
-    await chunker.setup(LayoutSettings(), {})
+    await chunker.setup(LayoutSettings(chars_per_token=4.0), {})
     # Very small max_tokens so blocks would naturally separate, but min_tokens causes merge
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=50, min_tokens=10, overlap=0))
     # 'Коротко.' (< 10 tokens) should not remain as its own standalone chunk
@@ -272,7 +272,7 @@ async def test_dual_budget_max_chars():
     )
     chunker = LayoutChunker()
     # Token budget is huge (1000), but max_chars is tight (150)
-    await chunker.setup(LayoutSettings(max_chars=150), {})
+    await chunker.setup(LayoutSettings(max_chars=150, chars_per_token=4.0), {})
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=1000))
     assert len(chunks) > 1
     for chunk in chunks:
@@ -308,7 +308,7 @@ async def test_respect_layout_false():
         ),
     )
     chunker = LayoutChunker()
-    await chunker.setup(LayoutSettings(reading_order="geometry"), {})
+    await chunker.setup(LayoutSettings(reading_order="geometry", chars_per_token=4.0), {})
 
     # With respect_layout=True (default), geometry orders col1 then col2
     chunks_geo = await chunker.chunk(doc, ChunkOptions(respect_layout=True))
@@ -335,7 +335,7 @@ async def test_pack_accumulated_tokens_with_interblock_newlines():
         pages=(Page(index=0, blocks=tuple(blocks)),),
     )
     chunker = LayoutChunker()
-    await chunker.setup(LayoutSettings(), {})
+    await chunker.setup(LayoutSettings(chars_per_token=4.0), {})
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=100, min_tokens=10, overlap=0))
     assert len(chunks) >= 2
     for chunk in chunks:
@@ -364,7 +364,7 @@ async def test_cross_page_header_carryover_three_pages():
         ),
     )
     chunker = LayoutChunker()
-    await chunker.setup(LayoutSettings(), {})
+    await chunker.setup(LayoutSettings(chars_per_token=4.0), {})
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=35, overlap=0))
     assert len(chunks) == 3
     # Both page 1 and page 2 must have received the carried-over header

@@ -11,9 +11,11 @@ from typing import cast
 
 import pytest
 from ocrrag_core.conformance.chunker import check_chunker
+from ocrrag_core.errors import PermanentError
 from ocrrag_core.ports import Chunker
 from ocrrag_core.types import BBox, Block, BlockType, Chunk, ChunkOptions, Document, Page
 from ocrrag_plugin_chunker_layout import DEFAULT_DROP_TYPES, LayoutChunker, LayoutSettings
+from ocrrag_plugin_chunker_layout._packing import _tail, _Unit
 from pydantic import ValidationError
 from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
@@ -95,6 +97,10 @@ DOCUMENTS = _documents()
 
 
 async def _chunker(**config: object) -> LayoutChunker:
+    # Tests assert exact token numbers, so unless a test names a tokenizer it opts into the one
+    # counting mode that needs no file: an explicit `chars_per_token=4`.
+    if "tokenizer_path" not in config and "chars_per_token" not in config:
+        config["chars_per_token"] = 4.0
     chunker = LayoutChunker()
     await chunker.setup(LayoutSettings(**config), {})
     return chunker
@@ -516,6 +522,18 @@ async def test_a_part_of_a_split_block_never_seeds_overlap() -> None:
         assert left.text.strip() not in right.text, "a fragment must not be repeated as overlap"
 
 
+def test_tail_reports_an_overlap_it_could_not_fill() -> None:
+    """A short overlap is counted, not silent: the counter is what the chunker logs."""
+    plain = _Unit(page=0, block_id="a", text="x", tokens=10, kind="text")
+    table = _Unit(page=0, block_id="b", text="t", tokens=1, kind="table")
+
+    assert _tail([plain], 20) == ([plain], 0)
+    # A table never serves as the overlap tail, so this boundary is short.
+    assert _tail([plain, table], 20) == ([], 1)
+    # Too big for the whole overlap: also counted.
+    assert _tail([plain], 5) == ([], 1)
+
+
 # --- budget ----------------------------------------------------------------
 
 
@@ -712,11 +730,34 @@ async def test_exact_tokenizer_budget(tmp_path: Path) -> None:
         assert len(chunk.text.split()) <= 6
 
 
-async def test_missing_tokenizer_file_falls_back(tmp_path: Path) -> None:
-    chunker = await _chunker(tokenizer_path=str(tmp_path / "absent.json"))
-    doc = _synthetic([_ten_tokens()] * 3)
-    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=20, overlap=0, min_tokens=0))
+async def test_missing_tokenizer_file_is_an_error(tmp_path: Path) -> None:
+    absent = tmp_path / "absent.json"
+    with pytest.raises(PermanentError) as raised:
+        await _chunker(tokenizer_path=str(absent))
+    assert str(absent) in str(raised.value)
+
+
+async def test_no_tokenizer_and_no_chars_per_token_is_an_error() -> None:
+    with pytest.raises(PermanentError) as raised:
+        await _chunker(tokenizer_path="")
+    message = str(raised.value)
+    assert "chars_per_token" in message
+    assert "tokenizer_path" in message
+
+
+async def test_chars_per_token_alone_counts_by_characters() -> None:
+    block = "x" * 100  # 100 chars -> 25 tokens at chars_per_token=4
+    doc = _synthetic([block] * 3)
+    chunker = await _chunker(chars_per_token=4.0)
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=50, overlap=0, min_tokens=0))
     assert [len(chunk.block_ids) for chunk in chunks] == [1, 1, 1]
+
+
+async def test_unconfigured_chunker_refuses_to_count() -> None:
+    chunker = LayoutChunker()
+    doc = _synthetic([_ten_tokens()])
+    with pytest.raises(PermanentError):
+        await chunker.chunk(doc, ChunkOptions())
 
 
 # --- ids and determinism ---------------------------------------------------

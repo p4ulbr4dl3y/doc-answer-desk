@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 import yaml
 from ocrrag_core import PipelineSpec, Registry, StageOptions, load_spec
-from ocrrag_core.errors import PluginLoadError, PluginNotFound, ProtocolMismatch
+from ocrrag_core.errors import ConfigError, PluginLoadError, PluginNotFound, ProtocolMismatch
 from ocrrag_core.ports import Plugin
 from pydantic import BaseModel, ValidationError
 
@@ -127,6 +127,41 @@ def test_options_are_typed(path: Path) -> None:
 
 
 @pytest.mark.parametrize("path", SPEC_CONFIGS, ids=_id)
+def test_quality_knobs_are_stated_in_the_spec(path: Path) -> None:
+    """The numbers that set recall and precision live in the spec, not in a model default."""
+    raw = _raw(path)
+    options = raw.get("options") or {}
+    if "retrieve" in options:
+        assert "rrf_k" in options["retrieve"], f"{path.name}: retrieve.rrf_k is required"
+    if "rerank" in options:
+        assert "top_n" in options["rerank"], f"{path.name}: rerank.top_n is required"
+    for stage in raw.get("stages") or []:
+        if stage.get("plugin") != "pgvector":
+            continue
+        config = stage.get("config") or {}
+        for knob in ("hnsw_ef_search", "bm25_k1", "bm25_b"):
+            assert knob in config, f"{path.name}: store.{knob} is required"
+
+
+def test_production_answers_one_question_without_history() -> None:
+    """The shipped production spec is stateless: no dialogue history reaches the prompt.
+
+    `max_history_tokens` is a cap, not an allocation: while no client sends `session` it
+    costs zero tokens, and the day one does it silently adds up to that many tokens of
+    dialogue to a pipeline that promises one question, one answer. The spec states the
+    shape instead of leaving it to the caller.
+    """
+    spec = load_spec(CONFIG_ROOT / "pipeline" / "production.yaml")
+    answerers = [stage for stage in spec.enabled_stages() if stage.port == "answerer"]
+    assert answerers, "production spec has no answerer stage"
+    for stage in answerers:
+        assert stage.config.get("max_history_tokens") == 0, (
+            f"production answerer {stage.key!r}: max_history_tokens must be 0, "
+            "because production answers one question at a time"
+        )
+
+
+@pytest.mark.parametrize("path", SPEC_CONFIGS, ids=_id)
 def test_stage_plugins_are_installed(path: Path, registry: Registry) -> None:
     spec = load_spec(path)
     for stage in spec.enabled_stages():
@@ -163,3 +198,16 @@ def test_ingest_and_query_are_covered(path: Path) -> None:
     assert {"connector", "ocr", "chunker", "embedder", "store"} <= ports, (
         f"{path.name}: incomplete ingest, has {sorted(ports)}"
     )
+
+
+@pytest.mark.parametrize("knob", ["rrf_k", "top_n"])
+def test_a_spec_without_a_quality_knob_is_named(tmp_path: Path, knob: str) -> None:
+    """A rejected spec says which knob is missing and why, not just "Field required"."""
+    options = {"retrieve": {"k": 40, "rrf_k": 60}, "rerank": {"top_n": 8}}
+    options["retrieve" if knob == "rrf_k" else "rerank"].pop(knob)
+    path = tmp_path / "spec.yaml"
+    path.write_text(yaml.safe_dump({"options": options}), encoding="utf-8")
+    with pytest.raises(
+        ConfigError, match=rf"{'retrieve' if knob == 'rrf_k' else 'rerank'}\.{knob} is required"
+    ):
+        load_spec(path)

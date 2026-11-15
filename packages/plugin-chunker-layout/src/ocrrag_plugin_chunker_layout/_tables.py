@@ -22,7 +22,10 @@ CAPTION_RE = re.compile(r"<caption\b[^>]*>.*?</caption>", re.IGNORECASE | re.DOT
 
 TR_CLOSE = "</tr>"
 TABLE_CLOSE = "</table>"
+# A boundary, not a heuristic: the longest leading run of rows `_repeated_header` may treat as a
+# repeated header. Without it a table whose rows all look alike would lose body rows as "header".
 MAX_REPEATED_HEADER_ROWS = 5
+# A boundary too: the repeated header never takes more than this share of the chunk budget.
 HEADER_BUDGET_DIVISOR = 2
 
 # Lossless markup splitting: matches complete HTML tags, non-< text runs, or a bare <.
@@ -148,7 +151,7 @@ def _cell_rows(
     suffix: str,
     budget: int,
     counter: _Counter,
-    chars_per_token: float,
+    chars_per_token: float | None,
     max_chars: int = 0,
 ) -> list[str] | None:
     """One over-budget cell -> rows that each still fit the budget."""
@@ -182,7 +185,7 @@ def _row_to_rows(
     suffix: str,
     budget: int,
     counter: _Counter,
-    chars_per_token: float,
+    chars_per_token: float | None,
     max_chars: int = 0,
 ) -> list[str] | None:
     """A row that does not fit -> one or more balanced <tr> rows."""
@@ -242,7 +245,7 @@ def _table_parts(
     body: Sequence[str],
     budget: int,
     counter: _Counter,
-    chars_per_token: float,
+    chars_per_token: float | None,
     max_chars: int = 0,
 ) -> list[str] | None:
     wrapper = prefix + header
@@ -285,7 +288,7 @@ def _split_table(
     text: str,
     budget: int,
     counter: _Counter,
-    chars_per_token: float,
+    chars_per_token: float | None,
     max_chars: int = 0,
     *,
     one_row: bool = False,
@@ -386,7 +389,7 @@ def _split_markup(
     text: str,
     budget: int,
     counter: _Counter,
-    chars_per_token: float,
+    chars_per_token: float | None,
     *,
     rows_atomic: bool = True,
     max_chars: int = 0,

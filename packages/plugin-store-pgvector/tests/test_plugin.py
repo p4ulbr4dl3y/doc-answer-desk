@@ -9,6 +9,9 @@ from ocrrag_plugin_store_pgvector.mapping import hit
 from ocrrag_plugin_store_pgvector.settings import PgVectorSettings
 from pydantic import ValidationError
 
+# The knobs a spec must state; a unit test is not a deployment and picks the measured ones.
+QUALITY_KNOBS = {"hnsw_ef_search": 40, "bm25_k1": 1.2, "bm25_b": 0.75}
+
 
 def test_the_store_is_also_the_lexical_capability() -> None:
     """`lexical` is not composed on its own: the store that owns the chunks implements it."""
@@ -47,7 +50,13 @@ def test_store_dsn_is_overridden_by_the_environment(monkeypatch: pytest.MonkeyPa
     """The pipeline spec is non-secret; the store role credential stays in env."""
     monkeypatch.setenv("OCRAG_STORE_DSN", "postgresql://ocrrag_store:secret@db:5432/ocrrag")
     settings = PgVectorSettings.model_validate(
-        {"dsn": "postgresql://bootstrap:secret@db/ocrrag", "dim": 8}
+        {
+            "dsn": "postgresql://bootstrap:secret@db/ocrrag",
+            "dim": 8,
+            "hnsw_ef_search": 40,
+            "bm25_k1": 1.2,
+            "bm25_b": 0.75,
+        }
     )
     assert settings.dsn == "postgresql://ocrrag_store:secret@db:5432/ocrrag"
 
@@ -55,10 +64,20 @@ def test_store_dsn_is_overridden_by_the_environment(monkeypatch: pytest.MonkeyPa
 def test_settings_require_dim_and_a_safe_table_name() -> None:
     with pytest.raises(ValidationError):
         PgVectorSettings()
-    with pytest.raises(ValidationError):
-        PgVectorSettings(dim=8, table="chunks; DROP TABLE chunks")
+    with pytest.raises(ValidationError, match="table"):
+        PgVectorSettings(dim=8, table="chunks; DROP TABLE chunks", **QUALITY_KNOBS)
 
-    settings = PgVectorSettings(dim=8)
+    settings = PgVectorSettings(dim=8, **QUALITY_KNOBS)
     assert settings.table == "chunks"
     assert settings.pool_size == 5
     assert settings.hnsw_ef_search == 40
+
+
+def test_quality_knobs_are_required_and_named() -> None:
+    """Each of these moves recall or precision: the spec states it, the plugin does not guess."""
+    with pytest.raises(ValidationError, match="hnsw_ef_search is required"):
+        PgVectorSettings(dim=8, bm25_k1=1.2, bm25_b=0.75)
+    with pytest.raises(ValidationError, match="bm25_k1 is required"):
+        PgVectorSettings(dim=8, hnsw_ef_search=40, bm25_b=0.75)
+    with pytest.raises(ValidationError, match="bm25_b is required"):
+        PgVectorSettings(dim=8, hnsw_ef_search=40, bm25_k1=1.2)
