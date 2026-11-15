@@ -9,7 +9,7 @@
 
 | Порт | Версия | Пояснение |
 |---|---|---|
-| `connector`, `ocr`, `chunker`, `contextualizer`, `embedder`, `lexical`, `retriever`, `reranker`, `answerer` | `@2` | [ports@2](contracts/ports@2.md) |
+| `connector`, `ocr`, `chunker`, `embedder`, `lexical`, `retriever`, `reranker`, `answerer` | `@2` | [ports@11](contracts/ports@11.md) заменяет `ports@2`: порт `contextualizer` удалён |
 | `store` | `@10` | [store@10](contracts/ports@10.md) заменяет раздел store в более ранних страницах |
 
 Не следует применять раздел store из старой страницы как действующую версию или

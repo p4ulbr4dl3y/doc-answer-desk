@@ -55,6 +55,10 @@ def check_contracts(errors: list[str]) -> None:
     from ocrrag_core.ports import PORTS
 
     for path in sorted(CONTRACTS.glob("*.md")):
+        # A frozen page is the record of a superseded contract: it names the ports of its
+        # own version, and a port deleted since then must not make it wrong (ADR-0114).
+        if _frontmatter(path).get("status") == "frozen":
+            continue
         markers = re.findall(
             r"^port:\s*(\w+)$", path.read_text(encoding="utf-8"), flags=re.MULTILINE
         )

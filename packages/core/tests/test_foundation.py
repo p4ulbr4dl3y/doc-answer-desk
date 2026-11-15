@@ -18,6 +18,7 @@ from ocrrag_core import (
     EmbedFailed,
     Pipeline,
     Registry,
+    RerankOptions,
     RetrieveOptions,
     RetryOptions,
     SourceRef,
@@ -36,6 +37,7 @@ from ocrrag_core.testing import (
     FakeStore,
     RecordingTracer,
 )
+from pydantic import ValidationError
 
 # --- composition -----------------------------------------------------------
 
@@ -172,9 +174,17 @@ async def test_a_stage_label_does_not_move_the_namespace():
         await b.aclose()
 
 
+def test_quality_knobs_have_no_default_in_the_model():
+    """`rrf_k` and `top_n` are quality decisions: a spec states them, the model does not guess."""
+    with pytest.raises(ValidationError, match="rrf_k"):
+        RetrieveOptions(k=40, mode="hybrid")
+    with pytest.raises(ValidationError, match="top_n"):
+        RerankOptions()
+
+
 async def test_retrieval_options_do_not_move_the_namespace():
-    dense = StageOptions(chunk=make_spec().options.chunk, retrieve=RetrieveOptions(k=3))
-    broad = StageOptions(chunk=make_spec().options.chunk, retrieve=RetrieveOptions(k=40))
+    dense = StageOptions(chunk=make_spec().options.chunk, retrieve=RetrieveOptions(k=3, rrf_k=60))
+    broad = StageOptions(chunk=make_spec().options.chunk, retrieve=RetrieveOptions(k=40, rrf_k=60))
     a = await Pipeline.build(make_spec(options=dense), make_registry())
     b = await Pipeline.build(make_spec(options=broad), make_registry())
     try:

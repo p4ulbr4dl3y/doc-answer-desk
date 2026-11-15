@@ -9,7 +9,6 @@ from __future__ import annotations
 from .answerer import check_answerer
 from .chunker import check_chunker
 from .connector import check_connector
-from .contextualizer import check_contextualizer
 from .embedder import check_embedder
 from .lexical import check_lexical
 from .ocr import check_ocr
@@ -29,7 +28,6 @@ __all__ = [
     "check_blob_store",
     "check_chunker",
     "check_connector",
-    "check_contextualizer",
     "check_document_cache",
     "check_embedder",
     "check_layout_store",

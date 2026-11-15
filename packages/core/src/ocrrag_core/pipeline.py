@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from pathlib import Path
 from typing import Literal, Self, TypeVar, cast, overload
 
 import anyio
@@ -58,7 +57,6 @@ from .ports import (
     Answerer,
     Chunker,
     Connector,
-    Contextualizer,
     Embedder,
     MultiSearchFn,
     OcrEngine,
@@ -71,7 +69,7 @@ from .ports import (
 )
 from .registry import Registry
 from .rules import check_rules
-from .spec import PipelineSpec, load_spec
+from .spec import PipelineSpec
 from .stage_kinds import STAGE_KINDS, validate_structure
 from .tracing import NULL_TRACER, Tracer
 from .types import (
@@ -171,12 +169,6 @@ class Pipeline:
                 except Exception:
                     log.exception("failed to close plugins after a build error")
             raise
-
-    @classmethod
-    async def from_yaml(
-        cls, path: str | Path, registry: Registry, *, tracer: Tracer = NULL_TRACER
-    ) -> Self:
-        return await cls.build(load_spec(path), registry, tracer=tracer)
 
     def _plugin_deps(self, port: str) -> PluginDeps:
         """Only the capabilities the stage kind declares; a plugin gets no full bag."""
@@ -434,8 +426,6 @@ class Pipeline:
     def _need(self, port: Literal["ocr"]) -> OcrEngine: ...
     @overload
     def _need(self, port: Literal["chunker"]) -> Chunker: ...
-    @overload
-    def _need(self, port: Literal["contextualizer"]) -> Contextualizer: ...
     @overload
     def _need(self, port: Literal["embedder"]) -> Embedder: ...
     @overload

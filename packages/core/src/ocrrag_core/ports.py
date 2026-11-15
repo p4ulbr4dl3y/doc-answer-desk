@@ -85,23 +85,6 @@ class Chunker(Plugin, Protocol):
 
 
 @runtime_checkable
-class Contextualizer(Plugin, Protocol):
-    """Chunk -> the same chunk with a situating prefix, before embedding and indexing.
-
-    Runs on the ingest path between `chunker` and `embedder`. This is what makes
-    contextual retrieval possible: a chunk such as "revenue grew 3%" is useless to a
-    dense or lexical index until it says which company and which quarter it is about.
-
-    The contract is narrow on purpose: ids, order, page spans and `document_id` are
-    preserved, `text` only grows by a prefix, everything else is untouched. Prepending to
-    `text` (instead of a separate field) keeps one indexable string, so a store that knows
-    nothing about this stage still indexes the context for both vectors and BM25.
-    """
-
-    async def contextualize(self, doc: Document, chunks: Sequence[Chunk]) -> list[Chunk]: ...
-
-
-@runtime_checkable
 class Embedder(Plugin, Protocol):
     """Texts -> vectors. `dim` must match the store index dimensionality.
 
@@ -376,7 +359,6 @@ PORTS: dict[str, type] = {
     "connector": Connector,
     "ocr": OcrEngine,
     "chunker": Chunker,
-    "contextualizer": Contextualizer,
     "embedder": Embedder,
     "store": Store,
     "lexical": LexicalIndex,

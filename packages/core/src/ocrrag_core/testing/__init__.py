@@ -218,25 +218,6 @@ class FakeChunker:
         return chunks
 
 
-class FakeContextualizer:
-    """Prefixes every chunk with its document source. Deterministic, no I/O."""
-
-    name = "fake"
-    protocol_version = "contextualizer@2"
-    settings_model: type[BaseModel] = FakeSettings
-    capabilities = Capabilities(languages=("ru", "en"), extra={"prefix": "source"})
-
-    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
-        return None
-
-    async def aclose(self) -> None:
-        return None
-
-    async def contextualize(self, doc: Document, chunks: Sequence[Chunk]) -> list[Chunk]:
-        prefix = f"[{doc.source}] "
-        return [chunk.model_copy(update={"text": prefix + chunk.text}) for chunk in chunks]
-
-
 class FakeEmbedder:
     """Hash-derived unit vectors. Records the kind it was asked for, ignores it in the math."""
 
@@ -733,7 +714,6 @@ __all__ = [
     "FakeAnswerer",
     "FakeChunker",
     "FakeConnector",
-    "FakeContextualizer",
     "FakeEmbedder",
     "FakeOcr",
     "FakeReranker",

@@ -22,8 +22,8 @@ if TYPE_CHECKING:
 class StageKind:
     port: str
     requires_before: tuple[str, ...] = ()
-    # Required to run `ingest()` / `ask()`. Optional stages (connector, contextualizer)
-    # and alternative routes (retriever instead of store) are expressed by the rules.
+    # Required to run `ingest()` / `ask()`. Optional stages (connector) and alternative
+    # routes (retriever instead of store) are expressed by the rules.
     ingest_required: bool = False
     query_required: bool = False
     # Changes what is stored: chunks, vectors, or the index that holds them. Such a stage
@@ -39,9 +39,8 @@ STAGE_KINDS: dict[str, StageKind] = {
     "connector": StageKind("connector"),
     "ocr": StageKind("ocr", ingest_required=True, index=True),
     "chunker": StageKind("chunker", ("ocr",), ingest_required=True, index=True),
-    "contextualizer": StageKind("contextualizer", ("chunker",), index=True),
     "embedder": StageKind(
-        "embedder", ("contextualizer",), ingest_required=True, query_required=True, index=True
+        "embedder", ("chunker",), ingest_required=True, query_required=True, index=True
     ),
     "store": StageKind("store", ("embedder",), ingest_required=True, index=True),
     "retriever": StageKind("retriever", ("embedder",), injects=("store",)),

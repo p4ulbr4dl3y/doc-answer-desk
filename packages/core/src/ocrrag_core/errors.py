@@ -62,10 +62,6 @@ class EmbedFailed(PermanentError):
     """The embedder cannot produce a vector for this input: wrong shape, wrong dim, 4xx."""
 
 
-class ContextFailed(PermanentError):
-    """The contextualizer broke the chunk contract: dropped, reordered or renamed chunks."""
-
-
 class LlmFailed(TransientError):
     pass
 

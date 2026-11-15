@@ -23,11 +23,11 @@ from .corrections import (
     keep_corrected_pages,
     stale_pages,
 )
-from .errors import ConfigError, ContextFailed, EmbedFailed, OcrFailed
+from .errors import ConfigError, EmbedFailed, OcrFailed
 from .ocr_quality import require_indexable_ocr
 from .pipeline_catalog import _sha256
 from .pipeline_catalog import source_name as _name_from_uri
-from .ports import Contextualizer, OcrEngine
+from .ports import OcrEngine
 from .titles import resolve_title
 from .types import (
     BBox,
@@ -81,8 +81,8 @@ async def ingest_document(
     provenance (`ocr`, `dpi`, …) comes from the fresh reading: a tag is data a person
     set, not something OCR is allowed to replace (ADR-0036).
 
-    `progress` hears the stage about to run (`ocr`, `chunking`, `contextualizer`,
-    `embedding`, `indexing`); a stage that is not configured is never announced. The
+    `progress` hears the stage about to run (`ocr`, `chunking`, `embedding`,
+    `indexing`); a stage that is not configured is never announced. The
     callback is synchronous and runs before the work, so a long OCR is reported as
     "ocr" rather than as a stalled counter. It is a method parameter, not a port:
     the contract of the plugins does not change.
@@ -225,19 +225,6 @@ async def _index(
     chunker = pipeline._need("chunker")
     report("chunking")
     chunks = await pipeline._stage("chunker", "chunk", lambda: chunker.chunk(doc, opts.chunk))
-
-    contextualizer = pipeline._parts.get("contextualizer")
-    if contextualizer is not None:
-        if not isinstance(contextualizer, Contextualizer):
-            raise ConfigError("contextualizer stage does not implement Contextualizer")
-        report("contextualizer")
-        enriched = await pipeline._stage(
-            "contextualizer",
-            "contextualize",
-            lambda: contextualizer.contextualize(doc, chunks),
-        )
-        _require_same_chunks(chunks, enriched)
-        chunks = enriched
 
     # A tag a person set is a filter, and `StoreFilter(attrs=...)` reads chunk rows: it
     # must reach every chunk on every write path, not only the one `update_document_meta`
@@ -467,30 +454,3 @@ def _notice(
                 notice=IngestNotice(kind=kind, count=count),
             )
         )
-
-
-def _require_same_chunks(before: Sequence[Chunk], after: Sequence[Chunk]) -> None:
-    """A contextualizer may only prepend text: identity, order and provenance belong elsewhere.
-
-    The same rules are checked by `check_contextualizer`, but conformance runs in tests, not
-    in production, and a plugin that silently drops a chunk would leave the index smaller than
-    the document. So the pipeline guards the contract on every ingest, before any embedding.
-    """
-    if len(before) != len(after):
-        raise ContextFailed(f"contextualizer returned {len(after)} chunks for {len(before)}")
-    for old, new in zip(before, after, strict=True):
-        if (old.id, old.order) != (new.id, new.order):
-            raise ContextFailed(
-                f"contextualizer changed chunk identity: "
-                f"{old.id}#{old.order} -> {new.id}#{new.order}"
-            )
-        if old.document_id != new.document_id:
-            raise ContextFailed(f"contextualizer changed document_id in {old.id}")
-        if (old.page_from, old.page_to) != (new.page_from, new.page_to):
-            raise ContextFailed(f"contextualizer changed the page span in {old.id}")
-        if not new.text.endswith(old.text):
-            raise ContextFailed(
-                f"contextualizer must only prepend to text, it rewrote the chunk: {old.id}"
-            )
-        if len(new.text) <= len(old.text):
-            raise ContextFailed(f"contextualizer returned the chunk unchanged: {old.id}")
