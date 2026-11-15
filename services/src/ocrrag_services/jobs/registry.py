@@ -178,6 +178,10 @@ class JobRegistry(TurnQueue):
         budget = MAX_PENDING_TURNS if turn else MAX_PENDING_JOBS
         domain = JobDomain.turn if turn else JobDomain.ingest
         await self._ledger.admit(job, budget, pending_count(self._jobs.values(), domain=domain))
+        # What was accepted, said in the log in the ledger's own words: the domain and the
+        # kind are how an operator tells a queued document from a waiting person without
+        # opening the row (ADR-0122). No subject: who asked is in the row, not in a log.
+        log.info("job submitted domain=%s kind=%s id=%s", domain.value, job.kind.value, job.id)
         try:
             await prune(self._ledger, self._jobs)
         except (TransientError, OSError) as exc:
