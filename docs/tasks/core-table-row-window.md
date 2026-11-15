@@ -59,8 +59,8 @@ ADR-0112 добавил на провод одну строку; ADR-0118 исп
    class TableRowWindow(Spec):
        header: tuple[str, ...] = ()
        rows: tuple[tuple[str, ...], ...] = ()
-       index: int = -1     # 0-based номер первой показанной строки тела, -1 неизвестен
-       total: int = 0      # строк тела в таблице, 0 неизвестно
+       index: int = -1  # 0-based номер первой показанной строки тела, -1 неизвестен
+       total: int = 0  # строк тела в таблице, 0 неизвестно
    ```
 
    и поле в `Citation` (и в `SearchHit`):
