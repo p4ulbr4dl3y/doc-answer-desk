@@ -119,13 +119,14 @@ export function PageText({
       onRegisterSave={onRegisterSave}
       hideBottomActions={hideBottomActions}
     >
-      {blocks.length > 0 ? (
+      {blocks.length > 0 || (mode === 'scan' && scanAvailable) ? (
         <DocumentView
           blocks={blocks}
           query={query}
           activeBlockIds={citedBlocks}
           mode={mode}
           onModeChange={onModeChange}
+          emptyText={<EmptyPageText scan={scanAvailable} />}
           scan={
             scanAvailable
               ? {

@@ -89,6 +89,7 @@ export function DocumentView({
   activeBlockIds,
   mode,
   onModeChange,
+  emptyText,
 }: {
   blocks: Block[]
   query: string
@@ -101,8 +102,14 @@ export function DocumentView({
   activeBlockIds?: readonly string[]
   mode?: ViewMode
   onModeChange?: (mode: ViewMode) => void
+  emptyText?: ReactElement
 }) {
-  const text = <TextBlocks blocks={blocks} query={query} activeBlockIds={activeBlockIds} />
+  const text =
+    blocks.length === 0 && emptyText ? (
+      emptyText
+    ) : (
+      <TextBlocks blocks={blocks} query={query} activeBlockIds={activeBlockIds} />
+    )
   // A page with nothing to switch to does not mount the switch's machinery: the text
   // path stays hook-free, so a screen that shows fifty pages asks one question about one
   // of them, not fifty.

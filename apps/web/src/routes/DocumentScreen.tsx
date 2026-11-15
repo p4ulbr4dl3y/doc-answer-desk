@@ -155,14 +155,14 @@ export function DocumentScreen() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="relative mx-auto w-full max-w-6xl space-y-4">
       {/*
         A 168-page document is 600 tab stops of page furniture; the first thing a keyboard
         meets should be the text, not the header, the outline and the page toolbars.
       */}
       <a
         href="#doc-start"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-0 focus:top-0 focus:z-30 focus:rounded-control focus:bg-ink focus:px-3 focus:py-2 focus:text-small focus:text-sheet"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-30 focus:rounded-control focus:bg-ink focus:px-3 focus:py-2 focus:text-small focus:text-sheet"
       >
         К документу
       </a>
@@ -225,79 +225,79 @@ export function DocumentScreen() {
         findBar={<DocumentFind find={find} deadEnd={findDeadEnd} />}
       />
 
-      {/* The head sits on the sheet's axis, not on the column's: the title, the page count
-          and the first line of text begin on one x, and the 288px of desk that used to
-          stand between a left-aligned head and a centred sheet is gone. The toolbar keeps
-          the column, because its two ends are the screen's two ends. */}
-      <div className="mx-auto w-full max-w-sheet">
-        <DocumentHeader
-          title={title}
-          source={source}
-          subtitle={subtitle}
-          fromFile={fromFile}
-          correctedCount={correctedCount}
-          actions={actions}
-        />
-      </div>
-
-      <div className="mx-auto w-full max-w-sheet">
-        <DocumentErrors
-          renameError={actions.renameError}
-          deleteError={actions.deleteError}
-          rereadError={actions.rereadError}
-          downloadError={actions.downloadError}
-        />
-        {editor.reindexError ? (
-          <ErrorNotice
-            error={editor.reindexError}
-            title="Правка сохранена, но поиск не обновился"
-            onRetry={editor.retryReindex}
-          />
-        ) : null}
-      </div>
-
-      {windowed && multiPage && canonical.length > 0 ? (
-        <div className="mx-auto w-full max-w-sheet">
-          <WindowNav
-            from={search.page_from ?? 0}
-            to={search.page_to ?? 0}
-            pageCount={pageCount}
-            span={nav.span}
-            onShift={nav.shift}
-            onShowAll={() => nav.open({})}
-          />
-        </div>
-      ) : null}
-
-      {canonical.length > 0 ? (
-        <ScanBar
-          comparing={panes.comparing}
-          scanAvailable={scanAvailable}
-          rasterBroken={rasterBroken}
-          mode={mode}
-          onModeChange={panes.setViewMode}
-          onRetry={() => void rasterProbe.refetch()}
-        />
-      ) : null}
-
-      {/* The whole document only: a window of it would understate the count it prints. */}
-      {!windowed && pages.data && pages.data.pages.length > 0 ? (
-        <ReviewCard
-          pages={corrections}
-          corrected={correctedCount}
-          onGoToPage={nav.goToPage}
-          next={nextReview}
-          onReview={(index) => {
-            nav.goToPage(index)
-            editor.openEditor(index)
-          }}
-          reindexed={editor.reindexed}
-          reindexing={editor.reindexing}
-        />
-      ) : null}
-
+      {/* Keep the document head, notices, scan bar, review card, and reading sheets inside
+          one column so they share the exact horizontal center even when the outline rail sits
+          beside them; when comparing side-by-side the outline hides and `flex-1` fills the
+          full container width. */}
       <div className="flex items-start gap-8">
         <div className="min-w-0 flex-1 space-y-4">
+          <div className="mx-auto w-full max-w-sheet">
+            <DocumentHeader
+              title={title}
+              source={source}
+              subtitle={subtitle}
+              fromFile={fromFile}
+              correctedCount={correctedCount}
+              actions={actions}
+            />
+          </div>
+
+          <div className="mx-auto w-full max-w-sheet">
+            <DocumentErrors
+              renameError={actions.renameError}
+              deleteError={actions.deleteError}
+              rereadError={actions.rereadError}
+              downloadError={actions.downloadError}
+            />
+            {editor.reindexError ? (
+              <ErrorNotice
+                error={editor.reindexError}
+                title="Правка сохранена, но поиск не обновился"
+                onRetry={editor.retryReindex}
+              />
+            ) : null}
+          </div>
+
+          {windowed && multiPage && canonical.length > 0 ? (
+            <div className="mx-auto w-full max-w-sheet">
+              <WindowNav
+                from={search.page_from ?? 0}
+                to={search.page_to ?? 0}
+                pageCount={pageCount}
+                span={nav.span}
+                onShift={nav.shift}
+                onShowAll={() => nav.open({})}
+              />
+            </div>
+          ) : null}
+
+          {canonical.length > 0 ? (
+            <ScanBar
+              comparing={panes.comparing}
+              scanAvailable={scanAvailable}
+              rasterBroken={rasterBroken}
+              mode={mode}
+              onModeChange={panes.setViewMode}
+              onRetry={() => void rasterProbe.refetch()}
+            />
+          ) : null}
+
+          {/* The whole document only: a window of it would understate the count it prints. */}
+          {!windowed && pages.data && pages.data.pages.length > 0 ? (
+            <ReviewCard
+              pages={corrections}
+              corrected={correctedCount}
+              onGoToPage={nav.goToPage}
+              next={nextReview}
+              onReview={(index) => {
+                nav.goToPage(index)
+                editor.openEditor(index)
+              }}
+              reindexed={editor.reindexed}
+              reindexing={editor.reindexing}
+            />
+          ) : null}
+
           {pages.isPending ? <Spinner label="Загружаю документ…" /> : null}
 
           {pages.isError ? (

@@ -2,17 +2,20 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo } from 'react'
 
 import { can, useDocuments, useLiveAsk, useMe } from '@/api/queries'
-import type { DocumentRef } from '@/components/Answer'
+import type { Citation } from '@/api/types'
 import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { RecentDialogs } from '@/components/RecentDialogs'
 import { EmptyState, ErrorNotice } from '@/components/ui'
+import { VerificationDock } from '@/components/VerificationDock'
+import { useSessionSources } from '@/features/session/hooks/useSessionSources'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
 import { KEEP_PLACE } from '@/lib/nav'
-import { corpusPages, documentName, documentOption, documentsLabel } from '@/lib/format'
+import { corpusPages, documentOption, documentsLabel } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
+import { liveCitations } from '@/lib/session'
 import { BOUNDS } from '@/lib/wire'
 import { useDraft } from '@/hooks/useDraft'
 import { usePageTitle } from '@/hooks/usePageTitle'
@@ -42,18 +45,25 @@ export function NewChatScreen() {
   const selected = docs.map(
     (id) => options.find((option) => option.id === id) ?? { id, name: 'Документ' },
   )
-  // The live answer names the newest citations from the corpus page already loaded.
-  const documents = useMemo(() => {
-    const refs = new Map<string, DocumentRef>()
-    for (const doc of corpus.data?.documents ?? []) {
-      refs.set(doc.document_id, {
-        title: documentName(doc),
-        missing: false,
-        pages: doc.page_to - doc.page_from + 1,
-      })
-    }
-    return refs
-  }, [corpus.data?.documents])
+  // The live turn names its own citations and claims from the stream.
+  const fromLive = useMemo(() => liveCitations(ask.live), [ask.live])
+  const sources = useSessionSources({ shown: [], fromLive, live: ask.live })
+  const openKeys = useMemo(() => (Array.isArray(params.open) ? params.open : []), [params.open])
+  const openCitations = openKeys
+    .map((key) => sources.byKey.get(key))
+    .filter((citation): citation is Citation => citation !== undefined)
+  const activeKey = openCitations.some((citation) => {
+    const key = citationKey(citation)
+    return (
+      key === params.tab ||
+      `${citation.document_id}:${citation.page_from}:${citation.page_to}` === params.tab
+    )
+  })
+    ? (params.tab ?? null)
+    : openCitations.length > 0
+      ? citationKey(openCitations[openCitations.length - 1]!)
+      : null
+  const openKeySet = useMemo(() => new Set(openKeys), [openKeys])
   const pagesInCorpus = corpusPages(corpus.data?.documents, corpus.data?.total)
   function narrow(patch: ChatSearch) {
     void navigate({
@@ -218,15 +228,22 @@ export function NewChatScreen() {
         {ask.live ? (
           <LiveAnswer
             turn={ask.live}
-            documents={documents}
+            documents={sources.documents}
+            activeKeys={openKeySet}
             onSelect={(citation) => {
-              const open = params.open ?? []
               const key = citationKey(citation)
               narrow({
-                open: open.includes(key) ? open : [...open, key],
+                open: openKeys.includes(key) ? openKeys : [...openKeys, key],
                 tab: key,
               })
             }}
+          />
+        ) : null}
+
+        {allowed && asking ? (
+          <div
+            aria-hidden="true"
+            className={`h-24 md:hidden ${openCitations.length > 0 ? 'hidden' : ''}`}
           />
         ) : null}
 
@@ -234,15 +251,38 @@ export function NewChatScreen() {
             will use on the dialogue screen — and while the answer is coming it is a stop
             bar, not an empty form. The page does not move at the moment it navigates. */}
         {allowed && asking ? (
-          <div className="composer-dock fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper px-4 pb-2 pt-2 md:sticky md:bottom-0 md:mt-auto md:border-0 md:px-0 md:pb-3 md:pt-3">
-            <div className="mx-auto w-full max-w-7xl">{composer}</div>
+          <div
+            className={`composer-dock fixed inset-x-0 bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper px-4 pb-2 pt-2 md:sticky md:bottom-0 md:mt-auto md:border-0 md:px-0 md:pb-3 md:pt-3 ${
+              openCitations.length > 0 ? 'max-lg:hidden' : ''
+            }`}
+          >
+            <div className="mx-auto w-full max-w-measure">{composer}</div>
           </div>
         ) : null}
       </div>
 
-      <aside className="min-w-0 lg:sticky lg:top-20 2xl:order-3">
-        <RecentDialogs />
-      </aside>
+      {openCitations.length > 0 ? (
+        <VerificationDock
+          className="2xl:order-3"
+          open={openCitations}
+          activeKey={activeKey}
+          documents={sources.documents}
+          sources={sources.panelMeta}
+          onActivate={(key) => narrow({ tab: key })}
+          onClose={(key) => {
+            const next = openKeys.filter((value) => value !== key)
+            narrow({
+              open: next.length > 0 ? next : undefined,
+              tab: next.length > 0 ? next[next.length - 1] : undefined,
+            })
+          }}
+          onCloseAll={() => narrow({ open: undefined, tab: undefined })}
+        />
+      ) : (
+        <aside className="min-w-0 lg:sticky lg:top-20 2xl:order-3">
+          <RecentDialogs />
+        </aside>
+      )}
     </div>
   )
 }

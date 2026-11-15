@@ -138,6 +138,16 @@
   /* Anything that enters, leaves or moves: the built-in `ease-out` is too soft to read as
      deliberate, so entrance and press keep this stronger curve instead. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-fade-in: fade-in 150ms var(--ease-out-quick);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /*
@@ -555,27 +565,80 @@
 
   /*
    * A table wider than the sheet scrolls sideways, and the reader has to see that it does.
-   * The two local gradients sit above the two shadows and scroll with the content, so each
-   * shadow disappears at the end it belongs to — no script, no measuring, no stale state.
+   * Shadows appear only when `useScrollEdges` detects off-screen columns, so tables that
+   * already fit never get edge smears and `.row-lift:hover` surfaces never get opaque
+   * `--color-sheet` patches.
    */
-  .scroll-x {
-    background:
-      linear-gradient(to right, var(--color-sheet), var(--color-sheet) 40%, transparent) left
-        center / 2.5rem 100% no-repeat local,
-      linear-gradient(to left, var(--color-sheet), var(--color-sheet) 40%, transparent) right
-        center / 2.5rem 100% no-repeat local,
+  .scroll-x[data-scroll-left='true'] {
+    background-image: radial-gradient(
+      farthest-side at 0 50%,
+      color-mix(in oklab, var(--color-ink) 20%, transparent),
+      transparent
+    );
+    background-position: left center;
+    background-size: 1.5rem 100%;
+    background-repeat: no-repeat;
+  }
+
+  .scroll-x[data-scroll-right='true'] {
+    background-image: radial-gradient(
+      farthest-side at 100% 50%,
+      color-mix(in oklab, var(--color-ink) 20%, transparent),
+      transparent
+    );
+    background-position: right center;
+    background-size: 1.5rem 100%;
+    background-repeat: no-repeat;
+  }
+
+  .scroll-x[data-scroll-left='true'][data-scroll-right='true'] {
+    background-image:
       radial-gradient(
-          farthest-side at 0 50%,
-          color-mix(in oklab, var(--color-ink) 20%, transparent),
-          transparent
-        )
-        left center / 2.25rem 100% no-repeat scroll,
+        farthest-side at 0 50%,
+        color-mix(in oklab, var(--color-ink) 20%, transparent),
+        transparent
+      ),
       radial-gradient(
-          farthest-side at 100% 50%,
-          color-mix(in oklab, var(--color-ink) 20%, transparent),
-          transparent
-        )
-        right center / 2.25rem 100% no-repeat scroll;
+        farthest-side at 100% 50%,
+        color-mix(in oklab, var(--color-ink) 20%, transparent),
+        transparent
+      );
+    background-position:
+      left center,
+      right center;
+    background-size:
+      1.5rem 100%,
+      1.5rem 100%;
+    background-repeat: no-repeat;
+  }
+
+  /* Overlay edge shadows for `DocumentTable` so sticky `thead` and `tbody` share one even fade. */
+  .scroll-frame[data-scroll-left='true']::before,
+  .scroll-frame[data-scroll-right='true']::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    width: 1.5rem;
+    pointer-events: none;
+    z-index: 20;
+  }
+
+  .scroll-frame[data-scroll-left='true']::before {
+    left: 0;
+    background: radial-gradient(
+      farthest-side at 0 50%,
+      color-mix(in oklab, var(--color-ink) 20%, transparent),
+      transparent
+    );
+  }
+
+  .scroll-frame[data-scroll-right='true']::after {
+    right: 0;
+    background: radial-gradient(
+      farthest-side at 100% 50%,
+      color-mix(in oklab, var(--color-ink) 20%, transparent),
+      transparent
+    );
   }
 
   /* The highlighter sweep under a matched fragment in search results. */
@@ -686,6 +749,11 @@
     background: none;
   }
 
+  .scroll-frame::before,
+  .scroll-frame::after {
+    display: none;
+  }
+
   /*
    * The scan's geometry is drawn by the app, not by the system. Left to itself this mode
    * paints every transparent box, and the page disappears under a grid of empty rectangles;
@@ -758,6 +826,11 @@
     max-height: none !important;
     background: none !important;
     mask-image: none !important;
+  }
+
+  .scroll-frame::before,
+  .scroll-frame::after {
+    display: none !important;
   }
 
   a {

@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { KeyboardEvent } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
 import { optionTone } from '@/lib/listbox'
+import { panelShift } from '@/lib/popover'
 
 import { HOVER_STEP } from './button'
 
@@ -22,8 +23,8 @@ const SELECT_TRIGGER: Record<SelectVariant, string> = {
   inline: `flex min-h-11 items-center gap-1 rounded-control px-1.5 text-small text-ink transition-colors duration-150 ease-out-quick enabled:can-hover:${HOVER_STEP} focus-visible:${HOVER_STEP} disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-8`,
 }
 
-/** How much room a list needs under its control before it is worth flipping above it. */
-const LIST_ROOM = 200
+/** How much room a list wants under its control before flipping upward. */
+const LIST_ROOM = 256
 
 /** Where a popup sits, in window coordinates, so it can be drawn outside its own parent. */
 type Anchor = { top: number; bottom: number; left: number; right: number }
@@ -57,6 +58,10 @@ export function Select({
   const listRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState<Anchor | null>(null)
+  const [place, setPlace] = useState<{ shift: number; up: boolean; maxHeight?: number }>({
+    shift: 0,
+    up: false,
+  })
   const selected = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -87,6 +92,24 @@ export function Select({
       window.removeEventListener('resize', measure)
     }
   }, [open])
+
+  useLayoutEffect(() => {
+    const panel = listRef.current
+    if (!open || !anchor || !panel) return
+    const rect = panel.getBoundingClientRect()
+    const rawLeft =
+      variant === 'inline'
+        ? Math.min(anchor.right, window.innerWidth - 8) - rect.width
+        : anchor.left
+    const shift = panelShift(rawLeft, rect.width, window.innerWidth)
+    const below = window.innerHeight - anchor.bottom - 12
+    const above = anchor.top - 12
+    const up = below < Math.min(LIST_ROOM, rect.height || LIST_ROOM) && above > below
+    const maxHeight = Math.max(120, Math.min(LIST_ROOM, up ? above : below))
+    if (shift !== place.shift || up !== place.up || maxHeight !== place.maxHeight) {
+      setPlace({ shift, up, maxHeight })
+    }
+  }, [open, anchor, variant, place])
 
   useEffect(() => {
     if (!open) return
@@ -147,6 +170,7 @@ export function Select({
             setOpen(false)
             return
           }
+          setPlace({ shift: 0, up: false })
           setActive(selected)
           setOpen(true)
         }}
@@ -182,12 +206,14 @@ export function Select({
               style={{
                 position: 'fixed',
                 minWidth: anchor.right - anchor.left,
-                ...(anchor.bottom + LIST_ROOM < window.innerHeight || anchor.top < LIST_ROOM
-                  ? { top: anchor.bottom + 4 }
-                  : { bottom: window.innerHeight - anchor.top + 4 }),
+                maxHeight: place.maxHeight,
+                ...(place.up
+                  ? { bottom: window.innerHeight - anchor.top + 4 }
+                  : { top: anchor.bottom + 4 }),
                 ...(variant === 'inline'
-                  ? { right: window.innerWidth - anchor.right }
+                  ? { right: Math.max(8, window.innerWidth - anchor.right) }
                   : { left: anchor.left }),
+                ...(place.shift ? { transform: `translateX(${place.shift}px)` } : {}),
               }}
               className="z-40 max-h-64 w-max max-w-64 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop"
               onMouseDown={(event) => event.preventDefault()}

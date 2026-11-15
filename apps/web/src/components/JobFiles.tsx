@@ -99,7 +99,7 @@ function FileRow({
   return (
     <li className="space-y-1 py-1.5">
       <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 md:min-h-8">
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 flex-1 basis-44">
           {unit.state === 'done' && unit.document_id ? (
             <Link
               to="/corpus/$documentId"
@@ -225,7 +225,7 @@ function RenameForm({
         if (event.key === 'Escape') onCancel()
       }}
     >
-      <label className="min-w-0 flex-1">
+      <label className="min-w-0 flex-1 basis-44">
         <span className="sr-only">Название для {file}</span>
         <input
           type="text"

@@ -138,7 +138,7 @@ export function SplitPanes({
         ref={textPaneRef}
         data-pane="text"
         style={{ flexGrow: splitRatio, height: paneRoom ?? undefined }}
-        className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:flex-none lg:p-0 ${textMore ? 'scroll-shade' : ''}`}
+        className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0 ${textMore ? 'scroll-shade' : ''}`}
       >
         {pages.map(({ page, blocks, reading }) => {
           const row = editing.correctionsByPage.get(page.index)

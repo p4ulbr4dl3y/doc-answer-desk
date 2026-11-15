@@ -86,7 +86,7 @@ export function KeyRow({
           {renaming?.id === key.id ? (
             <>
               <form
-                className="flex items-center gap-1"
+                className="flex flex-wrap items-center gap-1"
                 onSubmit={(event) => {
                   event.preventDefault()
                   const value = renaming.value.trim()
@@ -110,7 +110,7 @@ export function KeyRow({
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') setRenaming(null)
                   }}
-                  className="field min-h-11 min-w-0 flex-1 md:min-h-8"
+                  className="field min-h-11 min-w-0 flex-1 basis-32 md:min-h-8"
                 />
                 <NameEditActions busy={update.isPending} onCancel={() => setRenaming(null)} />
               </form>
@@ -152,7 +152,7 @@ export function KeyRow({
                     phone reads the same facts as two captions. One markup, two
                     geometries - each cell named so the grid does not have to guess
                     where it goes. */}
-        <p className="hidden text-small text-ink-soft md:col-start-2 md:row-start-1 md:block">
+        <p className="hidden min-w-0 break-words text-small text-ink-soft md:col-start-2 md:row-start-1 md:block">
           {rightsLabel(key.scopes)}
         </p>
         <p className="numeric hidden whitespace-nowrap font-mono text-small text-ink-soft md:col-start-3 md:row-start-1 md:block">

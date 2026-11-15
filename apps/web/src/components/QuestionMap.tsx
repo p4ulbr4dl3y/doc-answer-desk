@@ -19,11 +19,13 @@ export function QuestionMap({
   items,
   title,
   showTitle,
+  className = 'lg:hidden',
 }: {
   items: readonly QuestionItem[]
   title: string
   /** The page's own title is out of sight, so this strip is what names the dialogue now. */
   showTitle: boolean
+  className?: string
 }) {
   const [open, setOpen] = useState(false)
   // The masthead is sticky and the strip sticks under it, not under the window: on a wide
@@ -39,7 +41,7 @@ export function QuestionMap({
         /* On a phone the strip runs edge to edge, because there the column does too; from
            `sm` up the column is narrower than the window and a strip wider than the text it
            covers is a bar with no reason for its extra inches. */
-        className="sticky z-10 -mx-4 flex min-h-11 items-center gap-3 border-b border-rule bg-paper px-4 pt-[env(safe-area-inset-top)] sm:mx-0 sm:px-0 lg:hidden"
+        className={`sticky z-10 -mx-4 flex min-h-11 items-center gap-3 border-b border-rule bg-paper px-4 pt-[env(safe-area-inset-top)] sm:mx-0 sm:px-0 ${className}`}
       >
         {/* The name is always in place, so it cannot move the strip when it arrives; only
             its ink does. `truncate` keeps one line whatever the dialogue is called. */}

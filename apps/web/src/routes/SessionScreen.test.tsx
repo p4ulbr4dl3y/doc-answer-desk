@@ -8,6 +8,9 @@ const state = vi.hoisted(() => ({
   sessionId: 'session-1',
   live: null as unknown,
   shown: [] as unknown[],
+  outline: [] as { seq: number; text: string; number: number }[],
+  showIndex: false,
+  openCitations: [] as unknown[],
   /** The dialogues this screen asked to rejoin, the question, and when it was asked. */
   attached: [] as [string, string, number | undefined][],
   /** The bodies this screen sent as questions or retries. */
@@ -15,6 +18,9 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to }: { children: React.ReactNode; to: string }) => (
+    <a href={to}>{children}</a>
+  ),
   useParams: () => ({ sessionId: state.sessionId }),
   useSearch: () => ({}),
   useNavigate: () => () => undefined,
@@ -62,7 +68,7 @@ vi.mock('@/features/session/hooks/useSessionTurns', () => ({
     shown: state.shown,
     live: state.live,
     fromLive: [],
-    outline: [],
+    outline: state.outline,
     session: { title: 'Диалог', started_at: '2026-11-01T08:00:00Z' },
     messages: state.shown,
     lastSeq: undefined,
@@ -72,7 +78,7 @@ vi.mock('@/features/session/hooks/useSessionTurns', () => ({
 }))
 
 vi.mock('@/features/session/hooks/useSessionSources', () => ({
-  useSessionSources: () => ({ documents: new Map(), byKey: new Map(), panelMeta: [] }),
+  useSessionSources: () => ({ documents: new Map(), byKey: new Map(), panelMeta: new Map() }),
 }))
 
 vi.mock('@/features/session/hooks/useDocumentScope', () => ({
@@ -90,7 +96,7 @@ vi.mock('@/features/session/hooks/useDocumentScope', () => ({
 vi.mock('@/features/session/hooks/useCitationTabs', () => ({
   useCitationTabs: () => ({
     openKeySet: new Set(),
-    openCitations: [],
+    openCitations: state.openCitations,
     activeKey: null,
     openCitation: () => undefined,
     closeCitation: () => undefined,
@@ -120,7 +126,7 @@ vi.mock('@/hooks/useDraft', () => ({
 }))
 
 vi.mock('@/hooks/useIndexWorthIt', () => ({
-  useIndexWorthIt: () => false,
+  useIndexWorthIt: () => state.showIndex,
 }))
 
 vi.mock('@/hooks/usePageTitle', () => ({
@@ -157,6 +163,9 @@ function message(
 
 beforeEach(() => {
   state.sessionId = 'session-1'
+  state.outline = []
+  state.showIndex = false
+  state.openCitations = []
   state.attached = []
   state.asked = []
 })
@@ -274,5 +283,45 @@ describe('SessionScreen', () => {
     render(<SessionScreen />)
 
     expect(screen.getByText('Диалог пуст')).toBeVisible()
+  })
+
+  it('keeps the main column first when only the question index occupies the rail', () => {
+    state.live = null
+    state.shown = [message(1, 'user', QUESTION), message(2, 'assistant', 'Ответ')]
+    state.outline = [{ seq: 1, text: QUESTION, number: 1 }]
+    state.showIndex = true
+    state.openCitations = []
+    const { container } = render(<SessionScreen />)
+
+    const mainCol = container.querySelector('.max-w-measure')
+    expect(mainCol?.className).not.toContain('2xl:order-2')
+  })
+
+  it('keeps QuestionMap visible up to 2xl when both index and VerificationDock are active', () => {
+    state.live = null
+    state.shown = [message(1, 'user', QUESTION), message(2, 'assistant', 'Ответ')]
+    state.outline = [{ seq: 1, text: QUESTION, number: 1 }]
+    state.showIndex = true
+    state.openCitations = [
+      {
+        chunk_id: 'c1',
+        document_id: 'd1',
+        page_from: 0,
+        page_to: 0,
+        snippet: 'Фрагмент',
+        source: 'upload:doc.pdf',
+        block_ids: [],
+        claim: 'Факт',
+        document_title: 'Документ',
+        page_count: 1,
+      },
+    ]
+    const { container } = render(<SessionScreen />)
+
+    const mainCol = container.querySelector('.max-w-measure')
+    expect(mainCol?.className).toContain('2xl:order-2')
+    const strip = screen.getByRole('button', { name: /Вопросы/ }).parentElement
+    expect(strip?.className).toContain('2xl:hidden')
+    expect(strip?.className).not.toContain('lg:hidden')
   })
 })

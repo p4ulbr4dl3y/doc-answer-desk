@@ -61,6 +61,9 @@ describe('Sheet', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Вопросы диалога' })
     expect(dialog).toHaveAttribute('aria-modal', 'true')
+    // Modal sheets portal to document.body so parent stacking contexts cannot trap them
+    // underneath the mobile tab bar.
+    expect(dialog.parentElement).toBe(document.body)
     // A sheet that covers the page while the page scrolls under the thumb is not attached
     // to anything.
     await waitFor(() => expect(document.body.style.overflow).toBe('hidden'))

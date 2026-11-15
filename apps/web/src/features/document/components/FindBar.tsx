@@ -41,7 +41,7 @@ export function FindBar({
     <div
       role="search"
       aria-label="Поиск по документу"
-      className={`flex h-11 w-64 max-w-[calc(100vw-6rem)] items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 box-border has-[:focus-visible]:border-ink sm:w-72 md:h-8 md:w-80 ${className}`}
+      className={`flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 box-border has-[:focus-visible]:border-ink sm:flex-none sm:w-72 md:h-8 lg:w-80 ${className}`}
     >
       <label className="flex min-w-0 flex-1 items-center gap-1.5">
         <svg
@@ -87,7 +87,7 @@ export function FindBar({
             {/* A window is not the document: the count stops at the loaded pages, and a
                 count that stops silently is a count that lies about the document. */}
             {windowed && hits > 0 ? (
-              <span className="pl-1 text-ink-faint">на этих страницах</span>
+              <span className="hidden pl-1 text-ink-faint sm:inline">на этих страницах</span>
             ) : null}
           </span>
           <Button

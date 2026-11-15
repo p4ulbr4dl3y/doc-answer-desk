@@ -2,6 +2,7 @@ import { useRef } from 'react'
 
 import { plural } from '@/lib/format'
 import type { TableCell, TableRow } from '@/lib/page-table'
+import { cellColumns, tableSize } from '@/lib/table'
 import {
   addColumn,
   addRow,
@@ -46,15 +47,17 @@ export function TableEditor({
   const root = useRef<HTMLDivElement>(null)
   const problem = tableProblem(rows)
   const header = rows[0]?.header ?? false
-  const widest = Math.max(1, ...rows.map((row) => row.cells.length))
+  const starts = cellColumns(rows)
+  const widest = Math.max(1, tableSize(rows).width)
   // The row's number, one track per column, and the row's own buttons: every row of the grid
-  // is drawn with the same tracks, so the fields line up the way the table's columns do.
-  const columns = { gridTemplateColumns: `1.5rem repeat(${widest}, minmax(0, 1fr)) 3.5rem` }
+  // is drawn with the same tracks, so spanned cells stay in their real column and the row
+  // controls keep their own width without crushing fields or overlapping buttons.
+  const columns = { gridTemplateColumns: `1.5rem repeat(${widest}, minmax(5.5rem, 1fr)) auto` }
 
   /** The cell under the one that was left: Enter moves down, the way a table is filled in. */
-  function down(event: React.KeyboardEvent, row: number, cell: number) {
+  function down(event: React.KeyboardEvent, row: number, col: number) {
     if (event.key !== 'Enter') return
-    const field = root.current?.querySelector<HTMLElement>(`[data-edit="${row + 1}-${cell}"]`)
+    const field = root.current?.querySelector<HTMLElement>(`[data-edit="${row + 1}-${col}"]`)
     if (!field) return
     event.preventDefault()
     field.focus()
@@ -90,76 +93,99 @@ export function TableEditor({
         </Button>
       </div>
 
-      {/* The buttons stand over the columns they change, in the column's own track. */}
-      <div className="grid items-center gap-1" style={columns}>
-        <span />
-        {Array.from({ length: widest }, (_, at) => (
-          <span key={at} className="flex items-center justify-center gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`Добавить столбец после ${at + 1}`}
-              onClick={() => onChange(addColumn(rows, at))}
-            >
-              +
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={widest <= 1}
-              aria-label={`Удалить столбец ${at + 1}`}
-              onClick={() => onChange(removeColumn(rows, at))}
-            >
-              −
-            </Button>
-          </span>
-        ))}
-        <span />
-      </div>
+      <div className="max-w-full overflow-x-auto pb-1">
+        <div className="min-w-full w-max space-y-1">
+          {/* The buttons stand over the columns they change, in the column's own track. */}
+          <div className="grid items-center gap-1" style={columns}>
+            <span />
+            {Array.from({ length: widest }, (_, at) => (
+              <span key={at} className="flex items-center justify-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Добавить столбец после ${at + 1}`}
+                  onClick={() => onChange(addColumn(rows, at))}
+                >
+                  +
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={widest <= 1}
+                  aria-label={`Удалить столбец ${at + 1}`}
+                  onClick={() => onChange(removeColumn(rows, at))}
+                >
+                  −
+                </Button>
+              </span>
+            ))}
+            <span />
+          </div>
 
-      <div role="table" aria-label={label} className="space-y-1">
-        {rows.map((row, index) => (
-          <div key={index} role="row" className="grid items-stretch gap-1" style={columns}>
-            <div role="cell" className="pt-1.5 text-right font-mono text-caption text-ink-faint">
-              <span className="numeric">{index + 1}</span>
-            </div>
-            {row.cells.map((cell, at) => (
-              <div key={at} role="cell" className="border border-rule bg-sheet">
-                <textarea
-                  rows={1}
-                  value={cell.text}
-                  data-edit={`${index}-${at}`}
-                  aria-label={`${label}: строка ${index + 1}, столбец ${at + 1}`}
-                  onKeyDown={(event) => down(event, index, at)}
-                  onChange={(event) => onChange(setCell(rows, index, at, event.target.value))}
-                  className={`field field-sizing-content min-h-8 resize-none rounded-none border-0 px-1.5 text-body ${
-                    cell.header ? 'font-medium' : ''
-                  }`}
-                />
-                <CellSpans cell={cell} />
+          <div role="table" aria-label={label} className="grid gap-1" style={columns}>
+            {rows.map((row, index) => (
+              <div key={index} role="row" className="contents">
+                <div
+                  role="cell"
+                  style={{ gridColumn: 1, gridRow: index + 1 }}
+                  className="pt-1.5 text-right font-mono text-caption text-ink-faint"
+                >
+                  <span className="numeric">{index + 1}</span>
+                </div>
+                {row.cells.map((cell, at) => {
+                  const col = starts[index]?.[at] ?? at
+                  return (
+                    <div
+                      key={at}
+                      role="cell"
+                      style={{
+                        gridColumn: `${col + 2} / span ${cell.colspan}`,
+                        gridRow: `${index + 1} / span ${cell.rowspan}`,
+                      }}
+                      className="flex flex-col border border-rule bg-sheet"
+                    >
+                      <textarea
+                        rows={1}
+                        value={cell.text}
+                        data-edit={`${index}-${col}`}
+                        aria-label={`${label}: строка ${index + 1}, столбец ${at + 1}`}
+                        onKeyDown={(event) => down(event, index, col)}
+                        onChange={(event) => onChange(setCell(rows, index, at, event.target.value))}
+                        className={`field field-sizing-content min-h-11 flex-1 resize-none rounded-none border-0 px-1.5 py-1.5 text-read md:min-h-8 md:py-1 md:text-body ${
+                          cell.header ? 'font-medium' : ''
+                        }`}
+                      />
+                      <CellSpans cell={cell} />
+                    </div>
+                  )
+                })}
+                <div
+                  role="cell"
+                  style={{ gridColumn: widest + 2, gridRow: index + 1 }}
+                  className="flex shrink-0 items-start"
+                >
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Добавить строку после ${index + 1}`}
+                    onClick={() => onChange(addRow(rows, index))}
+                  >
+                    +
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={rows.length <= 1}
+                    aria-label={`Удалить строку ${index + 1}`}
+                    onClick={() => onChange(removeRow(rows, index))}
+                  >
+                    ×
+                  </Button>
+                </div>
               </div>
             ))}
-            <div role="cell" className="flex items-start">
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Добавить строку после ${index + 1}`}
-                onClick={() => onChange(addRow(rows, index))}
-              >
-                +
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={rows.length <= 1}
-                aria-label={`Удалить строку ${index + 1}`}
-                onClick={() => onChange(removeRow(rows, index))}
-              >
-                ×
-              </Button>
-            </div>
           </div>
-        ))}
+        </div>
       </div>
 
       {problem ? (

@@ -1,6 +1,5 @@
 {
-  "apps/web/src/components/ScanPage.tsx": 481,
-  "apps/web/src/features/document/hooks/useDocumentPanes.ts": 404,
+  "apps/web/src/components/ScanPage.tsx": 479,
   "apps/web/src/lib/format.ts": 553,
   "apps/web/src/routes/CorpusScreen.tsx": 434
 }

@@ -28,7 +28,14 @@ export function roomAt(node: Element | null): Panel {
   const box = node?.closest('form')?.getBoundingClientRect()
   if (!box) return roomAround(null)
   // A chooser that cannot fit beside a tall card takes the card's place instead of half
-  // leaving the window; and the sticky masthead is not room, it is chrome.
+  // leaving the window; and the sticky masthead is not room, it is chrome. On narrow
+  // (< lg) screens the panel opens inline inside the card and pushes the page down, so it
+  // should measure against the room above the card rather than covering it with `over`.
   const inset = stickyTopInset()
-  return coverOwnCard(box, roomAround(box, undefined, inset), undefined, inset)
+  const room = roomAround(box, undefined, inset)
+  const floating =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(min-width: 64rem)').matches
+  return floating ? coverOwnCard(box, room, undefined, inset) : room
 }

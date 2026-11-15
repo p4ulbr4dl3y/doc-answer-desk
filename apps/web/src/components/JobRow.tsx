@@ -68,13 +68,13 @@ export function JobRow({
 
   return (
     <li className="group relative">
-      <div className="row-lift relative flex items-start gap-3 px-4 py-3">
+      <div className="row-lift relative flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={open}
           aria-controls={panel}
-          className="group/btn flex min-w-0 flex-1 items-start gap-2 rounded-control text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          className="group/btn flex min-w-0 flex-1 basis-44 items-start gap-2 rounded-control text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           {/* The row is a log entry and a disclosure at once: the chevron is what says so,
               in the place a `details` element would put it. */}
@@ -131,7 +131,7 @@ export function JobRow({
           </span>
         </button>
 
-        <div className="flex shrink-0 items-center gap-2 pt-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-2 pt-0.5">
           {running && count ? (
             <span className="numeric font-mono text-caption text-ink-faint">{count}</span>
           ) : null}
@@ -210,11 +210,13 @@ function JobDetail({ job, files }: { job: JobStatus; files?: JobFileActions }) {
                 <Link
                   to="/corpus/$documentId"
                   params={{ documentId: report.document_id }}
-                  className="inline-flex min-h-11 min-w-0 items-center truncate text-small font-medium text-ink underline-offset-4 can-hover:underline can-hover:decoration-marker can-hover:decoration-2 focus-visible:underline focus-visible:decoration-marker focus-visible:decoration-2 md:min-h-8"
+                  className="flex min-h-11 min-w-0 flex-1 items-center text-small font-medium text-ink underline-offset-4 can-hover:underline can-hover:decoration-marker can-hover:decoration-2 focus-visible:underline focus-visible:decoration-marker focus-visible:decoration-2 md:min-h-8"
                   // The name is what the row cuts, so the name is what the tooltip restores.
                   title={name}
                 >
-                  {name}
+                  <span className="truncate" title={name}>
+                    {name}
+                  </span>
                 </Link>
                 <span className="numeric font-mono text-caption text-ink-faint">
                   {[pageLabel(0, Math.max(0, report.pages - 1)), readingCountsLabel(report.read)]

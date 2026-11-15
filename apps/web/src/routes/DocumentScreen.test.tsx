@@ -291,4 +291,54 @@ describe('DocumentScreen, the acts the reader was missing', () => {
 
     expect(await screen.findByText('Оригинал не скачался')).toBeInTheDocument()
   })
+
+  it('shows the scan for a zero-block page when ?view=scan is active', async () => {
+    mockBackend({ hasRaster: true })
+    vi.spyOn(api, 'documentPages').mockResolvedValue({
+      ...PAGES,
+      pages: [{ index: 0, width: 1000, height: 1400, blocks: [] }],
+    })
+    mountDocument('/corpus/doc-1?view=scan')
+
+    expect(await screen.findByAltText('Скан, стр. 1')).toBeInTheDocument()
+    expect(screen.queryByText(/На этой странице текста нет/)).not.toBeInTheDocument()
+  })
+
+  it('aligns DocumentHeader and ReadingList inside the same flex-1 column beside OutlineRail', async () => {
+    mockBackend({ hasRaster: true })
+    vi.spyOn(api, 'documentPages').mockResolvedValue({
+      ...PAGES,
+      pages: [
+        {
+          index: 0,
+          width: 1000,
+          height: 1400,
+          blocks: [
+            {
+              block_id: 'h1',
+              type: 'title',
+              text: 'Раздел 1',
+              text_plain: 'Раздел 1',
+              bbox: [100, 100, 900, 150],
+              tables: [],
+            },
+            {
+              block_id: 'h2',
+              type: 'title',
+              text: 'Раздел 2',
+              text_plain: 'Раздел 2',
+              bbox: [100, 200, 900, 250],
+              tables: [],
+            },
+          ],
+        },
+      ],
+    })
+    const { container } = mountDocument('/corpus/doc-1')
+    const list = await screen.findByRole('heading', { name: 'Договор аренды' })
+    const docStart = container.querySelector('#doc-start')
+    const mainColumn = docStart?.parentElement
+    expect(mainColumn?.contains(list)).toBe(true)
+    expect(mainColumn?.className).toContain('flex-1')
+  })
 })

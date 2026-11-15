@@ -66,7 +66,7 @@ export function TextBlocks({
               key={index}
               id={blockId ? `block-${blockId}` : undefined}
               data-block-id={block.id}
-              className={`mt-4 max-w-none first:mt-0 ${gap === 'mt-0' ? 'mt-0' : ''} ${mark(block) ?? ''}`}
+              className={`max-w-none first:mt-0 ${gap === 'mt-0' ? 'mt-0' : 'mt-4'} ${mark(block) ?? ''}`}
             >
               {/* The table carries its own address: a search that lands inside it scrolls
                   to `block-<id>`, and the table opens the row that was found. The wrapper

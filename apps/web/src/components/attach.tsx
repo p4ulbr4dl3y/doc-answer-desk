@@ -82,8 +82,13 @@ export function AttachPanel({
   return (
     <div
       ref={panelRef}
-      style={{ left: anchor, maxHeight: room.size || undefined }}
-      className={`flex min-h-0 flex-col border-b border-rule p-2 lg:absolute lg:w-80 lg:border-0 lg:p-0 ${PANEL_PLACE[room.side]}`}
+      style={{
+        left: room.side === 'over' ? undefined : anchor,
+        maxHeight: room.size || undefined,
+      }}
+      className={`flex min-h-0 flex-col border-b border-rule p-2 lg:absolute lg:border-0 lg:p-0 ${
+        room.side === 'over' ? 'lg:inset-x-0 lg:w-auto' : 'lg:w-80'
+      } ${PANEL_PLACE[room.side]}`}
     >
       <div className="flex min-h-0 flex-col lg:rounded-panel lg:border lg:border-rule-strong lg:bg-sheet lg:p-3 lg:shadow-pop">
         <DocumentPicker
