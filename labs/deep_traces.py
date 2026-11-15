@@ -4,7 +4,7 @@ The pipeline is `plain -> agent`: the primary answers first, and only a refusal 
 question to the deep agent. Every deep turn is appended to a JSONL trace by the plugin
 (`trace_path` in the spec), so the output is exactly what the model saw, not a reconstruction.
 
-The spec is rendered from `configs/experiments/replay-giga-deep-trace.yaml` with the provider
+The spec is rendered from `labs/specs/replay-giga-deep-trace.yaml` with the provider
 key and a trace path. The rendered file lives under `~/.cache/ocrrag` and is chmod 600: the key
 must never enter the repository.
 
@@ -50,14 +50,14 @@ from ocrrag_services import LOCAL_PRINCIPAL, PipelineService
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-TEMPLATE = ROOT / "configs" / "experiments" / "replay-giga-deep-trace.yaml"
+TEMPLATE = ROOT / "labs" / "specs" / "replay-giga-deep-trace.yaml"
 STATE = Path("~/.cache/ocrrag/deep-trace").expanduser()
 TRACE_ROWS = STATE / "deep-rows.jsonl"
 
 
 def _repo_key() -> str:
     """Fallback: the key already used by the agent config on this box."""
-    path = ROOT / "configs" / "pipeline" / "agent.yaml"
+    path = ROOT / "labs" / "specs" / "agent.yaml"
     try:
         spec = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
@@ -69,7 +69,7 @@ def _repo_key() -> str:
 
 
 def _repo_session() -> str:
-    path = ROOT / "configs" / "pipeline" / "agent.yaml"
+    path = ROOT / "labs" / "specs" / "agent.yaml"
     try:
         spec = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
@@ -84,7 +84,7 @@ def _repo_session() -> str:
 def render(args: argparse.Namespace) -> int:
     key = args.api_key or os.environ.get("OPENCODE_API_KEY") or _repo_key()
     if not key:
-        sys.stderr.write("render: no API key (--api-key, OPENCODE_API_KEY or agent.yaml)\n")
+        sys.stderr.write("render: no API key (--api-key, OPENCODE_API_KEY or labs/specs/agent.yaml)\n")
         return 2
     session = args.session or os.environ.get("OPENCODE_SESSION") or _repo_session()
     if not session:

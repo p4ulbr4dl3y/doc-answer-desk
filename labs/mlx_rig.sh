@@ -5,10 +5,10 @@
 #   bash labs/mlx_rig.sh check   # report only, start nothing
 #   bash labs/mlx_rig.sh down    # stop the three processes this script started
 #
-# The ports are the spec's (labs/sft_spec.tmpl.yaml): 8098 embedder, 8090 reranker, 8081
-# answerer. Two of the three are llama.cpp shapes that MLX does not ship, so the embedder
-# and the reranker come from labs/mlx_servers.py; the answerer is mlx_vlm's own server,
-# which already speaks /v1/chat/completions and reads chat_template_kwargs.
+# The ports are the spec's (configs/pipeline/mac-mlx.yaml): 8098 embedder, 8090 reranker,
+# 8081 answerer, 8099 ocr. The embedder, the reranker and the OCR server are llama.cpp
+# shapes that MLX does not ship, so they come from labs/mlx_servers.py; the answerer is
+# a text model, so it is served by mlx_lm.server (mlx_vlm.server loads VLMs only).
 #
 # Nothing here is production and the interpreter is not in the repo: the MLX venv and the
 # converted model directories live outside it, so every path is an environment variable
@@ -20,7 +20,7 @@ MLX_PY=${MLX_PY:-/Users/yegor/.local/share/ocrrag-mlx/bin/python}
 MLX_MODELS=${MLX_MODELS:-/Users/yegor/.cache/ocrrag/mlx}
 EMBED_MODEL=${EMBED_MODEL:-$MLX_MODELS/giga-embeddings-480m-mlx-q8}
 RERANK_MODEL=${RERANK_MODEL:-$MLX_MODELS/ru-reranker-edge-150m-mlx}
-CHAT_MODEL=${CHAT_MODEL:-$HERE/models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf}
+CHAT_MODEL=${CHAT_MODEL:-$MLX_MODELS/Qwen3-1.7B-MLX-8bit}
 OCR_MODEL=${OCR_MODEL:-mlx-community/Unlimited-OCR-2-4bit}
 EMBED_PORT=${EMBED_PORT:-8098}
 RERANK_PORT=${RERANK_PORT:-8090}
@@ -28,6 +28,9 @@ CHAT_PORT=${CHAT_PORT:-8081}
 OCR_PORT=${OCR_PORT:-8099}
 LOG_DIR=${LOG_DIR:-$MLX_MODELS/logs}
 RUN_DIR=${RUN_DIR:-$MLX_MODELS/run}
+# The chunker's token counter: `tokenizer_path` in configs/pipeline/mac-mlx.yaml points here,
+# and a missing file is a refused start, not a fallback to a char ratio.
+GIGA_TOKENIZER=${GIGA_TOKENIZER:-/Users/yegor/models/gguf/tokenizer-giga.json}
 
 mkdir -p "$LOG_DIR" "$RUN_DIR"
 PATH="$PATH:/opt/homebrew/bin"
@@ -79,8 +82,23 @@ stop() { # name, port
     rm -f "$RUN_DIR/$name.pid"
 }
 
+# Paths the spec names by path: a missing one is a refused start (the chunker raises
+# `PermanentError` on a missing tokenizer), so `up` reports it before loading any weights
+# instead of leaving three servers running against a spec that cannot ingest.
+preflight() {
+    local status=0 artifact
+    for artifact in "$GIGA_TOKENIZER" "$EMBED_MODEL" "$RERANK_MODEL" "$CHAT_MODEL"; do
+        if [ ! -e "$artifact" ]; then
+            printf 'missing artifact: %s\n' "$artifact" >&2
+            status=1
+        fi
+    done
+    return $status
+}
+
 up() {
     local status=0
+    preflight || return 1
     start embed "$EMBED_PORT" "$MLX_PY" labs/mlx_servers.py embed \
         --model "$EMBED_MODEL" --port "$EMBED_PORT" || status=1
     start rerank "$RERANK_PORT" "$MLX_PY" labs/mlx_servers.py rerank \
@@ -91,7 +109,10 @@ up() {
             -c 24576 -np 1 -b 2048 -ub 512 -ngl 99 -fa on --reasoning on \
             --alias "Qwen3-1.7B" || status=1
     else
-        start answerer "$CHAT_PORT" "$MLX_PY" -m mlx_vlm.server \
+        # An MLX directory: text model -> mlx_lm.server. The spec carries the sampling
+        # parameters (Qwen3 non-thinking recommendations) in `extra_body`, and this server
+        # reads top_p/top_k/min_p/presence_penalty from the request body.
+        start answerer "$CHAT_PORT" "$MLX_PY" -m mlx_lm.server \
             --model "$CHAT_MODEL" --host 127.0.0.1 --port "$CHAT_PORT" || status=1
     fi
     start ocr "$OCR_PORT" "$MLX_PY" labs/mlx_servers.py ocr \
@@ -112,6 +133,16 @@ check() {
         fi
     done
     printf '%-9s %s\n' models "$(code "http://127.0.0.1:$CHAT_PORT/v1/models")"
+    # Artifacts the spec names by path: the stand refuses to start without them, so `check`
+    # reports them next to the ports instead of letting `up` fail on the first ingest.
+    for artifact in "$GIGA_TOKENIZER" "$EMBED_MODEL" "$RERANK_MODEL" "$CHAT_MODEL"; do
+        if [ -e "$artifact" ]; then
+            printf '%-9s ok   %s\n' artifact "$artifact"
+        else
+            printf '%-9s MISSING %s\n' artifact "$artifact"
+            status=1
+        fi
+    done
     return $status
 }
 

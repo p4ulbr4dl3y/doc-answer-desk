@@ -40,7 +40,7 @@ import sft_build
 from ocrrag_core.types import Chunk, Hit
 from ocrrag_lib_answer.hits import format_hits
 from ocrrag_lib_answer.messages import user_message
-from ocrrag_lib_answer.text import opens_with_denial
+from refusal_legacy import opens_with_denial
 
 LOCAL_DSN = "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag"
 

@@ -120,12 +120,13 @@ def main(argv: list[str] | None = None) -> int:
         if not hits:
             missing += 1
             continue
-        shown_text, shown = select_hits(
+        selection = select_hits(
             hits,
             max_hits=settings.max_initial_hits,
             max_hit_chars=settings.max_hit_chars,
             max_chars=settings.max_initial_chars,
         )
+        shown_text, shown = selection.text, list(selection.hits)
         prior = (
             PriorAttempt(
                 refusal_text=str(row.get("refusal_text") or ""),

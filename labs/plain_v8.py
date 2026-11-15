@@ -40,8 +40,8 @@ import table_cells
 from ocrrag_core.types import Hit
 from ocrrag_lib_answer.hits import format_hits
 from ocrrag_lib_answer.messages import user_message
-from ocrrag_lib_answer.text import opens_with_denial, refusal
-from ocrrag_plugin_answerer_plain.settings import DEFAULT_SYSTEM_PROMPT
+from refusal_legacy import opens_with_denial, refusal
+from ocrrag_lib_answer import DEFAULT_SYSTEM_PROMPT
 
 CACHE = pathlib.Path("~/.cache/ocrrag").expanduser()
 MAX_HITS = 5  # `max_citations` of `configs/pipeline/plain.yaml`

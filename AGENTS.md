@@ -46,9 +46,10 @@ make eval     # качество на golden-set
 
 ## Mac MLX стек
 Модели и MLX-venv лежат вне репозитория: `MLX_PY` (default `/Users/yegor/.local/share/ocrrag-mlx/bin/python`),
-`MLX_MODELS` (default `/Users/yegor/.cache/ocrrag/mlx`), `CHAT_MODEL` (default `models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf`).
-`/tmp` чистится -> стенд падает. GGUF вернуть `bash labs/fetch_prod.sh`; MLX-модели и
-пути — `docs/artifacts.md`. OCR гибридный: Paddle на CPU + Unlimited-OCR-2 на MLX.
+`MLX_MODELS` (default `/Users/yegor/.cache/ocrrag/mlx`), `CHAT_MODEL` (default `$MLX_MODELS/Qwen3-1.7B-MLX-8bit`, сервер — `mlx_lm.server`; GGUF путь
+тоже поддержан: `*.gguf` уходит в `llama-server`).
+`/tmp` чистится -> стенд падает. MLX-модели и пути — `docs/artifacts.md`; GGUF вернуть
+`bash labs/fetch_prod.sh`. OCR гибридный: Paddle на CPU + Unlimited-OCR-2 на MLX.
 
 ```bash
 bash labs/mlx_rig.sh check                                           # только отчёт, не стартует

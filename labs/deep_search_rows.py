@@ -692,7 +692,7 @@ def main(argv: list[str] | None = None) -> int:
     build_parser.add_argument(
         "--template",
         default="",
-        help="spec template whose hash the traces recorded; default: replay-giga-deep-trace.yaml",
+        help="spec template whose hash the traces recorded; default: labs/specs/replay-giga-deep-trace.yaml",
     )
     build_parser.add_argument(
         "--split-from",

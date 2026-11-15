@@ -25,7 +25,7 @@ import table_cells as tc
 from ocrrag_core import Chunk, Hit, PriorAttempt
 from ocrrag_lib_answer.hits import select_hits
 from ocrrag_lib_answer.messages import user_message
-from ocrrag_plugin_answerer_plain.settings import DEFAULT_SYSTEM_PROMPT
+from ocrrag_lib_answer import DEFAULT_SYSTEM_PROMPT
 
 DSN = os.environ.get("OCRRAG_PG_DSN", "postgresql://yegor@127.0.0.1:5432/ocrrag")
 NUMBERS, DIGITS = re.compile(r"[-+]?\d+(?:[.,\s]\d+)?%?"), re.compile(r"\d")
@@ -183,9 +183,10 @@ class Corpus:
                 for c in ordered
             ]
         hits = [Hit(chunk=c, score=1.0 - 0.05 * i) for i, c in enumerate(ordered)]
-        shown, sel = select_hits(
+        selection = select_hits(
             hits, max_hits=win_hits, max_hit_chars=max_hit_chars, max_chars=24000
         )
+        shown, sel = selection.text, list(selection.hits)
         return (
             (shown, sel)
             if all(cid in {h.chunk.id for h in sel} for cid in target_cids)
@@ -590,9 +591,10 @@ def collect_cross_doc_refusals(corp: Corpus, caps: dict[str, int]) -> list[dict[
         if len(distractors) < 3:
             continue
         hits = [Hit(chunk=c, score=1.0 - 0.05 * i) for i, c in enumerate(distractors)]
-        shown, selected = select_hits(
+        selection = select_hits(
             hits, max_hits=win_hits, max_hit_chars=max_hit_chars, max_chars=24000
         )
+        shown, selected = selection.text, list(selection.hits)
         norm_ref = refusal_audit.normalise(ref)
         if (
             ms.fact_readable(shown, ref)

@@ -3,30 +3,67 @@
 Правило: **на маке только то, что обслуживается**. Всё остальное опубликовано, и каждый удалённый
 файл восстанавливается скачиванием или одной командой пересборки, а не заново потраченным GPU.
 
-## Что остаётся на диске (прод)
+## Что остаётся на диске (Mac MLX стенд)
+
+На маке только то, что обслуживает стенд `configs/pipeline/mac-mlx.yaml`. Все четыре
+сервера — MLX/Metal, llama.cpp локально не нужен.
 
 | путь | размер | зачем |
 |---|---|---|
-| `~/.cache/ocrrag/stack/models/giga-embeddings-480m-0826-q8_0.gguf` | 0.5 GiB | эмбеддер стенда, `:8098` |
-| `~/.cache/ocrrag/stack/models/edge150m-Q8_0.gguf` | 0.15 GiB | реранкер стенда, `:8090` |
-| `~/.cache/ocrrag/lfm3/v9-gguf/LFM3-1.7B-plain-Q8_0.gguf` | 1.8 GiB | ответчик на Metal |
-| `~/.cache/ocrrag/lfm3/v9-gguf/LFM3-1.7B-plain-Q4_K_M.gguf` | 1.1 GiB | ответчик на CPU (артефакт заказчика) |
-| `~/.cache/ocrrag/eval/*.jsonl` | 6 MiB | замеры, на которых стоят числа в доках |
-| `~/.cache/ocrrag/sft/dataset/plain-v2-merged-final-fixed.jsonl` + `-rejected.jsonl` | 60 MiB | строки, из которых собраны датасеты |
-| `~/.cache/ocrrag/sft/dataset/searcher-v2` | 36 MiB | финальный searcher-датасет: 1911 строк, `report.json`, `mix.jsonl`, preflight |
-| `~/.cache/ocrrag/lfm3/*.log`, `ppl-docs.txt`, `imatrix-*.dat` | 5 MiB | журналы прогонов |
+| `~/.cache/ocrrag/mlx/giga-embeddings-480m-mlx-q8` | 0.5 GiB | эмбеддер, `:8098` (`labs/mlx_servers.py embed`) |
+| `~/.cache/ocrrag/mlx/ru-reranker-edge-150m-mlx` | 0.3 GiB | реранкер, `:8090` (`labs/mlx_servers.py rerank`) |
+| `~/.cache/ocrrag/mlx/Qwen3-1.7B-MLX-8bit` | 1.8 GiB | ответчик plain и rewrite, `:8081` (`mlx_lm.server`) |
+| `~/.cache/huggingface/hub/models--mlx-community--Unlimited-OCR-2-4bit` | 2.4 GiB | OCR VLM, `:8099` (`labs/mlx_servers.py ocr`) |
+| `~/models/gguf/tokenizer-giga.json` | 11 MiB | токенизатор эмбеддера: по нему чанкер считает `max_tokens`, его требует `tokenizer_path` в спеке |
+| `~/.cache/ocrrag/mlx/logs`, `run` | <1 MiB | журналы и pid'ы стенда |
+| `~/.cache/ocrrag/eval/*.jsonl` | 18 MiB | замеры, на которых стоят числа в доках |
 
-Восстановить прод одной командой:
+Ответчик — `lmstudio-community/Qwen3-1.7B-MLX-8bit` (в кэше имя каталога без автора).
+Параметры сэмплинга в спеке — ровно non-thinking рекомендация карточки Qwen3:
+`temperature 0.7`, `top_p 0.8`, `top_k 20`, `min_p 0`. `presence_penalty` не ставится:
+карточка разрешает 0…2 только как лекарство от бесконечных повторов и предупреждает о
+смешении языков и падении качества, а ответчику нельзя терять повторяющиеся `[id]`.
+`mlx_lm.server` не реализует `response_format`, поэтому на этом стенде `json_verdict: true`
+(форма просится в промпте, `JSON_INSTRUCTION`), а `json_schema: false`. Провайдер, который
+схему отверг, всё равно даёт `PermanentError`; гарантия «отказ — поле» (ADR-0113) держится
+прод-стеком на llama.cpp с грамматикой.
+
+Чанкер считает бюджет по `tokenizer-giga.json` (словарь эмбеддера), а не по
+`chars_per_token`: на нашем корпусе Giga даёт 3.7-4.3 символа на токен, ответчик Qwen3 —
+2.6. Файла нет - чанкер отказывается стартовать.
+
+**Корпус стенда - четыре загрузки, а не `data/corpus`.** В `data/corpus` лежат синтетические
+фикстуры бенча (`contract_table_ru.pdf` и прочие, 388-1635 символов на файл); корпус стенда -
+это `i.webp` (таблица продуктов), `worddavff2e...png` (ABC/XYZ по продажам),
+`Dogovor-_-PAYP_PRAYS.pdf` (поставка) и `obrazec-dogovor-1-2024-12-width961.jpg.webp`
+(аренда), загруженные через API. Оригиналов на диске нет: загрузка стейджится и удаляется,
+в базе остаются текст и метаданные. Поэтому эти 17 чанков нарезаны **старым** коэффициентом
+`chars_per_token: 4.0` и пересчитать их нечем - для честной нарезки новой настройкой нужно
+загрузить файлы заново. Namespace при этом несёт хэш текущей спеки
+(`mac_docs_v1_giga_1024_1611ca68`), это осознанная правка `ns` в шести таблицах, а не
+следствие переиндексации.
+
+Поднять/проверить стенд одной командой:
 
 ```bash
-bash labs/fetch_prod.sh        # скачивает недостающее, проверяет размеры
-TAG=v7 bash labs/fetch_prod.sh # откат ответчика на v7 (v7 остался на хабе)
-bash labs/metal_rig.sh up      # эмбеддер :8098 + реранкер :8090
+bash labs/mlx_rig.sh check     # что из четырёх серверов поднято
+bash labs/mlx_rig.sh up        # поднимет недостающие
 ```
 
-Ответчик - это `v9` (`docs/experiments/2026-11-09-plain-v9-sft.md`): на том же val 275 ответов из 351
-против 17, `mean_reward` +1.313 против −0.789. Плата за это - ложные ответы на пустом окне: 2 из 71
-против 1, поэтому v7 не удалён - иначе откат стоил бы пересборки сильно позже.
+## Что удалено с мака (и чем возвращается)
+
+Ответчики на LFM3 (`v7`–`v10-clean`, GGUF и merged-веса) удалены 2026-11-14: стенд перешёл на
+Qwen3-1.7B-MLX-8bit, а place на диске занимали 9.3 GiB. Адаптер `v10-clean` лежит на хабе целиком
+(`p4ulbr4dl3y/ocrrag-lfm3-plain-v10-clean-sft`: `adapter_model.safetensors` + чекпоинты), поэтому
+GGUF пересобирается из него одной командой, а не новым SFT:
+
+```bash
+hf download p4ulbr4dl3y/ocrrag-lfm3-plain-v10-clean-sft --local-dir /tmp/lfm3-lora
+# merger LoRA в LFM3-1.7B + convert_hf_to_gguf.py -> Q4_K_M / Q8_0
+```
+
+История замеров этих ответчиков осталась в `docs/experiments/2026-11-09-plain-v9-sft.md` и
+`2026-11-10-plain-v10-sft.md`.
 
 ## Где что опубликовано
 

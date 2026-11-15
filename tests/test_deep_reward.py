@@ -236,7 +236,7 @@ def test_a_sentence_about_refusals_is_neither_a_marker_nor_a_denial() -> None:
     # phrase alone ("в документах ...") is not a denial, `В найденных фрагментах есть три
     # ответа [id]` is an answer. The deployment labels it the same way, so the reward agrees.
     text = "В документах описан порядок отказа от услуги."
-    from ocrrag_lib_answer.text import REFUSAL_RE
+    from refusal_legacy import REFUSAL_RE
 
     assert not REFUSAL_RE.match(text)
     assert not is_refusal(text)

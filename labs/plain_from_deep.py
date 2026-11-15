@@ -46,7 +46,7 @@ from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import deep_fact
-from ocrrag_lib_answer.text import opens_with_denial
+from refusal_legacy import opens_with_denial
 
 CHUNK_ID = re.compile(r"\[([0-9a-f]{16})\]")
 REPAIRABLE_SPLITS = ("train",)

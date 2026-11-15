@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from deep_fact import fact_in
-from ocrrag_lib_answer.text import REFUSAL_RE, opens_with_denial
+from refusal_legacy import REFUSAL_RE, opens_with_denial
 
 # Every citation in a served answer is exactly this: the tool prints `[chunk_id]` and the
 # answerer only accepts markers it can resolve, so anything else is noise or invention.

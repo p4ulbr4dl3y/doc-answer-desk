@@ -45,9 +45,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from deep_fact import fact_in, norm
 
-try:  # the deployed marker readers, so the audit cannot drift from the pipeline
-    from ocrrag_lib_answer.text import opens_with_denial as _opens_with_denial
-    from ocrrag_lib_answer.text import refusal as _refusal
+try:  # the legacy marker readers, kept here because prod reads the verdict field now
+    from refusal_legacy import opens_with_denial as _opens_with_denial
+    from refusal_legacy import refusal as _refusal
 except ImportError:  # pragma: no cover - a bare checkout without the packages installed
     _opens_with_denial = None
     _refusal = None
