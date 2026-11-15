@@ -65,3 +65,8 @@ apps/web/screens-webp/
 apps/web/playwright.sandbox.config.ts
 
 data/corpora/
+
+# submission repo: journals and the demo video evidence
+*.log
+evidence/*.mp4
+!evidence/.gitkeep
