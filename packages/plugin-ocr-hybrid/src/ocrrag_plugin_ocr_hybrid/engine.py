@@ -34,12 +34,13 @@ from ocrrag_lib_pdf import (
 from ocrrag_lib_uocr_format import attach_tables
 from pydantic import BaseModel, ValidationError
 
-from .preprocessing import candidate_failures, retry_scan
 from .router import (
+    VlmRoute,
+    candidate_failures,
     digital_page_defect,
-    has_healthy_word_spacing,
     quality_reasons,
-    should_route_to_vlm,
+    spacing_defect,
+    vlm_routes,
 )
 from .settings import HybridSettings
 
@@ -210,38 +211,27 @@ class HybridOcr:
             doc = Document(
                 id="", source=raw.uri, content_hash=hashlib.sha256(raw.data).hexdigest(), pages=()
             )
-        preprocessing: dict[str, str] = {}
-        if not primary_error:
-            doc, preprocessing = await retry_scan(raw, doc, primary, settings)
-        else:
-            preprocessing["hybrid.primary.error"] = primary_error
-        numeric_conflict = "numeric_conflict" in preprocessing.get(
-            "hybrid.preprocess.validation", ""
-        )
-        reasons = list(
-            quality_reasons(
-                doc,
-                min_chars=settings.min_ocr_chars,
-                min_confidence=settings.min_ocr_confidence,
-            )
-        )
-        if settings.check_completeness:
-            coverage = await to_thread(
-                raster_coverage_reason, raw.data, doc, settings.max_uncovered_ink_fraction
-            )
-            if coverage:
-                reasons.append(coverage)
-        if numeric_conflict:
-            reasons.append("numeric_conflict")
+        diagnostics: dict[str, str] = {}
+        if primary_error:
+            diagnostics["hybrid.primary.error"] = primary_error
+        reasons = list(quality_reasons(doc, settings))
+        coverage = await _coverage(raw, doc, settings)
+        if coverage:
+            reasons.append(coverage)
         if primary_error:
             reasons.append("primary_engine_error")
         if len(doc.pages) != 1:
             reasons.append("unexpected_page_count")
-        if primary is self._fast_engine and settings.vlm_for_tables and should_route_to_vlm(doc):
-            reasons.append("complex_layout")
+        routes: tuple[VlmRoute, ...] = ()
+        if primary is self._fast_engine and settings.vlm_for_tables:
+            routes = vlm_routes(doc, settings)
+            for route in routes:
+                log.info("hybrid: page %d needs the VLM (%s)", route.page_index, route.reason)
+            if routes:
+                reasons.append("complex_layout")
         if not reasons:
             return doc, {
-                **preprocessing,
+                **diagnostics,
                 "hybrid.route": "fast" if primary is self._fast_engine else "vlm",
                 "hybrid.status": "accepted",
             }
@@ -251,11 +241,13 @@ class HybridOcr:
                 for key, value in doc.attrs.items()
                 if key.startswith("ocr.confidence.")
             },
-            **preprocessing,
+            **diagnostics,
             "hybrid.reasons": ",".join(reasons),
             "hybrid.route": "fast" if primary is self._fast_engine else "vlm",
             "hybrid.status": "needs_review",
         }
+        if routes:
+            decision["hybrid.layout_reason"] = ",".join(dict.fromkeys(r.reason for r in routes))
         if primary is not self._fast_engine or self._vlm_engine is None:
             decision["hybrid.validation"] = (
                 "vlm_unavailable" if primary is self._fast_engine else "invalid_primary"
@@ -269,14 +261,9 @@ class HybridOcr:
             return doc, decision
         candidate = attach_tables(candidate)
         failures = list(candidate_failures(doc, candidate, settings))
-        if settings.check_completeness:
-            coverage = await to_thread(
-                raster_coverage_reason, raw.data, candidate, settings.max_uncovered_ink_fraction
-            )
-            if coverage:
-                failures.append(coverage)
-        if numeric_conflict and "numeric_conflict" not in failures:
-            failures.append("numeric_conflict")
+        coverage = await _coverage(raw, candidate, settings)
+        if coverage:
+            failures.append(coverage)
         if failures:
             decision["hybrid.validation"] = ",".join(failures)
             return doc, decision
@@ -292,17 +279,10 @@ class HybridOcr:
         incomplete answer is still `needs_review`, and an engine error is the caller's.
         """
         doc = attach_tables(await vlm.to_document(raw))
-        failures = list(
-            quality_reasons(
-                doc, min_chars=settings.min_ocr_chars, min_confidence=settings.min_ocr_confidence
-            )
-        )
-        if settings.check_completeness:
-            coverage = await to_thread(
-                raster_coverage_reason, raw.data, doc, settings.max_uncovered_ink_fraction
-            )
-            if coverage:
-                failures.append(coverage)
+        failures = list(quality_reasons(doc, settings))
+        coverage = await _coverage(raw, doc, settings)
+        if coverage:
+            failures.append(coverage)
         if len(doc.pages) != 1:
             failures.append("unexpected_page_count")
         decision = {"hybrid.route": "vlm", "hybrid.reasons": "requested"}
@@ -344,13 +324,18 @@ class HybridOcr:
             large_raster = bool(
                 raster_fractions and raster_fractions[index] >= settings.min_raster_area_fraction
             )
-            native_ok = (
-                digital_enabled
-                and not large_raster
-                and has_healthy_word_spacing(texts[index], settings.min_digital_chars)
+            spacing_reject = (
+                spacing_defect(texts[index], settings)
+                if digital_enabled and not large_raster
+                else None
             )
-            defect = digital_page_defect(digital_pages[index], texts[index]) if native_ok else None
-            if native_ok and defect is None:
+            natively_readable = digital_enabled and not large_raster and spacing_reject is None
+            defect = (
+                digital_page_defect(digital_pages[index], texts[index], settings)
+                if natively_readable
+                else None
+            )
+            if natively_readable and defect is None:
                 page = digital_pages[index]
                 if not page.blocks:
                     page = page.model_copy(
@@ -376,6 +361,8 @@ class HybridOcr:
                     dpi=200,
                     max_side=2600,
                     adaptive_dpi_enabled=settings.adaptive_dpi,
+                    adaptive_dpi_compact_pt=settings.adaptive_dpi_compact_pt,
+                    adaptive_dpi_full_pt=settings.adaptive_dpi_full_pt,
                 )
                 png = rendered.png
                 page_raw = RawDoc(
@@ -387,6 +374,9 @@ class HybridOcr:
                 recognized, decision = await self._recognize(page_raw)
                 if large_raster:
                     attrs[prefix + "native_bypass_rejected"] = "large_raster_or_form"
+                elif spacing_reject is not None:
+                    # The layer was there but its text was not something a reader wrote.
+                    attrs[prefix + "native_bypass_rejected"] = spacing_reject
                 elif defect is not None:
                     # The text layer was healthy but its layout was not: a rotated page or
                     # a grouping loss. Read the page instead of trusting the geometry.
@@ -435,6 +425,19 @@ class HybridOcr:
             await self._fast_engine.aclose()
         if self._vlm_engine is not None and hasattr(self._vlm_engine, "aclose"):
             await self._vlm_engine.aclose()
+
+
+async def _coverage(raw: RawDoc, doc: Document, settings: HybridSettings) -> str:
+    """Coverage verdict for one reading, with the spec's limits deciding it."""
+    if not settings.check_completeness:
+        return ""
+    return await to_thread(
+        raster_coverage_reason,
+        raw.data,
+        doc,
+        max_uncovered=settings.max_uncovered_ink_fraction,
+        min_ink_pixels=settings.min_coverage_ink_pixels,
+    )
 
 
 def _ensure_deterministic_blocks(doc: Document, source_uri: str, sha: str) -> Document:

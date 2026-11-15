@@ -24,23 +24,27 @@ def page(*boxes: tuple[float, float, float, float], text: str = TEXT) -> Page:
 
 
 def test_healthy_digital_page_is_trusted():
-    assert digital_page_defect(page((50, 100, 550, 120)), TEXT) is None
+    settings = HybridSettings()
+    assert digital_page_defect(page((50, 100, 550, 120)), TEXT, settings) is None
 
 
 def test_vertical_blocks_are_not_trusted():
     # A rotated page comes back as tall narrow strips holding all of the layer.
-    assert digital_page_defect(page((37, 414, 198, 782), (87, 670, 98, 781)), TEXT) == (
+    settings = HybridSettings()
+    assert digital_page_defect(page((37, 414, 198, 782), (87, 670, 98, 781)), TEXT, settings) == (
         "vertical_text"
     )
 
 
 def test_a_short_vertical_box_is_not_rotation_evidence():
     short = "Итого\nНДС 20 %"
-    assert digital_page_defect(page((200, 100, 210, 300), text=short), short) is None
+    settings = HybridSettings()
+    assert digital_page_defect(page((200, 100, 210, 300), text=short), short, settings) is None
 
 
 def test_blocks_holding_less_than_the_layer_are_not_trusted():
-    assert digital_page_defect(page((50, 100, 550, 120)), TEXT + "\nвторая строка") == (
+    settings = HybridSettings()
+    assert digital_page_defect(page((50, 100, 550, 120)), TEXT + "\nвторая строка", settings) == (
         "text_layer_lost"
     )
 

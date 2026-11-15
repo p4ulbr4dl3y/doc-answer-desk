@@ -1,59 +1,85 @@
-"""Routing decisions for the Hybrid OCR plugin."""
+"""Routing decisions for the Hybrid OCR plugin.
+
+Every threshold these functions compare against comes from `HybridSettings`: nothing is
+decided by a number in this module's body. Escalation to the VLM is a decision about one
+page, returned as a `VlmRoute` naming the page and the reason, so a document's other pages
+are not paid for.
+"""
 
 from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from collections.abc import Sequence
 
-from ocrrag_core import Block, Document, Page
+from ocrrag_core import Block, Document, Page, Spec
 from ocrrag_lib_pdf import is_garbled_tounicode
+from pydantic import Field
+
+from .settings import HybridSettings
 
 _TABLE_TAG_RE = re.compile(r"<\s*/?\s*table\b", re.IGNORECASE)
 _TAB_NUMERIC_ROW_RE = re.compile(r"^\s*\S+.*\t.*\d", re.MULTILINE)
+_MARKDOWN_RULE_MARKERS = ("| --- |", "|:---")
 
 
-def has_healthy_word_spacing(text: str, min_chars: int = 50) -> bool:
-    """Check if native text is sufficiently long, clean Unicode, and has natural word spacing.
+class VlmRoute(Spec):
+    """One page the fast engine's reading is not trusted for, and why in the router's words."""
 
-    Scans with broken synthetic text layers or `/ToUnicode` maps emit unspaced blobs,
-    PUA glyphs, or replacement characters; healthy digital text has reasonable word counts
-    and clean alphanumeric characters.
+    page_index: int = Field(ge=0)
+    reason: str = Field(min_length=1)
+
+
+def spacing_defect(text: str, settings: HybridSettings) -> str | None:
+    """Why a native text layer's word spacing cannot be trusted, or `None` when it can.
+
+    Scans with broken synthetic text layers or `/ToUnicode` maps emit unspaced blobs, PUA
+    glyphs or replacement characters; healthy digital text has reasonable word counts and
+    clean alphanumeric characters. The reason is returned, not just a verdict, so a page
+    that was read by an engine says which check sent it there.
     """
     stripped = text.strip()
-    if len(stripped) < min_chars:
-        return False
-    if is_garbled_tounicode(stripped):
-        return False
+    if len(stripped) < settings.min_digital_chars:
+        return "short_text_layer"
+    if is_garbled_tounicode(stripped, max_ratio=settings.max_garbled_ratio):
+        return "garbled_tounicode"
     words = stripped.split()
-    if len(words) < 2:
-        return False
+    if len(words) < settings.min_layer_words:
+        return "single_word_layer"
     avg_word_len = len(stripped) / len(words)
-    if avg_word_len < 1.5 or avg_word_len > 30.0:
-        return False
+    if not settings.min_avg_word_length <= avg_word_len <= settings.max_avg_word_length:
+        return "word_length_out_of_range"
     alnum_count = sum(1 for c in stripped if c.isalnum())
-    return alnum_count / len(stripped) >= 0.4
+    if alnum_count / len(stripped) < settings.min_alnum_share:
+        return "low_alnum_share"
+    return None
 
 
-def has_table_markup(text: str) -> bool:
+def has_healthy_word_spacing(text: str, settings: HybridSettings) -> bool:
+    """Boolean view of `spacing_defect` for callers that only branch."""
+    return spacing_defect(text, settings) is None
+
+
+def has_table_markup(text: str, settings: HybridSettings) -> bool:
     """Detect whether block text contains table tags, markdown tables or tab-aligned rows."""
     if _TABLE_TAG_RE.search(text):
         return True
-    if "| --- |" in text or "|:---" in text:
+    if any(marker in text for marker in _MARKDOWN_RULE_MARKERS):
         return True
-    return len(_TAB_NUMERIC_ROW_RE.findall(text)) >= 2
+    return len(_TAB_NUMERIC_ROW_RE.findall(text)) >= settings.min_tab_numeric_rows
 
 
-def is_multi_column(blocks: Sequence[Block], page_width: int) -> bool:
+def is_multi_column(blocks: Sequence[Block], page_width: int, settings: HybridSettings) -> bool:
     """Detect multi-column layout by finding vertically overlapping blocks across columns."""
-    if page_width <= 0 or len(blocks) < 4:
+    if page_width <= 0 or len(blocks) < settings.min_column_blocks:
         return False
     valid = [b for b in blocks if b.bbox is not None and b.text.strip()]
-    if len(valid) < 4:
+    if len(valid) < settings.min_column_blocks:
         return False
 
     mid = page_width / 2.0
-    margin = page_width * 0.05
+    margin = page_width * settings.column_margin_ratio
     left_col = [b for b in valid if b.bbox is not None and b.bbox.x1 <= mid + margin]
     right_col = [b for b in valid if b.bbox is not None and b.bbox.x0 >= mid - margin]
 
@@ -70,34 +96,37 @@ def is_multi_column(blocks: Sequence[Block], page_width: int) -> bool:
             if rb_box is None:
                 continue
             y_overlap = min(lb_box.y1, rb_box.y1) - max(lb_box.y0, rb_box.y0)
-            if y_overlap > 5.0:
+            if y_overlap > settings.min_column_y_overlap:
                 overlaps += 1
-                if overlaps >= 2:
+                if overlaps >= settings.min_column_overlaps:
                     return True
     return False
 
 
-def is_complex_layout(blocks: Sequence[Block], page_width: int = 0) -> bool:
-    """Check if a sequence of blocks contains table structure, table tags or multi-column."""
-    for b in blocks:
-        if b.tables or b.type == "table":
-            return True
-        if has_table_markup(b.text):
-            return True
-    return bool(page_width > 0 and is_multi_column(blocks, page_width))
+def layout_reason(blocks: Sequence[Block], page_width: int, settings: HybridSettings) -> str | None:
+    """Why this page's layout needs the VLM, or `None` when the fast reading stands."""
+    if any(b.tables or b.type == "table" for b in blocks):
+        return "table"
+    if any(has_table_markup(b.text, settings) for b in blocks):
+        return "table_markup"
+    if is_multi_column(blocks, page_width, settings):
+        return "multi_column"
+    return None
 
 
-def should_route_to_vlm(doc: Document, *, vlm_for_tables: bool = True) -> bool:
-    """Check whether a document from the fast engine warrants escalation to VLM."""
-    if not vlm_for_tables:
-        return False
-    return any(is_complex_layout(page.blocks, page.width) for page in doc.pages)
+def vlm_routes(doc: Document, settings: HybridSettings) -> tuple[VlmRoute, ...]:
+    """Pages of a fast-engine reading that warrant the VLM, each with its reason.
 
-
-_MIN_LAYER_RATIO = 0.9
-_MIN_VERTICAL_CHARS = 12
-_VERTICAL_ASPECT = 1.5
-_MAX_VERTICAL_SHARE = 0.5
+    The decision is per page: a table in the middle of a scan is evidence about that page
+    only. The whole document is not escalated for it, because the other pages were read
+    without doubt and the VLM reads one page per call anyway.
+    """
+    routes: list[VlmRoute] = []
+    for page in doc.pages:
+        reason = layout_reason(page.blocks, page.width, settings)
+        if reason is not None:
+            routes.append(VlmRoute(page_index=page.index, reason=reason))
+    return tuple(routes)
 
 
 def _text_chars(text: str) -> int:
@@ -105,7 +134,7 @@ def _text_chars(text: str) -> int:
     return sum(1 for char in text if not char.isspace() and char != "\u00ad")
 
 
-def digital_page_defect(page: Page, full_text: str) -> str | None:
+def digital_page_defect(page: Page, full_text: str, settings: HybridSettings) -> str | None:
     """Why a digital page's blocks cannot be trusted, or `None` when they can.
 
     The text layer and the laid-out blocks come from the same PDF page but not from the
@@ -116,7 +145,7 @@ def digital_page_defect(page: Page, full_text: str) -> str | None:
     """
     layer = _text_chars(full_text)
     laid_out = _text_chars("\n".join(block.text for block in page.blocks))
-    if layer and laid_out < layer * _MIN_LAYER_RATIO:
+    if layer and laid_out < layer * settings.min_layer_ratio:
         return "text_layer_lost"
     if laid_out == 0:
         return None
@@ -124,29 +153,27 @@ def digital_page_defect(page: Page, full_text: str) -> str | None:
         _text_chars(block.text)
         for block in page.blocks
         if block.bbox is not None
-        and _text_chars(block.text) >= _MIN_VERTICAL_CHARS
-        and block.bbox.height > block.bbox.width * _VERTICAL_ASPECT
+        and _text_chars(block.text) >= settings.min_vertical_chars
+        and block.bbox.height > block.bbox.width * settings.vertical_aspect_ratio
     )
-    return "vertical_text" if vertical / laid_out > _MAX_VERTICAL_SHARE else None
+    return "vertical_text" if vertical / laid_out > settings.max_vertical_share else None
 
 
-def quality_reasons(
-    doc: Document, *, min_chars: int = 5, min_confidence: float = 0.5
-) -> tuple[str, ...]:
+def quality_reasons(doc: Document, settings: HybridSettings) -> tuple[str, ...]:
     """Basic candidate checks, not a calibrated estimate of transcription accuracy."""
     blocks = [block for page in doc.pages for block in page.blocks if block.text.strip()]
     text = " ".join(block.text for block in blocks)
     reasons: list[str] = []
     if not text.strip():
         reasons.append("empty_ocr")
-    elif len(text.strip()) < min_chars:
+    elif len(text.strip()) < settings.min_ocr_chars:
         reasons.append("short_ocr")
-    if text and is_garbled_tounicode(text):
+    if text and is_garbled_tounicode(text, max_ratio=settings.max_garbled_ratio):
         reasons.append("garbled_unicode")
     if blocks:
         weight = sum(len(block.text) for block in blocks)
         confidence = sum(len(block.text) * block.confidence for block in blocks) / weight
-        if confidence < min_confidence:
+        if confidence < settings.min_ocr_confidence:
             reasons.append("low_confidence")
     for key, value in doc.attrs.items():
         if not key.startswith("ocr.confidence.page."):
@@ -160,7 +187,7 @@ def quality_reasons(
             continue
         if not math.isfinite(score) or not 0 <= score <= 1:
             reasons.append("invalid_confidence_evidence")
-        elif score < min_confidence:
+        elif score < settings.min_ocr_confidence:
             reasons.append(
                 "low_numeric_confidence" if key.endswith(".numeric_min") else "low_confidence_tail"
             )
@@ -170,3 +197,36 @@ def quality_reasons(
 def text_size(doc: Document) -> int:
     """Count non-whitespace characters for a conservative truncation guard."""
     return sum(len("".join(b.text.split())) for p in doc.pages for b in p.blocks)
+
+
+def candidate_failures(
+    original: Document, candidate: Document, settings: HybridSettings
+) -> tuple[str, ...]:
+    """Rejection rules for a VLM replacement candidate; the original always survives."""
+    failures = list(quality_reasons(candidate, settings))
+    if len(candidate.pages) != 1:
+        failures.append("unexpected_page_count")
+    if text_size(candidate) < text_size(original) * settings.min_vlm_text_ratio:
+        failures.append("possible_truncation")
+    if any(b.tables for p in original.pages for b in p.blocks) and not any(
+        b.tables for p in candidate.pages for b in p.blocks
+    ):
+        failures.append("lost_table_structure")
+    if numeric_tokens(original) - numeric_tokens(candidate):
+        failures.append("numeric_conflict")
+    return tuple(failures)
+
+
+def numeric_tokens(doc: Document) -> Counter[str]:
+    """Conservative token preservation, not arithmetic or semantic verification.
+
+    Ignore HTML attributes and count structured cells instead of counting both a table's
+    serialized text and its cells. Do not equate decimal commas/points automatically.
+    """
+    texts = [
+        table.text() if table is not None else re.sub(r"<[^>]*>", " ", block.text)
+        for page in doc.pages
+        for block in page.blocks
+        for table in (block.tables or (None,))
+    ]
+    return Counter(re.findall(r"(?<!\w)[+−-]?\d+(?:[.,]\d+)*(?!\w)", " ".join(texts)))

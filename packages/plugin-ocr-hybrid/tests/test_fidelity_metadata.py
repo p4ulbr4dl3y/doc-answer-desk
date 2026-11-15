@@ -8,9 +8,12 @@ from ocrrag_plugin_ocr_hybrid.router import has_healthy_word_spacing
 
 
 def test_garbled_unicode_layer_is_not_treated_as_digital_text() -> None:
-    assert not has_healthy_word_spacing("\ue001\ue002\ue003\ue004 foo bar " * 12)
-    assert not has_healthy_word_spacing("\ufffd\ufffd\ufffd foo bar " * 12)
-    assert has_healthy_word_spacing("A valid PDF text layer with enough ordinary text and spacing.")
+    settings = HybridSettings()
+    assert not has_healthy_word_spacing("\ue001\ue002\ue003\ue004 foo bar " * 12, settings)
+    assert not has_healthy_word_spacing("\ufffd\ufffd\ufffd foo bar " * 12, settings)
+    assert has_healthy_word_spacing(
+        "A valid PDF text layer with enough ordinary text and spacing.", settings
+    )
 
 
 def _annotated_digital_pdf() -> bytes:

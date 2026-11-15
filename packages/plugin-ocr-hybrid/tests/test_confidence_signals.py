@@ -35,7 +35,7 @@ def reading(**signals: str):
     ],
 )
 def test_bad_evidence_not_hidden_by_high_block_confidence(signals, reason):
-    assert reason in quality_reasons(reading(**signals))
+    assert reason in quality_reasons(reading(**signals), HybridSettings())
 
 
 async def test_numeric_line_escalates_without_layout_routing():
