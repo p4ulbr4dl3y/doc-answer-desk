@@ -15,6 +15,8 @@ dod: [unit, greenfield-migration]
 
 # k1: качественные ручки задаёт spec, а не плагин
 
+Основание: ADR-0123.
+
 ## Что делается
 
 - `fusion.reciprocal_rank_fusion` больше не имеет `k=60` по умолчанию: демпфирование —
