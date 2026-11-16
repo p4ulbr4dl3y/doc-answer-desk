@@ -291,4 +291,47 @@ describe('Answer', () => {
     expect(rows[1]).toHaveAttribute('aria-current', 'true')
     expect(rows[0]).not.toHaveAttribute('aria-current')
   })
+
+  it('caps and wraps a long list of grouped citation numbers on one row', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      ...CITATION,
+      chunk_id: `chunk-${i + 1}`,
+    }))
+    render(
+      <Answer
+        text="Ответ со множеством ссылок."
+        citations={many}
+        documents={DOCUMENTS}
+        onSelect={vi.fn()}
+      />,
+    )
+    const badge = screen.getByText(
+      '1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20',
+    )
+    expect(badge).toHaveClass('max-w-28', 'wrap-anywhere', 'whitespace-normal')
+  })
+
+  it('allows the answer heading row to wrap without clipping deep search metadata', () => {
+    render(
+      <Answer
+        text="Нет данных."
+        citations={[]}
+        documents={DOCUMENTS}
+        onSelect={vi.fn()}
+        refused
+        ts="2026-11-01T08:31:00Z"
+        escalation={{
+          answerer: 'deep',
+          error: '',
+          first_refusal: 'Нет ответа',
+          outcome: 'failed',
+          prior_chunks: 2,
+          seconds: 46,
+        }}
+      />,
+    )
+    const heading = screen.getByRole('heading', { name: 'Ответа нет' })
+    expect(heading).toHaveClass('shrink-0')
+    expect(heading.parentElement).toHaveClass('flex-wrap')
+  })
 })

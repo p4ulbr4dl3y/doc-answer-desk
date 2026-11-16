@@ -64,7 +64,7 @@ function CitationRow({
     <>
       <span
         aria-hidden="true"
-        className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded-control border px-1 font-mono text-caption ${
+        className={`flex min-h-6 min-w-6 max-w-28 shrink-0 flex-wrap items-center justify-center rounded-control border px-1.5 py-0.5 text-center font-mono text-caption leading-4 whitespace-normal wrap-anywhere ${
           missing ? 'border-rule text-ink-faint' : 'border-ink bg-ink text-sheet'
         }`}
       >
@@ -196,17 +196,19 @@ export function Answer({
     // An answer is the page, not a card in a grid of cards: it sits on the paper with
     // only its own heading rule above it.
     <article>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {/* The heading carries the state, so a refusal is never read as an answer that
             happens to be short. */}
-        <h2 className="rule-label">{refused ? 'Ответа нет' : 'Ответ'}</h2>
+        <h2 className="rule-label shrink-0">{refused ? 'Ответа нет' : 'Ответ'}</h2>
         {deep ? (
-          <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
+          <span className="numeric font-mono text-caption text-ink-faint">
             {deepSearchLabel(deep.seconds)}
           </span>
         ) : null}
         {ts ? (
-          <span className="numeric font-mono text-caption text-ink-faint">{formatTime(ts)}</span>
+          <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
+            {formatTime(ts)}
+          </span>
         ) : null}
         {/* The action sits with the answer it copies, not under its sources. */}
         <CopyButton
