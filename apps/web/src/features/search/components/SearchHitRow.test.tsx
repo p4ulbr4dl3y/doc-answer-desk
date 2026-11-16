@@ -30,6 +30,7 @@ function hit(overrides: Partial<SearchHit> = {}): SearchHit {
   return {
     chunk_id: 'c1',
     document_id: 'doc1',
+    file_label: '',
     page_from: 2,
     page_to: 2,
     score: 1,
@@ -42,6 +43,8 @@ function hit(overrides: Partial<SearchHit> = {}): SearchHit {
     block_ids: ['b7'],
     matched: true,
     table: false,
+    highlight_terms: [],
+    snippet_highlights: [],
     ...overrides,
   }
 }
@@ -120,11 +123,17 @@ describe('SearchHitRow, on a table', () => {
 
 describe('SearchHitRow, with a window of table rows on the wire', () => {
   const WINDOW = {
+    has_header: true,
     header: ['Период', 'Сумма, руб.', 'Срок оплаты'],
     rows: [
       ['Январь 2026', '96 400', '05.02.2026'],
       ['Февраль 2026', '96 400', '05.03.2026'],
     ],
+    column_aligns: [] as ('left' | 'right')[],
+    column_kinds: [] as ('hug' | 'flow')[],
+    numeric_cells: [] as boolean[][],
+    total_rows: [] as number[],
+    slack_column: null,
     index: 0,
     total: 12,
   }

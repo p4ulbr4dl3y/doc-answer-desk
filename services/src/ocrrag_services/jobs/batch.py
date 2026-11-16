@@ -12,7 +12,7 @@ from ..policy import MAX_FILTER_DOCUMENTS
 from ..use_cases.checks import _check_document_attrs
 from ..use_cases.documents import adopt_heading
 from ..views import DocumentNotFound
-from .model import Job, JobUnit, UnitState, _describe
+from .model import Job, JobErrorCode, JobUnit, UnitState, _describe, classify_job_error
 
 if TYPE_CHECKING:
     from ..service import PipelineService
@@ -66,13 +66,17 @@ async def apply_unit(service: PipelineService, job: Job, unit: JobUnit) -> None:
             if job.batch_action == "delete" and unit.attempts > 1
             else _describe(exc)
         )
+        unit.error_code = JobErrorCode.not_found
     except OcrRagError as exc:
         unit.state = UnitState.failed
         unit.error = _describe(exc)
+        unit.error_code = classify_job_error(unit.error, exc=exc)
     except Exception as exc:
         log.exception("batch job %s failed for %s", job.id, unit.key)
         unit.state = UnitState.failed
         unit.error = f"internal error: {type(exc).__name__}"
+        unit.error_code = JobErrorCode.internal
     else:
         unit.state = UnitState.done
         unit.error = None
+        unit.error_code = JobErrorCode.none

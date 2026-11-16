@@ -15,6 +15,8 @@ const PAGE: Page = {
   blocks: [
     {
       block_id: 'a',
+      kind: 'heading',
+      tight: false,
       type: 'header',
       text: 'шапка',
       text_plain: 'шапка',
@@ -23,6 +25,8 @@ const PAGE: Page = {
     },
     {
       block_id: 'b',
+      kind: 'paragraph',
+      tight: false,
       type: 'text',
       text: 'первая строка',
       text_plain: 'первая строка',
@@ -370,17 +374,24 @@ const TABLE_PAGE: Page = {
   blocks: [
     {
       block_id: 't',
+      kind: 'table',
+      tight: false,
       type: 'table',
       text: '<table><tr><td>Аренда</td><td>120 000</td></tr></table>',
       text_plain: 'Аренда 120 000',
       bbox: null,
       tables: [
         {
+          has_header: false,
+          column_aligns: [],
+          column_kinds: [],
+          total_rows: [],
+          slack_column: null,
           rows: [
             {
               cells: [
-                { text: 'Аренда', colspan: 1, rowspan: 1, header: false },
-                { text: '120 000', colspan: 1, rowspan: 1, header: false },
+                { text: 'Аренда', colspan: 1, rowspan: 1, header: false, numeric: false },
+                { text: '120 000', colspan: 1, rowspan: 1, header: false, numeric: false },
               ],
             },
           ],

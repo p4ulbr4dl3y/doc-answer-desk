@@ -32,12 +32,14 @@ from .errors import (
     UnsupportedFormat,
 )
 from .fusion import reciprocal_rank_fusion
+from .highlights import match_spans, matched_terms, stem_overlap
 from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
 from .plain import (
     CELL_DIVIDER,
     EMPTY_CELL,
     ROW_MARK,
+    parse_fenced_code,
     plain_block,
     plain_document,
     plain_markup,
@@ -56,10 +58,12 @@ from .snippet import (
     LEAD_CHARS,
     SNIPPET_CHARS,
     citation_snippet,
+    fold_yo,
     has_match,
     has_table_row,
     match_window,
     table_row_window,
+    word_stem,
 )
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
@@ -248,6 +252,7 @@ __all__ = [
     "document_title",
     "estimate_tokens",
     "file_label",
+    "fold_yo",
     "has_match",
     "has_table_row",
     "hash_spec",
@@ -256,11 +261,14 @@ __all__ = [
     "keep_corrected_pages",
     "load_spec",
     "make_search",
+    "match_spans",
     "match_window",
+    "matched_terms",
     "merge_user_attrs",
     "normalize_title",
     "pack",
     "page_fingerprint",
+    "parse_fenced_code",
     "parse_tables",
     "plain_block",
     "plain_document",
@@ -273,6 +281,7 @@ __all__ = [
     "resolve_title",
     "source_name",
     "stale_pages",
+    "stem_overlap",
     "table_grid",
     "table_head",
     "table_row_window",
@@ -281,4 +290,5 @@ __all__ = [
     "user_attrs",
     "validate_structure",
     "versions_by_page",
+    "word_stem",
 ]

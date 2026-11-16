@@ -20,10 +20,12 @@ from ocrrag_services import (
     DocumentChunk,
     DocumentFacets,
     DocumentInfo,
+    OutlineEntry,
     PageReading,
     PageView,
     RowView,
     SessionInfo,
+    SessionMessageView,
     SourceInfo,
     TableView,
 )
@@ -128,6 +130,7 @@ class DocumentsResponse(ApiModel):
     namespace: str
     documents: tuple[DocumentInfo, ...]
     total: int
+    total_pages: int = 0
     next_after: str | None = None
     facets: DocumentFacets
 
@@ -158,6 +161,7 @@ class CellResponse(ApiModel):
     rowspan: int = 1
     colspan: int = 1
     header: bool = False
+    numeric: bool = False
 
 
 class RowResponse(ApiModel):
@@ -166,6 +170,11 @@ class RowResponse(ApiModel):
 
 class TableResponse(ApiModel):
     rows: tuple[RowResponse, ...] = ()
+    has_header: bool = False
+    total_rows: tuple[int, ...] = ()
+    column_aligns: tuple[Literal["left", "right"], ...] = ()
+    column_kinds: tuple[Literal["hug", "flow"], ...] = ()
+    slack_column: int | None = None
 
 
 class BlockResponse(ApiModel):
@@ -181,6 +190,8 @@ class BlockResponse(ApiModel):
     text_plain: str = ""
     bbox: list[float] | None = None
     tables: tuple[TableResponse, ...] = ()
+    kind: Literal["heading", "paragraph", "code", "note", "table", "decoration"] = "paragraph"
+    tight: bool = False
 
 
 class PageResponse(ApiModel):
@@ -204,14 +215,18 @@ class PagesResponse(ApiModel):
     document_id: str
     source: str = ""
     source_name: str = ""
+    file_label: str = ""
     content_hash: str = ""
     media_type: str = ""
+    has_scan: bool = True
     title: str = ""
     title_source: TitleSource = ""
     heading: str = ""
     origin: SourceKind = ""
     page_count: int = 0
     pages: tuple[PageResponse, ...] = ()
+    outline: tuple[OutlineEntry, ...] = ()
+    leading_title_block_id: str = ""
     display_name: str = ""
     # How each page got its text (ADR-0094): the one part of the engine's diagnostics a
     # reader can act on. A page the engine reported nothing for is simply not listed.
@@ -231,16 +246,17 @@ class RegionRequest(ApiModel):
 class BlockEdit(ApiModel):
     """One block of a corrected page: what the editor rewrites, and only that.
 
-    `text` is the markup the editor edits and saves back. `text_plain` is accepted and
-    ignored: a client may echo the block it read, and the server derives the plain twin with
-    the same `plain_text` the read side uses - so the two sides cannot drift and a caller
-    cannot send a plain twin that disagrees with its own markup.
+    `text` is the markup the editor edits and saves back. `text_plain`, `kind`, and `tight`
+    are accepted and ignored: a client may echo the block it read, and the server derives
+    every read-side field so the two sides cannot drift.
     """
 
     block_id: str = ""
     type: str = "text"
     text: str = ""
     text_plain: str | None = None
+    kind: str | None = None
+    tight: bool | None = None
     bbox: list[float] | None = None
     tables: tuple[TableResponse, ...] = ()
 
@@ -403,6 +419,13 @@ class SessionsResponse(ApiModel):
     next_before: str | None = None
 
 
+class SessionDetailResponse(ApiModel):
+    session: SessionInfo
+    messages: tuple[SessionMessageView, ...] = ()
+    next_before: int | None = None
+    questions_before: int = 0
+
+
 class FieldError(ApiModel):
     """One rejected input: the key as the caller sent it, and the reason it was refused."""
 
@@ -444,6 +467,7 @@ __all__ = (
     "KeysResponse",
     "MeResponse",
     "RenameRequest",
+    "SessionDetailResponse",
     "SessionsResponse",
     "SourcesResponse",
 )

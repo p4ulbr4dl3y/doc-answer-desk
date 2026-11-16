@@ -48,7 +48,7 @@ export function QueueScreen() {
   const client = useQueryClient()
   const allowed = can(me.data, 'ingest')
 
-  const jobs = useJobs(allowed)
+  const jobs = useJobs(allowed, true)
   const sources = useSources()
   // No connector stage in the pipeline is a way to deploy this, not a fault: nothing to
   // show, nothing to report. A connector that exists and fails still gets its line.

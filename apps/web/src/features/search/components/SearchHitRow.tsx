@@ -2,10 +2,11 @@ import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 
 import type { DocumentRef } from '@/api/queries'
-import type { SearchHit } from '@/api/types'
+import type { SearchHit, TextSpan } from '@/api/types'
 import { highlight } from '@/lib/document'
+import { markTerms, segmentsFromSpans } from '@/lib/evidence'
 import { pageLabel } from '@/lib/format'
-import { windowRows } from '@/lib/page-table'
+import { tableMeta, windowRows } from '@/lib/page-table'
 import { windowSlice } from '@/lib/table-slice'
 import { hasSelection } from '@/lib/selection'
 import { tidyPassage, withoutTableRows } from '@/lib/snippet'
@@ -15,10 +16,35 @@ import { PanelErrorBoundary } from '@/components/PanelErrorBoundary'
 import { TablePreview } from '@/components/TablePreview'
 
 /** The matched words, marked the way the product marks text: a highlighter sweep. */
-function Snippet({ text, query }: { text: string; query: string }) {
+function Snippet({
+  text,
+  rawPassage,
+  query,
+  spans,
+  terms,
+}: {
+  text: string
+  rawPassage: string
+  query: string
+  spans?: readonly TextSpan[]
+  terms?: readonly string[]
+}) {
+  const segments = useMemo(() => {
+    if (!query && (spans?.length ?? 0) === 0 && (terms?.length ?? 0) === 0) {
+      return text ? [{ text, hit: false }] : []
+    }
+    if ((spans?.length ?? 0) > 0 && text === rawPassage) {
+      return segmentsFromSpans(text, spans ?? [])
+    }
+    if ((terms?.length ?? 0) > 0) {
+      return markTerms(text, terms ?? [])
+    }
+    return highlight(text, query)
+  }, [text, rawPassage, query, spans, terms])
+
   return (
     <>
-      {highlight(text, query).map((segment, index) =>
+      {segments.map((segment, index) =>
         segment.hit ? (
           <mark key={index} className="highlight text-ink">
             {segment.text}
@@ -79,6 +105,10 @@ export function SearchHitRow({
   // `table_row` is null on an old server, prose, and a table the parser did not split; all
   // three take the old path unchanged (ADR-0118).
   const table = useMemo(() => (hit.table_row ? windowRows(hit.table_row) : []), [hit.table_row])
+  const previewMeta = useMemo(
+    () => (hit.table_row ? tableMeta(hit.table_row) : undefined),
+    [hit.table_row],
+  )
   const hasTable = Boolean(hit.table_row && table.length > 0)
   const text = useMemo(
     () => tidyPassage(table.length > 0 ? withoutTableRows(passage) : passage),
@@ -97,6 +127,7 @@ export function SearchHitRow({
         <PanelErrorBoundary title="Не удалось отобразить таблицу" resetKey={hit.chunk_id}>
           <TablePreview
             rows={table}
+            meta={previewMeta}
             query={marking}
             index={hit.table_row.index}
             total={hit.table_row.total}
@@ -107,7 +138,13 @@ export function SearchHitRow({
 
   const proseBlock = text ? (
     <p className="prose-text relative z-[1] mt-2 whitespace-pre-line break-words">
-      <Snippet text={text} query={marking} />
+      <Snippet
+        text={text}
+        rawPassage={passage}
+        query={marking}
+        spans={hit.matched ? hit.snippet_highlights : undefined}
+        terms={hit.matched ? hit.highlight_terms : undefined}
+      />
     </p>
   ) : null
 

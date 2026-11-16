@@ -13,7 +13,9 @@ from ocrrag_core import BBox, UnsupportedFormat
 from ocrrag_services import (
     DEFAULT_PAGE_MAX_SIDE,
     MAX_PAGE_MAX_SIDE,
+    MAX_QUERY_CHARS,
     BlockView,
+    DocumentFindResult,
     DocumentPages,
     DocumentReview,
     PageLayout,
@@ -51,6 +53,8 @@ async def document_pages(
     state: State,
     page_from: Annotated[int | None, Parameter(ge=0)] = None,
     page_to: Annotated[int | None, Parameter(ge=0)] = None,
+    include_markup: Annotated[bool, Parameter()] = True,
+    include_outline: Annotated[bool, Parameter()] = False,
 ) -> PagesResponse:
     """The canonical document: pages, typed blocks and tables, not chunks.
 
@@ -60,9 +64,25 @@ async def document_pages(
     document is an empty page list, never a 404 (ADR-0031).
     """
     view = await state.service.document_pages(
-        principal, document_id, page_from=page_from, page_to=page_to
+        principal,
+        document_id,
+        page_from=page_from,
+        page_to=page_to,
+        include_markup=include_markup,
+        include_outline=include_outline,
     )
     return _pages_response(view)
+
+
+@get("/documents/{document_id:str}/find", responses=PAGE_ERRORS)
+async def document_find(
+    document_id: DocumentId,
+    principal: NamedDependency[Principal],
+    state: State,
+    q: Annotated[str, Parameter(max_length=MAX_QUERY_CHARS)] = "",
+) -> DocumentFindResult:
+    """Search for `q` across all canonical pages of a single document."""
+    return await state.service.document_find(principal, document_id, q)
 
 
 @get("/documents/{document_id:str}/review", responses=PAGE_ERRORS)
@@ -273,14 +293,18 @@ def _pages_response(view: DocumentPages) -> PagesResponse:
         document_id=view.document_id,
         source=view.source,
         source_name=view.source_name,
+        file_label=view.file_label,
         content_hash=view.content_hash,
         media_type=view.media_type,
+        has_scan=view.has_scan,
         title=view.title,
         title_source=view.title_source,
         heading=view.heading,
         origin=view.origin,
         page_count=view.page_count,
         pages=tuple(_page_response(page) for page in view.pages),
+        outline=view.outline,
+        leading_title_block_id=view.leading_title_block_id,
         display_name=view.display_name,
         readings=view.readings,
     )
@@ -303,6 +327,8 @@ def _block_response(block: BlockView) -> BlockResponse:
         text_plain=block.text_plain,
         bbox=list(block.bbox) if block.bbox is not None else None,
         tables=tuple(_table_response(table) for table in block.tables),
+        kind=block.kind,
+        tight=block.tight,
     )
 
 
@@ -316,10 +342,16 @@ def _table_response(table: TableView) -> TableResponse:
                         rowspan=cell.rowspan,
                         colspan=cell.colspan,
                         header=cell.header,
+                        numeric=cell.numeric,
                     )
                     for cell in row.cells
                 )
             )
             for row in table.rows
-        )
+        ),
+        has_header=table.has_header,
+        total_rows=table.total_rows,
+        column_aligns=table.column_aligns,
+        column_kinds=table.column_kinds,
+        slack_column=table.slack_column,
     )

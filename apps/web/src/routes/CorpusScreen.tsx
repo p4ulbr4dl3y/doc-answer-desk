@@ -36,7 +36,8 @@ export function CorpusScreen() {
   const { query, setQuery, needle } = useCorpusQuery(search.q, navigate)
   // Ordering lives in the URL with the filters: a link that names a corpus page has to
   // mean the same list to the person who opens it.
-  const sort = search.sort ?? DEFAULT_CORPUS_SORT
+  const rawSort = search.sort ?? DEFAULT_CORPUS_SORT
+  const sort = rawSort === 'relevance' && !needle ? DEFAULT_CORPUS_SORT : rawSort
   // Selection is deliberately not in the URL: narrowing the list must not drop what the
   // reader already picked from another filter.
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())

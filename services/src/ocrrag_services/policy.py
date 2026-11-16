@@ -124,7 +124,8 @@ def is_provenance_attr(key: str) -> bool:
 # record provenance"; the wire spells it `unknown`, like the reader-facing bucket.
 ORIGIN_TOKENS: Final[tuple[str, ...]] = ("upload", "connector", "path", "unknown")
 # `added` is newest first: the one order a search box and a tag cannot reproduce (ADR-0095).
-CorpusSort = Literal["id", "title", "pages", "chunks", "added"]
+# `relevance` puts prefix/title matches ahead of secondary/substring matches (when `q` is set).
+CorpusSort = Literal["id", "title", "pages", "chunks", "added", "relevance"]
 
 
 # --- tenancy (ADR-0075) --------------------------------------------------------

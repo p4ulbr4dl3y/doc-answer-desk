@@ -35,6 +35,7 @@ from .model import (
     TERMINAL_STATES,
     Job,
     JobDomain,
+    JobErrorCode,
     JobQueueFull,
     JobState,
     UnitState,
@@ -95,6 +96,7 @@ def reset_interrupted(job: Job, max_attempts: int) -> str:
         # startup (ADR-0117).
         job.state = JobState.failed
         job.error = job.error or "interrupted"
+        job.error_code = job.error_code or JobErrorCode.interrupted
         _release_running(job)
         _refresh_progress(job)
         job.finished_at = _now()
@@ -106,12 +108,14 @@ def reset_interrupted(job: Job, max_attempts: int) -> str:
     job.started_at = None
     job.finished_at = None
     job.error = None
+    job.error_code = JobErrorCode.none
     job.current = ""
     job.stage = ""
     _refresh_progress(job)
     if job.attempts >= max_attempts:
         job.error = f"interrupted {job.attempts} times, not retrying"
-        _fail_running(job, job.error, pending=True)
+        job.error_code = JobErrorCode.interrupted
+        _fail_running(job, job.error, pending=True, error_code=JobErrorCode.interrupted)
         job.state = _outcome(job)
         job.finished_at = _now()
         return "gave_up"

@@ -56,11 +56,26 @@ def plain_markup(text: str) -> str:
     """
     flat = BR_RE.sub("\n", text)
     flat = html.unescape(TAG_RE.sub(" ", flat)).replace("\u00a0", " ")
+    flat = flat.replace("\u300a", "\u00ab").replace("\u300b", "\u00bb").replace("**", "")
     flat = SPACES_RE.sub(" ", flat)
     flat = HEADING_MARK_RE.sub("", flat)
     flat = LOOSE_PUNCT_RE.sub(r"\1", flat)
     lines = [line.strip() for line in flat.split("\n")]
     return BLANK_LINES_RE.sub("\n\n", "\n".join(lines)).strip()
+
+
+def parse_fenced_code(raw: str) -> str | None:
+    """Extract the body of a markdown fenced code block, or ``None`` if not fenced."""
+    trimmed = raw.strip()
+    if not trimmed.startswith("```") or not trimmed.endswith("```") or len(trimmed) < 6:
+        return None
+    newline = trimmed.find("\n")
+    if newline < 0:
+        return None
+    inner = trimmed[newline + 1 : -3]
+    if inner.endswith("\n"):
+        inner = inner[:-1]
+    return inner or None
 
 
 # A row of a table is not a sentence, and a citation that prints one without saying so
@@ -336,6 +351,7 @@ def plain_document(doc: Document) -> str:
 __all__ = [
     "CELL_DIVIDER",
     "ROW_MARK",
+    "parse_fenced_code",
     "plain_block",
     "plain_document",
     "plain_markup",

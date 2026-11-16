@@ -49,7 +49,19 @@ export function editRows(table: PageTable | undefined): TableRow[] {
 /** The rows back in the shape the server stores, ready to be sent and to be serialized. */
 export function toTable(rows: readonly TableRow[]): PageTable {
   return {
-    rows: rows.map((row) => ({ cells: row.cells.map((cell) => ({ ...cell })) })),
+    rows: rows.map((row) => ({
+      cells: row.cells.map((cell) => ({
+        text: cell.text,
+        colspan: cell.colspan,
+        rowspan: cell.rowspan,
+        header: cell.header,
+        numeric: cell.numeric ?? false,
+      })),
+    })),
+    has_header: false,
+    column_aligns: [],
+    column_kinds: [],
+    total_rows: [],
   }
 }
 

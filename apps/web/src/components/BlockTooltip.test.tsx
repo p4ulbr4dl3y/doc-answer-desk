@@ -16,19 +16,24 @@ function tableBlock(tables: PageBlock['tables']): PageBlock {
   } as PageBlock
 }
 
-const PARSED_TABLES = [
+const PARSED_TABLES: PageBlock['tables'] = [
   {
+    has_header: false,
+    column_aligns: [],
+    column_kinds: [],
+    total_rows: [],
+    slack_column: null,
     rows: [
       {
         cells: [
-          { text: '№', colspan: 1, rowspan: 1, header: false },
-          { text: 'Продукт', colspan: 1, rowspan: 1, header: false },
+          { text: '№', colspan: 1, rowspan: 1, header: false, numeric: false },
+          { text: 'Продукт', colspan: 1, rowspan: 1, header: false, numeric: false },
         ],
       },
       {
         cells: [
-          { text: '1', colspan: 1, rowspan: 1, header: false },
-          { text: 'Сыр', colspan: 1, rowspan: 1, header: false },
+          { text: '1', colspan: 1, rowspan: 1, header: false, numeric: false },
+          { text: 'Сыр', colspan: 1, rowspan: 1, header: false, numeric: false },
         ],
       },
     ],
@@ -39,8 +44,13 @@ const PARSED_TABLES = [
  * An eight-column estimate: the table D8 was measured on. Its `min-content` — the widest
  * cell of every column, summed — is what decides between a grid and a word per line.
  */
-const ESTIMATE = [
+const ESTIMATE: PageBlock['tables'] = [
   {
+    has_header: false,
+    column_aligns: [],
+    column_kinds: [],
+    total_rows: [],
+    slack_column: null,
     rows: [
       [
         '№',
@@ -55,7 +65,13 @@ const ESTIMATE = [
       ['1', 'Демонтаж перегородок', 'м²', '128', '1 200', '153 600', '30 720', '184 320'],
       ['2', 'Устройство стяжки', 'м²', '128', '', '', '', ''],
     ].map((texts) => ({
-      cells: texts.map((text) => ({ text, colspan: 1, rowspan: 1, header: false })),
+      cells: texts.map((text) => ({
+        text,
+        colspan: 1,
+        rowspan: 1,
+        header: false,
+        numeric: false,
+      })),
     })),
   },
 ]
@@ -81,21 +97,37 @@ describe('BlockTooltip', () => {
   })
 
   it('treats a table with no rows as text, not as an empty grid', () => {
-    render(<BlockTooltip block={tableBlock([{ rows: [] }])} at={{ x: 10, y: 10 }} />)
+    render(
+      <BlockTooltip
+        block={tableBlock([
+          {
+            has_header: false,
+            column_aligns: [],
+            column_kinds: [],
+            total_rows: [],
+            slack_column: null,
+            rows: [],
+          },
+        ])}
+        at={{ x: 10, y: 10 }}
+      />,
+    )
     const tooltip = screen.getByRole('tooltip')
     expect(tooltip.querySelector('table')).toBeNull()
     expect(tooltip).toHaveTextContent('Аренда')
   })
 
   it('keeps a paragraph as text with the narrow width', () => {
-    const block = {
+    const block: PageBlock = {
       block_id: 'p1',
+      kind: 'paragraph',
+      tight: false,
       type: 'text',
       text: 'Оплата в течение 30 дней',
       text_plain: 'Оплата в течение 30 дней',
       bbox: [100, 200, 300, 500],
       tables: [],
-    } as PageBlock
+    }
     render(<BlockTooltip block={block} at={{ x: 10, y: 10 }} />)
     const tooltip = screen.getByRole('tooltip')
     expect(tooltip.querySelector('table')).toBeNull()

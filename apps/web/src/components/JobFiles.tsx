@@ -90,7 +90,10 @@ function FileRow({
   const file = fileLabel(unit.label)
   const name = unit.title || file
   const busy = actions?.busy?.jobId === job.job_id && actions.busy.index === unit.index
-  const failure = unit.state === 'failed' ? unitFailure(unit.error ?? job.error) : null
+  const failure =
+    unit.state === 'failed'
+      ? unitFailure(unit.error ?? job.error, unit.error_code || job.error_code)
+      : null
   const report = job.documents.find((each) => each.document_id === unit.document_id)
   const stage = unit.state === 'running' && job.state === 'running' ? jobStageLabel(job.stage) : ''
   const gone = unit.state === 'skipped'

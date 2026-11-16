@@ -28,15 +28,45 @@ function page(blocks: Page['blocks']): Page {
   return { index: 0, width: 1654, height: 2338, blocks }
 }
 
-function block(type: string, overrides: Partial<Page['blocks'][number]> = {}) {
+function block(
+  type: string,
+  overrides: Partial<Page['blocks'][number]> = {},
+): Page['blocks'][number] {
+  const kind =
+    type === 'title'
+      ? 'heading'
+      : type === 'table'
+        ? 'table'
+        : type === 'footnote' || type === 'figure'
+          ? 'note'
+          : type === 'header' || type === 'footer' || type === 'page_number'
+            ? 'decoration'
+            : 'paragraph'
   return {
     block_id: `${type}-1`,
+    kind,
+    tight: false,
     type,
     text: '',
     text_plain: '',
     bbox: null,
     tables: [],
     ...overrides,
+  }
+}
+
+function table(
+  rows: { cells: { text: string; rowspan: number; colspan: number; header: boolean }[] }[],
+): Page['blocks'][number]['tables'][number] {
+  return {
+    has_header: false,
+    column_aligns: [],
+    column_kinds: [],
+    total_rows: [],
+    slack_column: null,
+    rows: rows.map((line) => ({
+      cells: line.cells.map((cell) => ({ ...cell, numeric: false })),
+    })),
   }
 }
 
@@ -184,16 +214,14 @@ describe('pageBlocks', () => {
         block('table', {
           text: '<table><tr><td>A</td></tr></table>',
           tables: [
-            {
-              rows: [
-                {
-                  cells: [
-                    { text: 'Порода', rowspan: 1, colspan: 1, header: true },
-                    { text: 'Клен', rowspan: 1, colspan: 2, header: false },
-                  ],
-                },
-              ],
-            },
+            table([
+              {
+                cells: [
+                  { text: 'Порода', rowspan: 1, colspan: 1, header: true },
+                  { text: 'Клен', rowspan: 1, colspan: 2, header: false },
+                ],
+              },
+            ]),
           ],
         }),
       ]),
@@ -204,8 +232,8 @@ describe('pageBlocks', () => {
       {
         header: false,
         cells: [
-          { text: 'Порода', rowspan: 1, colspan: 1, header: true },
-          { text: 'Клен', rowspan: 1, colspan: 2, header: false },
+          { text: 'Порода', rowspan: 1, colspan: 1, header: true, numeric: false },
+          { text: 'Клен', rowspan: 1, colspan: 2, header: false, numeric: false },
         ],
       },
     ])
@@ -217,16 +245,14 @@ describe('pageBlocks', () => {
       page([
         block('table', {
           tables: [
-            {
-              rows: [
-                {
-                  cells: [
-                    { text: 'Порода', rowspan: 1, colspan: 1, header: true },
-                    { text: 'Изъяны', rowspan: 1, colspan: 1, header: true },
-                  ],
-                },
-              ],
-            },
+            table([
+              {
+                cells: [
+                  { text: 'Порода', rowspan: 1, colspan: 1, header: true },
+                  { text: 'Изъяны', rowspan: 1, colspan: 1, header: true },
+                ],
+              },
+            ]),
           ],
         }),
       ]),
@@ -238,7 +264,7 @@ describe('pageBlocks', () => {
     const blocks = pageBlocks(
       page([
         block('table', {
-          tables: [{ rows: [{ cells: [{ text: '', rowspan: 1, colspan: 2, header: true }] }] }],
+          tables: [table([{ cells: [{ text: '', rowspan: 1, colspan: 2, header: true }] }])],
         }),
       ]),
     )
@@ -415,18 +441,19 @@ describe('blockReads', () => {
 })
 
 describe('blockHead', () => {
-  const table = (rows: string[][]) => ({
-    rows: rows.map((texts) => ({
-      cells: texts.map((text) => ({ text, colspan: 1, rowspan: 1, header: false })),
-    })),
-  })
+  const mkTable = (rows: string[][]) =>
+    table(
+      rows.map((texts) => ({
+        cells: texts.map((text) => ({ text, colspan: 1, rowspan: 1, header: false })),
+      })),
+    )
 
   it('says a table names its columns when the row above them holds words and they hold values', () => {
     expect(
       blockHead({
         type: 'table',
         tables: [
-          table([
+          mkTable([
             ['Продукт', 'Сумма'],
             ['Сыр', '228'],
           ]),
@@ -440,7 +467,9 @@ describe('blockHead', () => {
     // first row of both is a row (ADR-0104).
     expect(blockHead({ type: 'text' })).toBe(false)
     expect(blockHead({ type: 'table', tables: [] })).toBe(false)
-    expect(blockHead({ type: 'table', tables: [table([['Сотрудник'], ['Смирнов']])] })).toBe(false)
+    expect(blockHead({ type: 'table', tables: [mkTable([['Сотрудник'], ['Смирнов']])] })).toBe(
+      false,
+    )
   })
 })
 

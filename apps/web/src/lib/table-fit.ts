@@ -175,15 +175,18 @@ export function previewColumns(
   rows: readonly TableRow[],
   starts: readonly (readonly number[])[],
   width: number,
+  serverKinds?: readonly ColumnKind[],
+  serverSlack?: number | null,
 ): PreviewColumn[] {
-  const kinds = columnKinds(rows, starts, width)
+  const kinds =
+    serverKinds && serverKinds.length === width ? serverKinds : columnKinds(rows, starts, width)
   // The one column of prose takes the surplus, and only up to the width a column of words
   // stays readable at: a bare `1fr` would let one name column eat the whole box and push
   // every number out of view on a wide screen. When every column hugs (`<= 16` chars), an
   // `auto` track lets CSS Grid stretch the slack column (or all columns for a pure-number
   // grid) to fill `min-w-full` instead of stopping row rules mid-box while keeping the grid's
   // `min-content` floor intact.
-  const slack = slackColumn(rows, starts, width)
+  const slack = serverSlack !== undefined ? serverSlack : slackColumn(rows, starts, width)
   return kinds.map((kind, index) => ({
     kind,
     // `min-content` is the narrowest a column can be without cutting a value - for a number
@@ -280,7 +283,7 @@ export function previewPairs(
         {
           name: names[column] ?? pairName('', column),
           value: cell.text,
-          numeric: isNumericCell(cell.text),
+          numeric: cell.numeric ?? isNumericCell(cell.text),
         },
       ]
     })

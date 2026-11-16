@@ -1,6 +1,6 @@
 /** Presentation of ids, pages and timestamps; no data fetching and no policy. */
 
-import type { IngestKind } from '@/api/types'
+import type { IngestKind, JobErrorCode } from '@/api/types'
 
 /**
  * Pages are zero-based on the wire and one-based for people, like every page number they
@@ -115,32 +115,29 @@ export function jobStateLabel(state: string): string {
 /** A failed file needs an action, not the plugin's exception text. */
 export const JOB_FAILURE = 'Не удалось обработать. Попробуйте ещё раз.'
 
-/**
- * What the failure means for the reader, when the pipeline says which kind it was.
- *
- * The job carries the plugin's own exception (`TransientError: OCR server unreachable …`),
- * which is the wrong words for someone holding a scan: whether pressing "повторить" can
- * possibly help is the only thing they need. The class prefix is the one part of that text
- * that is a contract — the rest is a plugin's prose; the raw line stays in the details,
- * where a machine message belongs.
- */
-export function jobFailure(error: string | undefined): string {
-  const kind = (error ?? '').split(':', 1)[0]?.trim()
-  switch (kind) {
-    case 'TransientError':
+export function jobFailure(error: string | undefined, errorCode?: JobErrorCode): string {
+  switch (errorCode) {
+    case 'transient':
       return 'Сервис распознавания не ответил. Повторите позже.'
-    case 'PermanentError':
+    case 'permanent':
+    case 'password_protected':
+    case 'unsupported_format':
+    case 'empty_document':
+    case 'too_large':
+    case 'not_found':
       return 'Этот файл не удалось обработать — повтор не поможет.'
-    default:
-      return JOB_FAILURE
+    case 'interrupted':
+      return 'Чтение несколько раз прерывалось. Нажмите «Повторить».'
+    case 'internal':
+      return 'Внутренняя ошибка. Нажмите «Повторить».'
   }
+  const kind = (error ?? '').split(':', 1)[0]?.trim()
+  if (kind === 'TransientError') return 'Сервис распознавания не ответил. Повторите позже.'
+  if (kind === 'PermanentError') return 'Этот файл не удалось обработать — повтор не поможет.'
+  return JOB_FAILURE
 }
 
-/**
- * What the pipeline is doing, in the words of someone waiting for a document. The tokens
- * are internal (`ocr`, `chunking`, `embedding`); a stage the screen does not know stays
- * hidden behind a neutral word instead of leaking its name.
- */
+/** What the pipeline is doing, in the words of someone waiting for a document. */
 export function jobStageLabel(stage: string | undefined): string {
   switch (stage) {
     case 'ocr':
@@ -149,8 +146,6 @@ export function jobStageLabel(stage: string | undefined): string {
       return 'Разбиение на части'
     case 'contextualizer':
     case 'embedding':
-      // Two pipeline steps, one thing a person is waiting for: the document is being
-      // prepared for search.
       return 'Подготовка к поиску'
     case 'indexing':
       return 'Сохранение'
@@ -338,13 +333,14 @@ export type DocumentOption = {
 export function documentOption(doc: {
   document_id: string
   display_name?: string | undefined
+  file_label?: string | undefined
   source_name?: string | undefined
   source?: string | undefined
 }): DocumentOption {
   return {
     id: doc.document_id,
     name: documentName(doc),
-    meta: fileLabel(doc.source_name || doc.source || '') || undefined,
+    meta: doc.file_label || fileLabel(doc.source_name || doc.source || '') || undefined,
   }
 }
 
@@ -480,20 +476,21 @@ export function jobResultLabel(job: {
   return documentsLabel(documents.length)
 }
 
-/**
- * The file a job works on, as a key: the connector's folder, host and ingest hash are an
- * address, so one file must read the same here and in the corpus list.
- */
-function jobNames(job: { targets: readonly string[] }): string[] {
-  return job.targets.map(fileLabel).filter(Boolean)
+export function jobTargetLabels(job: {
+  targets: readonly string[]
+  target_labels?: readonly string[]
+}): string[] {
+  return (job.target_labels?.length ?? 0) > 0
+    ? job.target_labels!.filter(Boolean)
+    : job.targets.map(fileLabel).filter(Boolean)
 }
 
-/**
- * What a job was asked to do, in words. `kind` and `targets` are data; the sentence is the
- * client's, so the same job can be named differently without a wire change.
- */
-export function jobGoalLabel(job: { kind: IngestKind; targets: readonly string[] }): string {
-  const names = jobNames(job)
+export function jobGoalLabel(job: {
+  kind: IngestKind
+  targets: readonly string[]
+  target_labels?: readonly string[]
+}): string {
+  const names = jobTargetLabels(job)
   switch (job.kind) {
     case 'upload':
       return names.length > 1 ? `${names.length} файлов` : (names[0] ?? 'Загрузка документа')
@@ -516,12 +513,12 @@ export function jobGoalLabel(job: { kind: IngestKind; targets: readonly string[]
   }
 }
 
-/**
- * The same job where the row already says where it came from: a list of rows all labelled
- * "Загрузка:" leaves the name less room and repeats the section's own title.
- */
-export function jobNameLabel(job: { kind: IngestKind; targets: readonly string[] }): string {
-  const names = jobNames(job)
+export function jobNameLabel(job: {
+  kind: IngestKind
+  targets: readonly string[]
+  target_labels?: readonly string[]
+}): string {
+  const names = jobTargetLabels(job)
   const only = names[0]
   const many = (count: number) => `${count} ${plural(count, 'файл', 'файла', 'файлов')}`
   const manyDocs = (count: number) =>

@@ -2,7 +2,6 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
-  useQueries,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
@@ -90,21 +89,6 @@ export function documentsOf(data: { pages: DocumentsResponse[] } | undefined): D
   return data?.pages.flatMap((page) => page.documents) ?? []
 }
 
-/**
- * Names and existence for documents a citation names but the loaded corpus page does not
- * hold. `pages` returns `page_count: 0` for an unknown id, which is exactly the "removed
- * or reindexed" answer a stale citation needs.
- */
-export function useDocumentLookup(documentIds: readonly string[]) {
-  return useQueries({
-    queries: documentIds.map((documentId) => ({
-      queryKey: documentKeys.pages(documentId, 0, 0),
-      queryFn: () => api.documentPages(documentId, { from: 0, to: 0 }),
-      staleTime: 60_000,
-    })),
-  })
-}
-
 /** What a screen needs to name a document it only knows by id. */
 export type DocumentRef = {
   name: string
@@ -115,33 +99,6 @@ export type DocumentRef = {
    * times) and only the file tells them apart, so a screen showing both can say which.
    */
   file?: string
-}
-
-/**
- * Names for a set of ids, one page-0 lookup each.
- *
- * A corpus page used to be fetched to cover "most" ids, but that read 200 documents to
- * name a handful and still needed lookups for the rest (PERF-10). With the windowed
- * document read (PERF-12) one lookup is one page, so the number of requests follows the
- * ids actually shown. `null` means the id is no longer in the index.
- */
-export function useDocumentNames(documentIds: readonly string[]): Map<string, DocumentRef | null> {
-  const ids = useMemo(() => [...new Set(documentIds)], [documentIds])
-  const lookups = useDocumentLookup(ids)
-  return useMemo(() => {
-    const refs = new Map<string, DocumentRef | null>()
-    ids.forEach((documentId, index) => {
-      const data = lookups[index]?.data
-      const row = data ? documentOption(data) : null
-      refs.set(
-        documentId,
-        row && data && data.page_count > 0
-          ? { name: row.name, pages: data.page_count, file: row.meta }
-          : null,
-      )
-    })
-    return refs
-  }, [ids, lookups])
 }
 
 /**

@@ -35,6 +35,7 @@ from .model import (
     TERMINAL_STATES,
     Job,
     JobDomain,
+    JobErrorCode,
     JobQueueFull,
     JobState,
     TurnRunning,
@@ -341,6 +342,7 @@ class PgJobsLedger:
             job.started_at = _now()
             job.attempts += 1
             job.error = None
+            job.error_code = JobErrorCode.none
             job.current = ""
             job.stage = ""
             _refresh_progress(job)

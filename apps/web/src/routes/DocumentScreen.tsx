@@ -56,10 +56,8 @@ export function DocumentScreen() {
     source,
     subtitle,
     fromFile,
-    rasterProbe,
+    serverOutline,
     scanAvailable,
-    scanPending,
-    rasterBroken,
     originalAvailable,
   } = document
 
@@ -70,7 +68,7 @@ export function DocumentScreen() {
     correctionsByPage,
     refetchReview: () => void review.refetch(),
   })
-  const find = useDocumentFind(document.blocks, windowed)
+  const find = useDocumentFind(document.blocks, windowed, documentId)
   const panes = useDocumentPanes(documentId, canonical, scanAvailable, search.view, navigate)
   const panels = useDocumentPanels()
   const nav = useDocumentNav({
@@ -92,7 +90,7 @@ export function DocumentScreen() {
     fileName: source,
     onDeleted: () => navigate({ to: '/corpus', search: { limit: CORPUS_PAGE_SIZE } }),
   })
-  const outline = useOutlineItems(canonical, title)
+  const outline = useOutlineItems(canonical, title, serverOutline)
   const rail = useOutlineReadingLine({
     outline: outline.outline,
     shownOutline: outline.shownOutline,
@@ -276,11 +274,8 @@ export function DocumentScreen() {
             <ScanBar
               comparing={panes.comparing}
               scanAvailable={scanAvailable}
-              scanPending={scanPending}
-              rasterBroken={rasterBroken}
               mode={mode}
               onModeChange={panes.setViewMode}
-              onRetry={() => void rasterProbe.refetch()}
             />
           ) : null}
 

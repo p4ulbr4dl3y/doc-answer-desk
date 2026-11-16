@@ -20,9 +20,58 @@ export { isNumericCell }
  * It lives apart from `document.ts` because it is the one part of reading a page that is
  * about tables alone, and it is the part a defect about tables changes.
  */
-export type TableCell = { text: string; colspan: number; rowspan: number; header: boolean }
+export type TableCell = {
+  text: string
+  colspan: number
+  rowspan: number
+  header: boolean
+  numeric?: boolean
+}
 
 export type TableRow = { cells: TableCell[]; header: boolean }
+
+export type TableLayoutMeta = {
+  hasHeader?: boolean
+  columnAligns?: readonly ('left' | 'right')[]
+  columnKinds?: readonly ('hug' | 'flow')[]
+  slackColumn?: number | null
+  totalRows?: readonly number[]
+}
+
+export function tableMeta(
+  source:
+    | {
+        has_header?: boolean
+        column_aligns?: readonly ('left' | 'right')[]
+        column_kinds?: readonly ('hug' | 'flow')[]
+        slack_column?: number | null
+        total_rows?: readonly number[]
+      }
+    | null
+    | undefined,
+): TableLayoutMeta | undefined {
+  if (!source) return undefined
+  const aligns = source.column_aligns ?? []
+  const kinds = source.column_kinds ?? []
+  const totals = source.total_rows ?? []
+  const hasHeader = source.has_header ?? false
+  if (
+    aligns.length === 0 &&
+    kinds.length === 0 &&
+    totals.length === 0 &&
+    !hasHeader &&
+    source.slack_column == null
+  ) {
+    return undefined
+  }
+  return {
+    hasHeader,
+    columnAligns: aligns,
+    columnKinds: kinds,
+    slackColumn: source.slack_column ?? null,
+    totalRows: totals,
+  }
+}
 
 /**
  * Whether the first row is the table's header.
@@ -124,6 +173,7 @@ export function pageTable(table: PageTable): TableRow[] {
       colspan: cell.colspan,
       rowspan: cell.rowspan,
       header: cell.header,
+      ...(cell.numeric !== undefined ? { numeric: cell.numeric } : {}),
     }))
     if (cells.every((cell) => cell.text === '')) continue
     rows.push({ cells, header: cells.every((cell) => cell.header) })
@@ -132,11 +182,15 @@ export function pageTable(table: PageTable): TableRow[] {
 }
 
 /** The table without its header row, and the header row itself (empty when there is none). */
-export function splitHeader(rows: readonly TableRow[]): {
+export function splitHeader(
+  rows: readonly TableRow[],
+  serverHasHeader?: boolean,
+): {
   header: TableRow | undefined
   body: TableRow[]
 } {
-  return hasHeaderRow(rows)
+  const headed = serverHasHeader !== undefined ? serverHasHeader : hasHeaderRow(rows)
+  return headed && rows.length > 0
     ? { header: rows[0], body: rows.slice(1) }
     : { header: undefined, body: [...rows] }
 }
@@ -156,6 +210,7 @@ export function splitHeader(rows: readonly TableRow[]): {
 export function windowRows(window: {
   header: readonly string[]
   rows: readonly (readonly string[])[]
+  numeric_cells?: readonly (readonly boolean[])[]
 }): TableRow[] {
   const rows: TableRow[] = []
   if (window.header.length > 0) {
@@ -164,13 +219,20 @@ export function windowRows(window: {
       cells: window.header.map((text) => ({ text, colspan: 1, rowspan: 1, header: true })),
     })
   }
-  for (const row of window.rows) {
-    if (row.length === 0) continue
-    if (row.every((text) => text.trim() === '')) continue
+  window.rows.forEach((row, rowIndex) => {
+    if (row.length === 0) return
+    if (row.every((text) => text.trim() === '')) return
+    const flags = window.numeric_cells?.[rowIndex]
     rows.push({
       header: false,
-      cells: row.map((text) => ({ text, colspan: 1, rowspan: 1, header: false })),
+      cells: row.map((text, colIndex) => ({
+        text,
+        colspan: 1,
+        rowspan: 1,
+        header: false,
+        ...(flags?.[colIndex] !== undefined ? { numeric: flags[colIndex] } : {}),
+      })),
     })
-  }
+  })
   return rows
 }

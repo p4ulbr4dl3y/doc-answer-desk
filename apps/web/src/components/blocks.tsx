@@ -73,7 +73,12 @@ export function TextBlocks({
                   above already carries `id="block-<id>"` - the first table of a block is
                   the one that keeps it (ADR-0098) - so the table itself only needs the name
                   for its rows. */}
-              <DocumentTable rows={block.rows} query={query} anchor={blockId} />
+              <DocumentTable
+                rows={block.rows}
+                meta={block.tableMeta}
+                query={query}
+                anchor={blockId}
+              />
             </div>
           )
         }

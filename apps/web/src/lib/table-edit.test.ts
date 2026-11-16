@@ -27,12 +27,17 @@ const TABLE: TableRow[] = [row(['Наименование', 'Сумма'], true)
 /** The rows as the server stores them: `header` is a fact of the cells, not of the row. */
 function stored(rows: readonly TableRow[]): PageTable {
   return {
+    has_header: false,
+    column_aligns: [],
+    column_kinds: [],
+    total_rows: [],
     rows: rows.map((line) => ({
       cells: line.cells.map((cell) => ({
         text: cell.text,
         colspan: cell.colspan,
         rowspan: cell.rowspan,
         header: cell.header,
+        numeric: cell.numeric ?? false,
       })),
     })),
   }

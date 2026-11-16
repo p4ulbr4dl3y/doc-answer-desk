@@ -9,6 +9,7 @@ const citation: Citation = {
   chunk_id: 'chunk-1',
   claim: '',
   document_title: 'Договор',
+  file_label: 'dogovor.pdf',
   page_count: 3,
   document_id: 'doc-1',
   page_from: 0,
@@ -16,6 +17,11 @@ const citation: Citation = {
   snippet: 'Оплата в течение 30 дней.',
   snippet_plain: 'Оплата в течение 30 дней.',
   source: 'договор',
+  evidence_empty: false,
+  evidence_spans: [],
+  evidence_terms: [],
+  evidence_trivial: false,
+  highlight_terms: [],
 }
 
 describe('citationPath', () => {

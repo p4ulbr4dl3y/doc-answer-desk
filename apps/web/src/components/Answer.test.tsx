@@ -12,6 +12,7 @@ const CITATION: Citation = {
   chunk_id: 'chunk-1',
   claim: 'Оплата в течение 30 дней.',
   document_title: 'Счёт',
+  file_label: 'счёт.pdf',
   page_count: 1,
   page_from: 2,
   page_to: 2,
@@ -19,16 +20,26 @@ const CITATION: Citation = {
   snippet_plain: 'оплата в течение 30 дней',
   source: 'upload:счёт.pdf',
   block_ids: [],
+  evidence_empty: false,
+  evidence_spans: [],
+  evidence_terms: [],
+  evidence_trivial: false,
+  highlight_terms: [],
 }
 
 const DOCUMENTS = new Map([['doc-1', { title: 'Счёт', missing: false }]])
 
 describe('Answer', () => {
-  it('turns a chunk marker into a numbered citation that opens the source', async () => {
+  it('renders server-laid-out citation pieces as clickable numbered badges', async () => {
     const onSelect = vi.fn()
     render(
       <Answer
         text="Оплата в течение 30 дней [chunk-1]."
+        body={[
+          { kind: 'text', text: 'Оплата в течение 30 дней ' },
+          { kind: 'citation', number: 1 },
+          { kind: 'text', text: '.' },
+        ]}
         citations={[CITATION]}
         documents={DOCUMENTS}
         onSelect={onSelect}
@@ -87,6 +98,12 @@ describe('Answer', () => {
     render(
       <Answer
         text="аннулируется [chunk-1][chunk-2]."
+        body={[
+          { kind: 'text', text: 'аннулируется ' },
+          { kind: 'citation', number: 1 },
+          { kind: 'citation', number: 2 },
+          { kind: 'text', text: '.' },
+        ]}
         citations={[CITATION, second]}
         documents={DOCUMENTS}
         onSelect={() => undefined}
@@ -111,10 +128,11 @@ describe('Answer', () => {
   it('says the answer may be incomplete when the answerer saw a cut fragment', () => {
     render(
       <Answer
-        text="(обрезано) Условия поставки"
+        text="Условия поставки"
         citations={[]}
         documents={new Map()}
         onSelect={() => undefined}
+        fragmentsCut
       />,
     )
 

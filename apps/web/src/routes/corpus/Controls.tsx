@@ -1,11 +1,12 @@
 import { Select } from '@/components/select'
-import { CORPUS_SORTS } from '@/lib/search'
+import { CORPUS_QUERY_SORTS, CORPUS_SORTS } from '@/lib/search'
 import type { CorpusSortOption } from '@/lib/search'
 
 /** Each order is named by what stands first, so no option needs a direction arrow. */
 const SORTS: Record<CorpusSortOption, string> = {
   added: 'Сначала новые',
   title: 'По названию',
+  relevance: 'По релевантности',
 }
 
 /**
@@ -31,6 +32,7 @@ export function CorpusControls({
   onSort: (value: CorpusSortOption) => void
   orderable: boolean
 }) {
+  const keys = query.trim().length > 0 ? CORPUS_QUERY_SORTS : CORPUS_SORTS
   return (
     <div className="flex flex-wrap items-center gap-2">
       <label className="min-w-0 flex-1 basis-40">
@@ -50,7 +52,7 @@ export function CorpusControls({
           label="Сортировка"
           align="end"
           className="min-w-36 shrink-0"
-          options={CORPUS_SORTS.map((key) => ({ value: key, label: SORTS[key] }))}
+          options={keys.map((key) => ({ value: key, label: SORTS[key] }))}
         />
       ) : null}
     </div>

@@ -15,7 +15,17 @@ import {
 } from './corrections'
 
 function block(id: string, text: string, type = 'text'): PageBlock {
-  return { block_id: id, type, text, text_plain: text, bbox: [0, 0, 100, 20], tables: [] }
+  return {
+    block_id: id,
+    kind:
+      type === 'table' ? 'table' : type === 'title' || type === 'header' ? 'heading' : 'paragraph',
+    tight: false,
+    type,
+    text,
+    text_plain: text,
+    bbox: [0, 0, 100, 20],
+    tables: [],
+  }
 }
 
 function page(blocks: PageBlock[] = [block('a', 'первый'), block('b', 'второй')]): Page {
@@ -79,22 +89,10 @@ describe('page drafts', () => {
   })
 
   it('inserts region block in vertical reading order by y0', () => {
-    const b1 = {
-      block_id: 'b1',
-      type: 'text',
-      text: 'верх',
-      text_plain: 'верх',
-      bbox: [0, 50, 100, 100],
-      tables: [],
-    }
-    const b2 = {
-      block_id: 'b2',
-      type: 'text',
-      text: 'низ',
-      text_plain: 'низ',
-      bbox: [0, 300, 100, 350],
-      tables: [],
-    }
+    const b1 = block('b1', 'верх')
+    b1.bbox = [0, 50, 100, 100]
+    const b2 = block('b2', 'низ')
+    b2.bbox = [0, 300, 100, 350]
     const p = page([b1, b2])
     const draft = toDraft(p, 0)
 

@@ -94,6 +94,15 @@ function answerStream(query: string, session: string): string {
         grounding: 'answerer',
         attrs: {},
         text,
+        body: [
+          {
+            kind: 'text',
+            number: 0,
+            text: 'Срок оплаты — пятое число каждого месяца, следующего за расчётным ',
+          },
+          { kind: 'citation', number: 1, text: '' },
+          { kind: 'text', number: 0, text: '.' },
+        ],
         citations: SEARCH_HITS.slice(0, 1),
         steps: [],
         truncated: false,

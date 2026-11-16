@@ -16,11 +16,14 @@ type ComposerProps = {
   disabled?: boolean
   placeholder?: string
   autoFocus?: boolean
-  /** The corpus the `@` picker offers; empty hides the picker. */
+  /** The corpus the `@` picker offers; empty hides the picker unless `canAttach` is set. */
   documents?: readonly DocumentOption[]
   /** Documents the question is narrowed to; each one becomes a removable chip. */
   selected?: readonly DocumentOption[]
   onAddDocument?: (id: string) => void
+  /** Allow opening the picker lazily before documents finish loading. */
+  canAttach?: boolean
+  onOpenPicker?: () => void
   /** The scope holds as many documents as the server accepts: attaching is over. */
   scopeFull?: boolean
   onRemoveDocument?: (id: string) => void
@@ -46,6 +49,8 @@ export function Composer({
   documents = [],
   selected = [],
   onAddDocument,
+  canAttach = false,
+  onOpenPicker,
   scopeFull = false,
   onRemoveDocument,
 }: ComposerProps) {
@@ -105,12 +110,16 @@ export function Composer({
   useDismiss(!!picker, () => setPicker(false), [pickerRef, triggerRef])
 
   const offered = documents.filter((option) => !selected.some((doc) => doc.id === option.id))
+  const attachAvailable = offered.length > 0 || canAttach
 
   function change(next: string) {
     onChange(next)
-    const typing = offered.length > 0 && next.endsWith('@')
+    const typing = attachAvailable && next.endsWith('@')
     // Every way in — the button and the trailing `@` — places the panel the same way.
-    if (typing && !picker) openPicker(triggerRef.current)
+    if (typing && !picker) {
+      onOpenPicker?.()
+      openPicker(triggerRef.current)
+    }
     setPicker(typing)
   }
 
@@ -206,7 +215,7 @@ export function Composer({
             </span>
           ) : (
             <>
-              {offered.length > 0 ? (
+              {attachAvailable ? (
                 <IconButton
                   size="md"
                   ref={triggerRef}
@@ -215,6 +224,7 @@ export function Composer({
                   label="Прикрепить"
                   title="Прикрепить документ"
                   onClick={() => {
+                    if (!picker) onOpenPicker?.()
                     openPicker(triggerRef.current)
                     setPicker((open) => !open)
                   }}

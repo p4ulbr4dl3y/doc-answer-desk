@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  legacySnippet,
-  snippetText,
-  stripLeadingName,
-  tidyPassage,
-  withoutTableRows,
-} from './snippet'
+import { snippetText, stripLeadingName, tidyPassage, withoutTableRows } from './snippet'
 
 /** What the server sends for a fragment: plain text, a row per line, cells divided. */
 const ROW = 'Долг\u00a0·\u00a0307\u00a0·\u00a0269'
@@ -58,24 +52,6 @@ describe('tidyPassage', () => {
   })
 })
 
-describe('legacySnippet', () => {
-  // Only a fragment recorded before the server sent plain text takes this path. It is the
-  // one place in the client that still knows what `<tr>` means, and it exists to be deleted.
-  it('reads a fragment that still carries table markup', () => {
-    expect(legacySnippet('<table><tr><td>Долг</td><td>307</td></tr></table>')).toBe('Долг 307')
-  })
-
-  it('removes a truncation marker from the quote', () => {
-    expect(legacySnippet('Срок — бессрочно [обрезано]')).toBe('Срок — бессрочно')
-  })
-
-  it('turns a break of the layout into a line', () => {
-    expect(legacySnippet('Срок — бессрочно<br/>Оплата — по счёту')).toBe(
-      'Срок — бессрочно Оплата — по счёту',
-    )
-  })
-})
-
 describe('snippetText', () => {
   it('prints the plain field the server filled', () => {
     expect(snippetText('Долг · 307', 'Долг\u00a0·\u00a0307')).toBe('Долг\u00a0·\u00a0307…')
@@ -85,8 +61,8 @@ describe('snippetText', () => {
     expect(snippetText('Долг 307.', 'Долг 307.')).toBe('Долг 307.')
   })
 
-  it('falls back to the markup field for an old dialogue', () => {
-    expect(snippetText('<tr><td>Долг</td></tr>')).toBe('Долг…')
+  it('falls back to snippet text when snippet_plain is empty', () => {
+    expect(snippetText('Долг 307')).toBe('Долг 307…')
   })
 })
 

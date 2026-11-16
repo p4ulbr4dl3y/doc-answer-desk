@@ -24,6 +24,7 @@ const PAGES: Awaited<ReturnType<typeof api.documentPages>> = {
   document_id: 'doc-1',
   source: 'upload:dogovor.pdf',
   source_name: 'dogovor.pdf',
+  file_label: 'dogovor.pdf',
   content_hash: 'a'.repeat(64),
   media_type: 'application/pdf',
   display_name: 'Договор аренды',
@@ -32,6 +33,9 @@ const PAGES: Awaited<ReturnType<typeof api.documentPages>> = {
   heading: '',
   origin: 'upload',
   page_count: 1,
+  has_scan: true,
+  leading_title_block_id: '',
+  outline: [],
   readings: [],
   pages: [
     {
@@ -41,6 +45,8 @@ const PAGES: Awaited<ReturnType<typeof api.documentPages>> = {
       blocks: [
         {
           block_id: 'b1',
+          kind: 'paragraph',
+          tight: false,
           type: 'text',
           text: 'Оплата в течение 30 календарных дней.',
           text_plain: 'Оплата в течение 30 календарных дней.',
@@ -95,6 +101,7 @@ function mockBackend({ hasRaster = true }: { hasRaster?: boolean } = {}) {
   vi.spyOn(api, 'documentPages').mockImplementation(async (documentId) => ({
     ...PAGES,
     document_id: documentId,
+    has_scan: hasRaster,
   }))
   vi.spyOn(api, 'documentReview').mockImplementation(
     async (documentId) =>
@@ -154,7 +161,7 @@ describe('DocumentScreen view persistence', () => {
     mountDocument('/corpus/doc-text?view=scan')
 
     expect(await screen.findByText('Оплата в течение 30 календарных дней.')).toBeInTheDocument()
-    await waitFor(() => expect(api.pageImage).toHaveBeenCalled())
+    expect(api.pageImage).not.toHaveBeenCalled()
     expect(screen.queryByRole('group', { name: 'Как показать страницу' })).not.toBeInTheDocument()
   })
 
@@ -316,6 +323,8 @@ describe('DocumentScreen, the acts the reader was missing', () => {
           blocks: [
             {
               block_id: 'h1',
+              kind: 'heading',
+              tight: false,
               type: 'title',
               text: 'Раздел 1',
               text_plain: 'Раздел 1',
@@ -324,6 +333,8 @@ describe('DocumentScreen, the acts the reader was missing', () => {
             },
             {
               block_id: 'h2',
+              kind: 'heading',
+              tight: false,
               type: 'title',
               text: 'Раздел 2',
               text_plain: 'Раздел 2',
@@ -342,39 +353,22 @@ describe('DocumentScreen, the acts the reader was missing', () => {
     expect(mainColumn?.className).toContain('flex-1')
   })
 
-  it('reserves the view-switch strip while a PDF scan probe is pending, and skips it for plain text', async () => {
-    window.scrollTo = vi.fn()
-    vi.spyOn(api, 'me').mockResolvedValue({ kind: 'local', scopes: ['*'] } as never)
-    vi.spyOn(api, 'documentPages').mockResolvedValue(PAGES)
-    vi.spyOn(api, 'documentReview').mockResolvedValue({
-      namespace: 'default',
-      document_id: 'doc-1',
-      corrected: 0,
-      pages: [],
-    } as never)
-
-    let resolveRaster!: (blob: Blob) => void
-    vi.spyOn(api, 'pageImage').mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveRaster = resolve
-        }),
-    )
-
+  it('shows the view-switch strip immediately when has_scan is true and omits it when false', async () => {
+    mockBackend({ hasRaster: true })
     const pdf = mountDocument('/corpus/doc-1')
     expect(await screen.findByText('Оплата в течение 30 календарных дней.')).toBeInTheDocument()
-    expect(pdf.container.querySelector('[data-scan-bar-placeholder="true"]')).not.toBeNull()
-    expect(screen.queryByRole('group', { name: 'Как показать страницу' })).not.toBeInTheDocument()
-
-    resolveRaster(new Blob(['scan'], { type: 'image/png' }))
-    expect(await screen.findByRole('group', { name: 'Как показать страницу' })).toBeInTheDocument()
-    expect(pdf.container.querySelector('[data-scan-bar-placeholder="true"]')).toBeNull()
+    expect(screen.getByRole('group', { name: 'Как показать страницу' })).toBeInTheDocument()
+    expect(api.pageImage).not.toHaveBeenCalled()
     pdf.unmount()
 
-    vi.spyOn(api, 'documentPages').mockResolvedValue({ ...PAGES, media_type: 'text/plain' })
+    vi.spyOn(api, 'documentPages').mockResolvedValue({
+      ...PAGES,
+      media_type: 'text/plain',
+      has_scan: false,
+    })
     const txt = mountDocument('/corpus/doc-txt')
     expect(await screen.findByText('Оплата в течение 30 календарных дней.')).toBeInTheDocument()
-    expect(txt.container.querySelector('[data-scan-bar-placeholder="true"]')).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Как показать страницу' })).not.toBeInTheDocument()
     txt.unmount()
   })
 })

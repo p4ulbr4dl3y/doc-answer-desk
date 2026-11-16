@@ -356,8 +356,8 @@ class PipelineService:
     ) -> PageImage:
         return await page_writes.page_image(self, principal, document_id, index, max_side=max_side)
 
-    # Reading one document the reader already opened; `document_reads` holds the meaning.
     document_chunks = document_reads.document_chunks
+    document_find = document_reads.document_find
     document_pages = document_reads.document_pages
     document_raw = document_reads.document_raw
 

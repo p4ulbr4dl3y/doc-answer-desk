@@ -1,3 +1,4 @@
+import type { TextSpan } from '@/api/types'
 import { stem } from './document'
 import { foldYoInPlace } from './match'
 import type { Segment } from './document'
@@ -106,13 +107,32 @@ function wholeWord(text: string, start: number, end: number): [number, number] {
   return [from, to]
 }
 
-/** The fragment split into what the claim borrowed and what it did not. */
-function markStems(text: string, stems: readonly string[]): Segment[] {
-  if (stems.length === 0 || text.length === 0) return text ? [{ text, hit: false }] : []
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${stems.map(escapePattern).join('|')})`, 'giu')
+/** Split `text` using exact character offsets supplied by the server. */
+export function segmentsFromSpans(text: string, spans: readonly TextSpan[]): Segment[] {
+  if (spans.length === 0 || text.length === 0) return text ? [{ text, hit: false }] : []
   const segments: Segment[] = []
   let last = 0
-  for (const match of text.matchAll(pattern)) {
+  for (const span of spans) {
+    const from = Math.max(last, Math.min(text.length, span.start))
+    const to = Math.max(from, Math.min(text.length, span.end))
+    if (from > last) segments.push({ text: text.slice(last, from), hit: false })
+    if (to > from) segments.push({ text: text.slice(from, to), hit: true })
+    last = to
+  }
+  if (last < text.length) segments.push({ text: text.slice(last), hit: false })
+  return segments
+}
+
+/** Mark server-provided stems/terms in `text` using folded ё/е matching and whole-word expansion. */
+export function markTerms(text: string, terms: readonly string[]): Segment[] {
+  if (terms.length === 0 || text.length === 0) return text ? [{ text, hit: false }] : []
+  const sorted = [...new Set(terms.filter(Boolean))].sort((a, b) => b.length - a.length)
+  if (sorted.length === 0) return [{ text, hit: false }]
+  const folded = foldYoInPlace(text)
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${sorted.map(escapePattern).join('|')})`, 'giu')
+  const segments: Segment[] = []
+  let last = 0
+  for (const match of folded.matchAll(pattern)) {
     const [from, to] = wholeWord(text, match.index, match.index + match[0].length)
     if (from < last) continue
     if (from > last) segments.push({ text: text.slice(last, from), hit: false })
@@ -121,6 +141,11 @@ function markStems(text: string, stems: readonly string[]): Segment[] {
   }
   if (last < text.length) segments.push({ text: text.slice(last), hit: false })
   return segments
+}
+
+/** The fragment split into what the claim borrowed and what it did not. */
+function markStems(text: string, stems: readonly string[]): Segment[] {
+  return markTerms(text, stems)
 }
 
 export type Overlap = {

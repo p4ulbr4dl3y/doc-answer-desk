@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { ReactElement } from 'react'
 
-import { pageHasNoRaster, usePageRaster } from '@/api/queries'
 import type { Page } from '@/api/types'
 import type { Block } from '@/lib/document'
 import type { RegionBox } from '@/lib/region'
@@ -15,6 +14,8 @@ export type ViewMode = 'text' | 'scan' | 'split'
 export type PageScan = {
   documentId: string
   page: Page
+  /** Server-reported flag indicating whether page rasters exist. Defaults to `true`. */
+  hasScan?: boolean
   /** Blocks named by the citation that opened this page; empty means no highlight. */
   blockIds?: readonly string[]
   defaultMode?: ViewMode
@@ -118,8 +119,8 @@ export function DocumentView({
 }
 
 /**
- * The page with its switch. The raster is asked about before anything is drawn: a page
- * added as text has no image, and "Скан" would only report its own absence.
+ * The page with its switch. `has_scan` comes directly from the server's pages response,
+ * avoiding per-page raster probe requests on text-only imports.
  */
 function PagedText({
   text,
@@ -133,24 +134,18 @@ function PagedText({
   onModeChange: ((mode: ViewMode) => void) | undefined
 }) {
   const [own, setOwn] = useState<ViewMode>(scan.defaultMode ?? 'text')
-  const raster = usePageRaster(scan.documentId, scan.page.index)
-  if (raster.isError && pageHasNoRaster(raster.error)) return text
+  if (scan.hasScan === false) return text
 
   const mode = controlled ?? own
   const setMode = onModeChange ?? setOwn
-  // Until the raster is known to exist the page stays text: a split that resolves into
-  // one column is a jump the reader did not ask for.
-  const shown: ViewMode = raster.isSuccess ? mode : 'text'
 
   return (
     // The layout follows the column the page is in, not the window: a 352px dock must
     // stack text and scan even on a 1440px screen.
     <div className="@container">
-      {onModeChange === undefined && raster.isSuccess ? (
-        <ViewSwitch mode={mode} onChange={setMode} />
-      ) : null}
-      {shown === 'text' ? text : null}
-      {shown === 'scan' ? (
+      {onModeChange === undefined ? <ViewSwitch mode={mode} onChange={setMode} /> : null}
+      {mode === 'text' ? text : null}
+      {mode === 'scan' ? (
         <ScanPage
           documentId={scan.documentId}
           page={scan.page}
@@ -169,7 +164,7 @@ function PagedText({
           onDismissRegion={scan.onDismissRegion}
         />
       ) : null}
-      {shown === 'split' ? (
+      {mode === 'split' ? (
         <div className="grid gap-3 @min-[26rem]:grid-cols-2">
           <div className="min-w-0 @max-[26rem]:order-2">{text}</div>
           <div className="@max-[26rem]:order-1">

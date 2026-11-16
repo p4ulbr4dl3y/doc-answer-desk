@@ -16,7 +16,13 @@ const CITATION: Citation = {
   block_ids: [],
   claim: 'Оплата в 10 дней.',
   document_title: 'Договор',
+  file_label: 'dogovor.pdf',
   page_count: 2,
+  evidence_empty: false,
+  evidence_spans: [],
+  evidence_terms: [],
+  evidence_trivial: false,
+  highlight_terms: [],
 }
 
 const state = vi.hoisted(() => ({

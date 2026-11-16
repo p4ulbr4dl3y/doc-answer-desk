@@ -14,12 +14,12 @@ from ocrrag_services import (
     MAX_PAGE_SIZE,
     SESSION_ID_PATTERN,
     Principal,
-    SessionDetail,
     SessionInfo,
+    present_message,
 )
 
 from ..openapi import SESSION_ERRORS
-from ..schemas import RenameRequest, SessionsResponse
+from ..schemas import RenameRequest, SessionDetailResponse, SessionsResponse
 
 _SessionId = Annotated[str, FromPath[str], Parameter(pattern=SESSION_ID_PATTERN)]
 
@@ -49,9 +49,15 @@ async def recorded_session(
     state: State,
     limit: Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     before: Annotated[int | None, Parameter(ge=0)] = None,
-) -> SessionDetail:
+) -> SessionDetailResponse:
     """One dialogue, oldest message first; `before` walks towards the start."""
-    return await state.chat.read_session(principal, session_id, limit=limit, before=before)
+    detail = await state.chat.read_session(principal, session_id, limit=limit, before=before)
+    return SessionDetailResponse(
+        session=detail.session,
+        messages=tuple(present_message(message) for message in detail.messages),
+        next_before=detail.next_before,
+        questions_before=detail.questions_before,
+    )
 
 
 @patch("/sessions/{session_id:str}", status_code=200, responses=SESSION_ERRORS)

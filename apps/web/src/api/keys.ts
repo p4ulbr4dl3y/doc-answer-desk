@@ -42,14 +42,10 @@ export const documentKeys = {
     ['documents', 'index', q, sort, limit, filters] as const,
   pages: (documentId: string, from?: number, to?: number) =>
     ['documents', documentId, 'pages', from ?? null, to ?? null] as const,
+  find: (documentId: string, q: string) => ['documents', documentId, 'find', q] as const,
   review: (documentId: string) => ['documents', documentId, 'review'] as const,
   pageImage: (documentId: string, index: number, maxSide: number) =>
     ['documents', documentId, 'page-image', index, maxSide] as const,
-  /**
-   * The 64px probe is not the viewer's key: the real page asks for the size it needs, and
-   * sharing the address would make one of them read the other's answer.
-   */
-  rasterProbe: (documentId: string, index: number) => ['page-raster', documentId, index] as const,
 }
 
 export const sessionKeys = {

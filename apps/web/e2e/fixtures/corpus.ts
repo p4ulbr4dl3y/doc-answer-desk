@@ -52,6 +52,7 @@ function cite(
     chunk_id: chunk,
     document_id: document,
     document_title: info?.title ?? '',
+    file_label: info?.file_label ?? '',
     page_count: info?.pages ?? 0,
     page_from: page,
     page_to: page,
@@ -60,6 +61,11 @@ function cite(
     snippet_plain: snippet,
     source,
     block_ids: [],
+    evidence_empty: false,
+    evidence_spans: [],
+    evidence_terms: [],
+    evidence_trivial: false,
+    highlight_terms: [],
   }
 }
 
@@ -82,6 +88,7 @@ export const DOCUMENTS: DocumentInfo[] = [
     title: 'Порядок передачи документов в архив',
     source: 'upload:poryadok-arhiv.pdf',
     source_name: 'poryadok-arhiv.pdf',
+    file_label: 'poryadok-arhiv.pdf',
     heading: 'Порядок передачи документов в архив',
     page_from: 0,
     page_to: 4,
@@ -99,6 +106,7 @@ export const DOCUMENTS: DocumentInfo[] = [
     title: 'Договор аренды помещения № 14/2026',
     source: ARENDA,
     source_name: 'arendnoe-14-2026.pdf',
+    file_label: 'arendnoe-14-2026.pdf',
     heading: 'ДОГОВОР АРЕНДЫ НЕЖИЛОГО ПОМЕЩЕНИЯ',
     page_from: 0,
     page_to: 5,
@@ -116,6 +124,7 @@ export const DOCUMENTS: DocumentInfo[] = [
     title: 'Инструкция по охране труда при работе с оргтехникой',
     source: 'upload:ohrana-truda-orgtehnika.pdf',
     source_name: 'ohrana-truda-orgtehnika.pdf',
+    file_label: 'ohrana-truda-orgtehnika.pdf',
     heading: 'ИНСТРУКЦИЯ ПО ОХРАНЕ ТРУДА',
     page_from: 0,
     page_to: 8,
@@ -133,6 +142,7 @@ export const DOCUMENTS: DocumentInfo[] = [
     title: 'Правила предоставления отпусков',
     source: OTPUSKA,
     source_name: 'pravila-otpuskov.pdf',
+    file_label: 'pravila-otpuskov.pdf',
     heading: 'ПРАВИЛА ПРЕДОСТАВЛЕНИЯ ЕЖЕГОДНЫХ ОТПУСКОВ',
     page_from: 0,
     page_to: 3,
@@ -150,6 +160,7 @@ export const DOCUMENTS: DocumentInfo[] = [
     title: 'Реквизиты для перечислений',
     source: 'upload:rekvizity-2026.pdf',
     source_name: 'rekvizity-2026.pdf',
+    file_label: 'rekvizity-2026.pdf',
     heading: 'Реквизиты',
     page_from: 0,
     page_to: 0,
@@ -167,6 +178,7 @@ export const DOCUMENTS: DocumentInfo[] = [
     title: 'Соглашение о расторжении № 3',
     source: 'upload:soglashenie-3.pdf',
     source_name: 'soglashenie-3.pdf',
+    file_label: 'soglashenie-3.pdf',
     heading: 'СОГЛАШЕНИЕ О РАСТОРЖЕНИИ',
     page_from: 0,
     page_to: 1,
@@ -184,6 +196,7 @@ export const DOCUMENTS: DocumentInfo[] = [
     title: 'Справочник по закупкам и снабжению',
     source: ZAKUPKI,
     source_name: 'spravochnik-zakupki.pdf',
+    file_label: 'spravochnik-zakupki.pdf',
     heading: 'Справочник по закупкам',
     page_from: 0,
     page_to: 11,
@@ -201,6 +214,7 @@ export const DOCUMENTS: DocumentInfo[] = [
     title: 'Устав общества с ограниченной ответственностью «Северный двор»',
     source: USTAV,
     source_name: 'ustav-severny-dvor-2024.pdf',
+    file_label: 'ustav-severny-dvor-2024.pdf',
     heading: 'УСТАВ ОБЩЕСТВА С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ',
     page_from: 0,
     page_to: 17,
@@ -221,13 +235,24 @@ export const DOCUMENT_ID = 'doc-dogovor-2026'
 const BBOX: [number, number, number, number] = [72, 96, 523, 700]
 
 function text(id: string, body: string): PageBlock {
-  return { block_id: id, bbox: BBOX, type: 'text', text: body, text_plain: body, tables: [] }
+  return {
+    block_id: id,
+    bbox: BBOX,
+    kind: 'paragraph',
+    tight: false,
+    type: 'text',
+    text: body,
+    text_plain: body,
+    tables: [],
+  }
 }
 
 function title(id: string, body: string): PageBlock {
   return {
     block_id: id,
     bbox: [72, 60, 523, 92],
+    kind: 'heading',
+    tight: false,
     type: 'title',
     text: body,
     text_plain: body,
@@ -240,15 +265,23 @@ function table(id: string, rows: string[][], header = true): PageBlock {
   return {
     block_id: id,
     bbox: BBOX,
+    kind: 'table',
+    tight: false,
     type: 'table',
     text: plain,
     text_plain: plain,
     tables: [
       {
+        has_header: header,
+        column_aligns: [],
+        column_kinds: [],
+        total_rows: [],
+        slack_column: null,
         rows: rows.map((cells, index) => ({
           cells: cells.map((cell) => ({
             text: cell,
             header: header && index === 0,
+            numeric: false,
             colspan: 1,
             rowspan: 1,
           })),
@@ -378,6 +411,7 @@ function pagesResponse(documentId: string): PagesResponse {
     document_id: document.document_id,
     source: document.source,
     source_name: document.source_name,
+    file_label: document.file_label,
     content_hash: document.content_hash,
     media_type: 'application/pdf',
     display_name: document.display_name,
@@ -386,6 +420,9 @@ function pagesResponse(documentId: string): PagesResponse {
     heading: document.heading,
     origin: document.origin,
     page_count: document.page_to - document.page_from + 1,
+    has_scan: true,
+    leading_title_block_id: '',
+    outline: [],
     pages,
     readings: [],
   }
@@ -448,6 +485,7 @@ function question(seq: number, when: string, textBody: string): SessionMessage {
     grounding: 'answerer',
     refused: null,
     escalation: null,
+    fragments_cut: false,
     truncated: false,
   }
 }
@@ -459,7 +497,7 @@ function answer(
   citations: Citation[],
   extra: Partial<SessionMessage> = {},
 ): SessionMessage {
-  const { body = [], truncated = false, ...rest } = extra
+  const { body = [], fragments_cut = false, truncated = false, ...rest } = extra
   return {
     seq,
     role: 'assistant',
@@ -471,6 +509,7 @@ function answer(
     grounding: 'answerer',
     refused: null,
     escalation: null,
+    fragments_cut,
     truncated,
     ...rest,
   }
@@ -498,6 +537,23 @@ export const SESSION_DOGOVOR: SessionDetail = {
       '2026-11-06T06:12:09.000Z',
       'Арендная плата вносится не позднее 5-го числа каждого месяца, следующего за расчётным [9f2a41c8]. Плата составляет 96 400 рублей в месяц и включает коммунальные услуги, кроме электроэнергии.\n\nЗа просрочку начисляется пеня 0,1 % от суммы задолженности за каждый день [3c7d90b2].',
       [dogovor1, dogovor2],
+      {
+        body: [
+          {
+            kind: 'text',
+            number: 0,
+            text: 'Арендная плата вносится не позднее 5-го числа каждого месяца, следующего за расчётным ',
+          },
+          { kind: 'citation', number: 1, text: '' },
+          {
+            kind: 'text',
+            number: 0,
+            text: '. Плата составляет 96 400 рублей в месяц и включает коммунальные услуги, кроме электроэнергии.\n\nЗа просрочку начисляется пеня 0,1 % от суммы задолженности за каждый день ',
+          },
+          { kind: 'citation', number: 2, text: '' },
+          { kind: 'text', number: 0, text: '.' },
+        ],
+      },
     ),
     question(3, '2026-11-06T07:04:00.000Z', 'А можно ли использовать помещение под склад?'),
     answer(
@@ -505,6 +561,17 @@ export const SESSION_DOGOVOR: SessionDetail = {
       '2026-11-06T07:04:07.000Z',
       'Помещение передаётся для размещения офиса. Использование под склад потребует письменного согласия Арендодателя [e41b6f07].',
       [dogovor3],
+      {
+        body: [
+          {
+            kind: 'text',
+            number: 0,
+            text: 'Помещение передаётся для размещения офиса. Использование под склад потребует письменного согласия Арендодателя ',
+          },
+          { kind: 'citation', number: 1, text: '' },
+          { kind: 'text', number: 0, text: '.' },
+        ],
+      },
     ),
     question(5, '2026-11-06T08:31:00.000Z', 'Когда заканчивается договор?'),
     answer(6, '2026-11-06T08:31:06.000Z', 'Договор действует до 31 января 2027 года.', [], {
@@ -544,6 +611,17 @@ export const SESSION_OTPUSK: SessionDetail = {
       '2026-11-05T13:20:05.000Z',
       'График отпусков утверждается не позднее чем за две недели до начала календарного года и обязателен для обеих сторон [2a8c5d31].',
       [otpusk1],
+      {
+        body: [
+          {
+            kind: 'text',
+            number: 0,
+            text: 'График отпусков утверждается не позднее чем за две недели до начала календарного года и обязателен для обеих сторон ',
+          },
+          { kind: 'citation', number: 1, text: '' },
+          { kind: 'text', number: 0, text: '.' },
+        ],
+      },
     ),
   ],
 }
@@ -589,10 +667,12 @@ export const JOBS: JobStatus[] = [
     processed: 7,
     total: 12,
     targets: ['uchet-2026.pdf', 'akt-sverki-q3.pdf'],
+    target_labels: ['uchet-2026.pdf', 'akt-sverki-q3.pdf'],
     created_at: '2026-11-06T09:31:00.000Z',
     started_at: '2026-11-06T09:31:04.000Z',
     finished_at: null,
     error: null,
+    error_code: '',
     failures: [],
     documents: [],
     retry_of: '',
@@ -611,11 +691,19 @@ export const JOBS: JobStatus[] = [
     processed: 3,
     total: 3,
     targets: ['soglashenie-3.pdf', 'rekvizity-2026.pdf', 'protokol-12.pdf'],
+    target_labels: ['soglashenie-3.pdf', 'rekvizity-2026.pdf', 'protokol-12.pdf'],
     created_at: '2026-11-06T08:02:00.000Z',
     started_at: '2026-11-06T08:02:01.000Z',
     finished_at: '2026-11-06T08:04:12.000Z',
     error: null,
-    failures: [{ error: 'Файл защищён паролем — не удалось открыть', target: 'protokol-12.pdf' }],
+    error_code: '',
+    failures: [
+      {
+        error: 'Файл защищён паролем — не удалось открыть',
+        error_code: 'password_protected',
+        target: 'protokol-12.pdf',
+      },
+    ],
     documents: [],
     retry_of: '',
     batch_action: '',
@@ -633,10 +721,12 @@ export const JOBS: JobStatus[] = [
     processed: 8,
     total: 8,
     targets: ['Корпус', 'default'],
+    target_labels: ['Корпус', 'default'],
     created_at: '2026-11-05T19:12:00.000Z',
     started_at: '2026-11-05T19:12:00.000Z',
     finished_at: '2026-11-05T19:18:40.000Z',
     error: null,
+    error_code: '',
     failures: [],
     documents: [],
     retry_of: '',
@@ -655,10 +745,12 @@ export const JOBS: JobStatus[] = [
     processed: 0,
     total: 1,
     targets: ['folder:/srv/documents'],
+    target_labels: ['documents'],
     created_at: '2026-11-04T10:00:00.000Z',
     started_at: '2026-11-04T10:00:01.000Z',
     finished_at: '2026-11-04T10:00:31.000Z',
     error: 'Нет доступа к каталогу: /srv/documents',
+    error_code: 'permanent',
     failures: [],
     documents: [],
     retry_of: '',
@@ -721,6 +813,7 @@ export const SEARCH_HITS: SearchHit[] = [
   {
     chunk_id: '9f2a41c8',
     document_id: 'doc-dogovor-2026',
+    file_label: 'arendnoe-14-2026.pdf',
     page_from: 1,
     page_to: 1,
     score: 0.87,
@@ -736,10 +829,13 @@ export const SEARCH_HITS: SearchHit[] = [
       '2.2. Арендная плата вносится не позднее 5-го числа каждого месяца, следующего за расчётным, на расчётный счёт Арендодателя. 2.3. При просрочке оплаты Арендатор уплачивает пеню в размере 0,1 % от суммы задолженности.',
     snippet_plain:
       '2.2. Арендная плата вносится не позднее 5-го числа каждого месяца, следующего за расчётным, на расчётный счёт Арендодателя. 2.3. При просрочке оплаты Арендатор уплачивает пеню в размере 0,1 % от суммы задолженности.',
+    highlight_terms: ['арендная', 'плата'],
+    snippet_highlights: [],
   },
   {
     chunk_id: '2a8c5d31',
     document_id: 'doc-otpuska',
+    file_label: 'pravila-otpuskov.pdf',
     page_from: 0,
     page_to: 0,
     score: 0.74,
@@ -755,10 +851,13 @@ export const SEARCH_HITS: SearchHit[] = [
       '1.3. График отпусков утверждается не позднее чем за две недели до начала календарного года и обязателен для обеих сторон.',
     snippet_plain:
       '1.3. График отпусков утверждается не позднее чем за две недели до начала календарного года и обязателен для обеих сторон.',
+    highlight_terms: ['график', 'отпусков'],
+    snippet_highlights: [],
   },
   {
     chunk_id: '5b02e7fa',
     document_id: 'doc-spravochnik-zakupki',
+    file_label: 'spravochnik-zakupki.pdf',
     page_from: 4,
     page_to: 4,
     score: 0.69,
@@ -774,6 +873,8 @@ export const SEARCH_HITS: SearchHit[] = [
       '4.2. Закупка на сумму до 600 000 рублей проводится без проведения тендера, по трём коммерческим предложениям, полученным от разных поставщиков.',
     snippet_plain:
       '4.2. Закупка на сумму до 600 000 рублей проводится без проведения тендера, по трём коммерческим предложениям, полученным от разных поставщиков.',
+    highlight_terms: ['закупка', 'тендера'],
+    snippet_highlights: [],
   },
 ]
 

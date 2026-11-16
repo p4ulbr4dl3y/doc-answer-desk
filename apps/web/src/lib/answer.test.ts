@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { answerAsText, layoutAnswer, legacyAnswer, piecesText } from './answer'
+import { answerAsText, layoutAnswer, piecesText, plainAnswer } from './answer'
 
 const CITATIONS = [{ chunk_id: '4766b8ab3a1fc81b' }, { chunk_id: 'abf02d3a5f0bc700' }]
 
@@ -71,33 +71,15 @@ describe('layoutAnswer', () => {
   })
 })
 
-describe('legacyAnswer', () => {
-  /**
-   * One compatibility branch, for dialogues recorded before the server laid the answer out.
-   * It is the only place in the client that still understands a `[chunk_id]` marker.
-   */
-  it('keeps the markers the server resolved and drops the ones it did not', () => {
-    const parsed = legacyAnswer('Первое [4766b8ab3a1fc81b]. Второе [deadbeef12].', CITATIONS)
-    expect(parsed.body).toEqual([{ text: 'Первое ' }, { cite: 1 }, { text: '. Второе.' }])
-    expect(parsed.unresolved).toBe(1)
+describe('plainAnswer', () => {
+  it('renders streaming prose as trimmed text pieces', () => {
+    const parsed = plainAnswer('  《Продавец》 **обязан** поставить товар.  ')
+    expect(parsed.body).toEqual([{ text: '«Продавец» обязан поставить товар.' }])
+    expect(parsed.unresolved).toBe(0)
   })
 
-  it('prints a dialogue with no markers as plain prose', () => {
-    expect(piecesText(legacyAnswer('Просто ответ.', CITATIONS).body)).toBe('Просто ответ.')
-  })
-
-  it('does not double the full stop a dropped marker stood between', () => {
-    // The model wrote an id nobody can open between the sentence and its full stop. The
-    // marker goes, and the sentence ends once — «2024 г..» is a typo this screen made.
-    const parsed = legacyAnswer('Срок аренды 3 года г.[deadbeef12].', [])
-    expect(piecesText(parsed.body)).toBe('Срок аренды 3 года г.')
-    expect(parsed.unresolved).toBe(1)
-  })
-
-  it('does not touch a mark that only opens the next sentence', () => {
-    // «…г.[hash]. Далее» loses the marker and keeps both marks: one ends, one starts.
-    const parsed = legacyAnswer('Срок 3 года [deadbeef12]. Далее тишина.', [])
-    expect(piecesText(parsed.body)).toBe('Срок 3 года. Далее тишина.')
+  it('returns an empty body for blank streaming text', () => {
+    expect(plainAnswer('   ').body).toEqual([])
   })
 })
 

@@ -28,6 +28,7 @@ function page(
     namespace: 'n',
     documents,
     total: documents.length,
+    total_pages: documents.reduce((acc, doc) => acc + doc.pages, 0),
     next_after: null,
     facets: { origins: facets.origins ?? [], attrs: facets.attrs ?? [] },
   }

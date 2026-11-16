@@ -5,7 +5,7 @@ import type { PageBlock } from '@/api/types'
 import { BLOCK_TYPE_WORD } from '@/lib/corrections'
 import { blockHead, blockReads } from '@/lib/document'
 import { plural } from '@/lib/format'
-import { hasHeaderRow, pageTable } from '@/lib/page-table'
+import { hasHeaderRow, pageTable, tableMeta } from '@/lib/page-table'
 import { tooltipPosition } from '@/lib/popover'
 
 import { BlockReading } from './BlockReading'
@@ -62,10 +62,11 @@ export function BlockTooltip({ block, at }: { block: PageBlock; at: { x: number;
   // it wraps them into a word per line.
   const table = block.type === 'table' ? block.tables?.[0] : undefined
   const rows = table ? pageTable(table) : []
+  const meta = table ? tableMeta(table) : undefined
   // A parsed table always keeps one non-empty row; an empty grid is a table the parser did
   // not split, and it is drawn as text like any other block (ADR-0112).
   const grid = rows.length > 0
-  const body = grid && hasHeaderRow(rows) ? rows.length - 1 : rows.length
+  const body = grid && (meta?.hasHeader ?? hasHeaderRow(rows)) ? rows.length - 1 : rows.length
   const columns = rows.reduce((widest, row) => Math.max(widest, row.cells.length), 0)
 
   return createPortal(
@@ -92,7 +93,7 @@ export function BlockTooltip({ block, at }: { block: PageBlock; at: { x: number;
         ) : null}
       </div>
       {grid ? (
-        <TablePreview rows={rows} className="text-small" />
+        <TablePreview rows={rows} meta={meta} className="text-small" />
       ) : (
         <BlockReading
           text={blockReads(block)}

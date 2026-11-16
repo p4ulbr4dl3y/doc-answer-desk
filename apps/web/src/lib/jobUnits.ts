@@ -1,5 +1,5 @@
 import type { components } from '@/api/schema'
-import type { JobStatus } from '@/api/types'
+import type { JobErrorCode, JobStatus } from '@/api/types'
 
 import { JOB_FAILURE } from './format'
 
@@ -90,19 +90,39 @@ const KNOWN: readonly [pattern: RegExp, text: string][] = [
   [/^interrupted \d+ times/i, 'Чтение несколько раз прерывалось. Нажмите «Повторить».'],
 ]
 
+const ERROR_CODE_TEXT: Partial<Record<Exclude<JobErrorCode, ''>, string>> = {
+  password_protected: 'Файл защищён паролем. Снимите защиту и загрузите его снова.',
+  unsupported_format:
+    'Этот формат не читается. Сохраните файл как PDF или изображение и загрузите снова.',
+  empty_document: 'В файле нет страниц. Проверьте, что он открывается.',
+  too_large: 'Файл больше, чем можно прочитать за раз. Разделите его на части и загрузите их.',
+  not_found: 'Файла больше нет на месте. Добавьте его заново.',
+  interrupted: 'Чтение несколько раз прерывалось. Нажмите «Повторить».',
+  transient: 'Сервис распознавания не ответил. Файл в порядке — нажмите «Повторить» чуть позже.',
+  permanent:
+    'Файл не удалось прочитать, и повтор не поможет. Проверьте, что он открывается, и загрузите заново.',
+  internal: 'Внутренняя ошибка. Нажмите «Повторить»; если повторится — сообщите администратору.',
+}
+
 /**
  * A failed file, in the words of someone who has to decide what to do with it.
  *
- * The error class is the contract (ADR-0037): transient means "the same file, later",
- * permanent means "this file, as it is, will not be read". Inside a permanent failure a
- * few causes have an action of their own; anything else keeps the pipeline's line under
- * the sentence, so nothing is hidden behind a polite phrase. A line the server already
- * wrote for a person is printed as it is.
+ * Prefers server-classified `error_code`, falling back to pattern/prefix matching when an
+ * older record omits it. A Russian message written by the server is shown verbatim.
  */
-export function unitFailure(error: string | null | undefined): UnitFailure {
+export function unitFailure(
+  error: string | null | undefined,
+  errorCode?: JobErrorCode,
+): UnitFailure {
   const line = (error ?? '').trim()
-  if (!line) return { text: JOB_FAILURE, raw: null }
   if (/^[А-ЯЁ]/.test(line)) return { text: line, raw: null }
+  if (errorCode && errorCode !== 'unknown') {
+    const mapped = ERROR_CODE_TEXT[errorCode]
+    if (mapped) {
+      return { text: mapped, raw: errorCode === 'transient' ? null : line || null }
+    }
+  }
+  if (!line) return { text: JOB_FAILURE, raw: null }
   const known = KNOWN.find(([pattern]) => pattern.test(line))
   if (known) return { text: known[1], raw: line }
   const kind = line.split(':', 1)[0]?.trim()

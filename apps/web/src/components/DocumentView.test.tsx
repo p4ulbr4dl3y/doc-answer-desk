@@ -1,22 +1,13 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '@/api/client'
-import { ApiError } from '@/lib/errors'
 import type { Block } from '@/lib/document'
 
 import { DocumentView } from './DocumentView'
 import type { PageScan } from './DocumentView'
-
-function withQuery() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  )
-}
 
 const SCAN: PageScan = {
   documentId: 'doc-1',
@@ -146,25 +137,22 @@ describe('DocumentView', () => {
     expect(screen.queryByText('Примечание')).not.toBeInTheDocument()
   })
 
-  it('offers no scan switch on a page that was added as text', async () => {
-    vi.spyOn(api, 'pageImage').mockRejectedValue(
-      new ApiError('Скана нет', { code: 'source_gone', status: 410 }),
-    )
+  it('offers no scan switch on a page that was added as text', () => {
+    const pageImage = vi.spyOn(api, 'pageImage')
 
-    render(<DocumentView blocks={BLOCKS} query="" scan={SCAN} />, { wrapper: withQuery() })
+    render(<DocumentView blocks={BLOCKS} query="" scan={{ ...SCAN, hasScan: false }} />)
 
-    // The text is the page; a switch that only says "нет скана" is not offered at all.
+    // The text is the page; a switch that only says "нет скана" is not offered at all,
+    // and no image probe is made when the server reports hasScan=false.
     expect(screen.getByText('Оплата в течение 30 календарных дней')).toBeInTheDocument()
-    await waitFor(() => expect(api.pageImage).toHaveBeenCalled())
+    expect(pageImage).not.toHaveBeenCalled()
     expect(screen.queryByRole('group', { name: 'Как показать страницу' })).not.toBeInTheDocument()
   })
 
-  it('keeps the switch when the page has a scan', async () => {
-    vi.spyOn(api, 'pageImage').mockResolvedValue(new Blob())
+  it('keeps the switch when the page has a scan', () => {
+    render(<DocumentView blocks={BLOCKS} query="" scan={{ ...SCAN, hasScan: true }} />)
 
-    render(<DocumentView blocks={BLOCKS} query="" scan={SCAN} />, { wrapper: withQuery() })
-
-    expect(await screen.findByRole('group', { name: 'Как показать страницу' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Как показать страницу' })).toBeInTheDocument()
   })
 })
 

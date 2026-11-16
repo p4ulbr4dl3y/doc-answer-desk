@@ -22,6 +22,7 @@ from .model import (
     IngestKind,
     Job,
     JobDomain,
+    JobErrorCode,
     JobKind,
     JobNotCancellable,
     JobNotRetryable,
@@ -33,6 +34,7 @@ from .model import (
     JobUnitNotFound,
     TurnRunning,
     UnitState,
+    classify_job_error,
 )
 from .registry import (
     MAX_ATTEMPTS,
@@ -59,6 +61,7 @@ __all__ = [
     "IngestKind",
     "Job",
     "JobDomain",
+    "JobErrorCode",
     "JobKind",
     "JobLedger",
     "JobNotCancellable",
@@ -75,6 +78,7 @@ __all__ = [
     "TurnWatch",
     "UnitState",
     "UnitView",
+    "classify_job_error",
     "open_jobs_ledger",
     "unit_views",
 ]

@@ -33,6 +33,13 @@ const SESSION = {
       seq: 2,
       role: 'assistant',
       text: 'Оплата - 30 дней [1], акт подписан [2].',
+      body: [
+        { kind: 'text', number: 0, text: 'Оплата - 30 дней ' },
+        { kind: 'citation', number: 1, text: '' },
+        { kind: 'text', number: 0, text: ', акт подписан ' },
+        { kind: 'citation', number: 2, text: '' },
+        { kind: 'text', number: 0, text: '.' },
+      ],
       ts: '2026-11-01T08:00:01Z',
       citations: [
         {

@@ -1,30 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
 
+import { useDocumentFindQuery } from '@/api/queries'
 import type { Block } from '@/lib/document'
 import { findMatches } from '@/lib/find'
 
 /**
  * Find in the text: one query, one hit at a time, and the marks the browser already drew.
- *
- * The hit the counter is counting is the one the reader is being sent to, so it is the one
- * that must not look like the other hundred: the rest stay a soft wash and the current one
- * takes the full marker. It is set on the DOM because the search already walks the marks by
- * position — the ordinal is the DOM's, not a second index kept in parallel.
+ * Queries `/v1/documents/{id}/find` when `documentId` is given so windowed views and full
+ * documents both benefit from server match resolution.
  */
-export function useDocumentFind(
-  blocks: Block[],
-  /**
-   * Whether the whole document is on screen. A window of two pages out of a hundred answers
-   * the count about the window, so the count has to say so: «3 из 3 на этих страницах» is a
-   * fact, «3 из 3» over a document of a hundred pages is a lie the reader can check by
-   * scrolling.
-   */
-  windowed = false,
-) {
+export function useDocumentFind(blocks: Block[], windowed = false, documentId = '') {
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [hit, setHit] = useState(0)
-  const hits = useMemo(() => findMatches(blocks, query).length, [blocks, query])
+  const localHits = useMemo(() => findMatches(blocks, query).length, [blocks, query])
+  const serverFind = useDocumentFindQuery(documentId, query, searchOpen && Boolean(documentId))
+  const hits = !windowed ? (serverFind.data?.total ?? localHits) : localHits
 
   useEffect(() => {
     if (!searchOpen) return
@@ -66,6 +57,8 @@ export function useDocumentFind(
     query,
     setQuery,
     hits,
+    serverMatches: serverFind.data?.matches ?? [],
+    serverTotal: serverFind.data?.total,
     hit,
     setHit,
     searchOpen,

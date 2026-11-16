@@ -48,8 +48,8 @@ async def documents(
     after: Annotated[str | None, Parameter(max_length=128)] = None,
     q: Annotated[str | None, Parameter(max_length=MAX_CORPUS_QUERY_CHARS)] = None,
     sort: Annotated[
-        Literal["id", "title", "pages", "chunks", "added"],
-        Parameter(description="`added` is newest first, by `added_at`."),
+        Literal["id", "title", "pages", "chunks", "added", "relevance"],
+        Parameter(description="`added` is newest first; `relevance` ranks matches against `q`."),
     ] = "id",
     # The tokens are listed from `ORIGIN_TOKENS`, so the schema and the server agree by
     # construction; the values themselves are checked in the use case, where the
@@ -89,6 +89,7 @@ async def documents(
             namespace=state.service.namespace,
             documents=rows,
             total=len(rows),
+            total_pages=sum(row.pages for row in rows),
             facets=DocumentFacets(),
         )
     wanted = tuple(parse_attr_pair(raw) for raw in attrs)
@@ -105,6 +106,7 @@ async def documents(
         namespace=page.namespace,
         documents=page.documents,
         total=page.total,
+        total_pages=page.total_pages,
         next_after=page.next_after,
         facets=page.facets,
     )

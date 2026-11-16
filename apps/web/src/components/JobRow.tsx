@@ -15,6 +15,7 @@ import {
   jobResultLabel,
   jobStageLabel,
   jobStateLabel,
+  jobTargetLabels,
   pageLabel,
 } from '@/lib/format'
 import { etaLabel, isRetryable, isRunning, jobKindNote, jobTone } from '@/lib/jobs'
@@ -55,6 +56,7 @@ export function JobRow({
   files,
 }: JobRowProps) {
   const panel = useId()
+  const targetLabels = jobTargetLabels(job)
   const running = isRunning(job)
   const stageNote = running && job.stage ? jobStageLabel(job.stage) : ''
   const percent =
@@ -108,10 +110,10 @@ export function JobRow({
                 className={`mt-0.5 flex min-w-0 items-baseline gap-1.5 text-caption text-ink-soft ${
                   job.kind === 'batch' ? 'font-sans' : 'font-mono'
                 }`}
-                title={job.targets.map(fileLabel).join(', ')}
+                title={targetLabels.join(', ')}
               >
-                <span className="truncate" title={job.targets.map(fileLabel).join(', ')}>
-                  {job.targets.map(fileLabel).slice(0, 3).join(', ')}
+                <span className="truncate" title={targetLabels.join(', ')}>
+                  {targetLabels.slice(0, 3).join(', ')}
                 </span>
                 {job.targets.length > 3 ? (
                   <span className="shrink-0 font-mono text-ink-faint">
@@ -246,7 +248,7 @@ function JobDetail({ job, files }: { job: JobStatus; files?: JobFileActions }) {
                   fileLabel(f.target) === fileLabel(target) ||
                   (docId && f.target === docId),
               )
-              const label = fileLabel(target)
+              const label = job.target_labels?.[idx] || fileLabel(target)
               return (
                 <li
                   key={target}
@@ -271,7 +273,11 @@ function JobDetail({ job, files }: { job: JobStatus; files?: JobFileActions }) {
                   )}
                   {failed ? (
                     <span className="text-caption font-sans text-rust">
-                      · {jobFailure(failed.error || job.error || '')}
+                      ·{' '}
+                      {jobFailure(
+                        failed.error || job.error || '',
+                        failed.error_code || job.error_code,
+                      )}
                     </span>
                   ) : null}
                 </li>
@@ -293,8 +299,8 @@ function JobDetail({ job, files }: { job: JobStatus; files?: JobFileActions }) {
               {/* One cause, one place: the sentence is the account, and the plugin's own
                   line appears under it only when the sentence could not say more than
                   "it failed". */}
-              <p className="text-rust">{jobFailure(job.error)}</p>
-              {jobFailure(job.error) === JOB_FAILURE ? (
+              <p className="text-rust">{jobFailure(job.error, job.error_code)}</p>
+              {jobFailure(job.error, job.error_code) === JOB_FAILURE ? (
                 <p className="break-all font-mono text-caption text-ink-faint">{job.error}</p>
               ) : null}
             </dd>
@@ -315,8 +321,10 @@ function JobDetail({ job, files }: { job: JobStatus; files?: JobFileActions }) {
               <ul className="space-y-0.5">
                 {job.failures.map((failure) => {
                   const specific =
-                    failure.error && jobFailure(failure.error) !== jobFailure(job.error || '')
-                      ? jobFailure(failure.error)
+                    (failure.error || failure.error_code) &&
+                    jobFailure(failure.error, failure.error_code) !==
+                      jobFailure(job.error || '', job.error_code)
+                      ? jobFailure(failure.error, failure.error_code)
                       : null
                   return (
                     <li

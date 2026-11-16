@@ -1033,7 +1033,13 @@ def test_one_broken_file_makes_a_job_partial_not_failed(tmp_path: Path) -> None:
     assert status["processed"] == 2
     assert status["total"] == 2
     assert [report["source"] for report in status["documents"]] == ["act.txt"]
-    assert status["failures"] == [{"target": "bad.txt", "error": "PermanentError: scan is corrupt"}]
+    assert status["failures"] == [
+        {
+            "target": "bad.txt",
+            "error": "PermanentError: scan is corrupt",
+            "error_code": "permanent",
+        }
+    ]
 
 
 def test_a_retry_is_a_new_job_over_only_unfinished_units(tmp_path: Path) -> None:
@@ -1121,9 +1127,12 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
         "score",
         "score_kind",
         "source",
+        "file_label",
         "snippet",
         "text_plain",
         "snippet_plain",
+        "snippet_highlights",
+        "highlight_terms",
         # The blocks the window was cut from: the row opens the page on its passage,
         # the way a citation does (ADR-0096).
         "block_ids",
@@ -1164,6 +1173,12 @@ def test_search_hit_carries_the_table_row_it_matched(tmp_path: Path) -> None:
         "rows": [["Аренда", "120 000"], ["Долг", "307"]],
         "index": 0,
         "total": 2,
+        "has_header": True,
+        "total_rows": [],
+        "column_aligns": ["left", "right"],
+        "column_kinds": ["hug", "hug"],
+        "slack_column": 0,
+        "numeric_cells": [[False, False], [False, True], [False, True]],
     }
 
 
@@ -2545,3 +2560,32 @@ def test_batch_untag_and_delete(tmp_path: Path) -> None:
                 )
             else:
                 assert all(d["document_id"] != document_id for d in documents)
+
+
+def test_document_find_outline_and_relevance_sort_routes(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        listed = client.get("/v1/documents", params={"q": "act", "sort": "relevance"})
+        assert listed.status_code == 200
+        body = listed.json()
+        assert body["total"] >= 1
+        assert body["total_pages"] >= 1
+        doc_id = body["documents"][0]["document_id"]
+
+        pages = client.get(
+            f"/v1/documents/{doc_id}/pages",
+            params={"page_from": 0, "page_to": 0, "include_markup": False, "include_outline": True},
+        )
+        assert pages.status_code == 200
+        pages_json = pages.json()
+        assert pages_json["has_scan"] is False
+        assert "outline" in pages_json
+        assert pages_json["pages"][0]["blocks"][0]["text"] == ""
+        assert pages_json["pages"][0]["blocks"][0]["text_plain"]
+
+        found = client.get(f"/v1/documents/{doc_id}/find", params={"q": "акт"})
+        assert found.status_code == 200
+        find_json = found.json()
+        assert find_json["total"] >= 1
+        assert find_json["matches"]
+        assert find_json["terms"]

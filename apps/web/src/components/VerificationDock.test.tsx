@@ -27,14 +27,25 @@ function citation(overrides: Partial<Citation> = {}): Citation {
   return {
     chunk_id: 'chunk-1',
     document_id: 'doc-1',
+    document_title: 'КОНСТИТУЦИЯ РОССИЙСКОЙ ФЕДЕРАЦИИ',
+    file_label: '',
+    page_count: 20,
     page_from: 4,
     page_to: 6,
+    claim: '',
     snippet:
+      'Общественные объединения равны перед законом. Никто не может быть принуждён к вступлению в какое-либо объединение.',
+    snippet_plain:
       'Общественные объединения равны перед законом. Никто не может быть принуждён к вступлению в какое-либо объединение.',
     source: 'upload',
     block_ids: [],
+    evidence_empty: false,
+    evidence_spans: [],
+    evidence_terms: [],
+    evidence_trivial: false,
+    highlight_terms: [],
     ...overrides,
-  } as Citation
+  }
 }
 
 const DOCUMENTS = new Map<string, DocumentRef>([
@@ -309,16 +320,6 @@ describe('VerificationDock with a fragment cut from plain text', () => {
     expect(lines[0]).toContain('Период')
     expect(lines[1]).toContain('Январь 2026')
     expect(lines[2]).toContain('Февраль 2026')
-  })
-
-  it('still renders a citation recorded before the field existed', () => {
-    // An old dialogue carries markup in `snippet` and nothing in `snippet_plain`: the dock
-    // keeps the compatibility path, and the reader still gets the words, not the `<td>`.
-    const old = citation({ snippet: '<table><tr><td>Долг</td><td>307</td></tr></table>' })
-    dock({ open: [old], activeKey: citationKey(old) })
-
-    expect(screen.getByRole('blockquote', { hidden: true }).textContent).toContain('307')
-    expect(screen.getByRole('blockquote', { hidden: true }).textContent).not.toContain('<td')
   })
 
   it('draws the window as a grid when the citation carries table rows', () => {

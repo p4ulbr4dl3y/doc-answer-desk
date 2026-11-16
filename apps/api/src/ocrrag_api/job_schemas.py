@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ocrrag_services import IngestReport
-from ocrrag_services.jobs import IngestKind, JobState, UnitState
+from ocrrag_services.jobs import IngestKind, JobErrorCode, JobState, UnitState
 
 from .schemas import ApiModel, Title
 
@@ -18,6 +18,7 @@ class JobFailure(ApiModel):
 
     target: str
     error: str
+    error_code: JobErrorCode = JobErrorCode.none
 
 
 class JobUnitStatus(ApiModel):
@@ -32,6 +33,7 @@ class JobUnitStatus(ApiModel):
     title: str = ""
     state: UnitState
     error: str | None = None
+    error_code: JobErrorCode = JobErrorCode.none
     document_id: str = ""
     attempts: int = 0
 
@@ -49,12 +51,14 @@ class JobStatus(ApiModel):
     # `ask` is not a value here: a turn is not a queue entry (ADR-0121).
     kind: IngestKind
     targets: tuple[str, ...] = ()
+    target_labels: tuple[str, ...] = ()
     current: str = ""
     # What the pipeline is doing with `current`; a client translates the tokens into words.
     stage: str = ""
     total: int | None
     processed: int
     error: str | None = None
+    error_code: JobErrorCode = JobErrorCode.none
     # A retry names the failed parent; empty for a job the client submitted directly.
     retry_of: str = ""
     failures: tuple[JobFailure, ...] = ()

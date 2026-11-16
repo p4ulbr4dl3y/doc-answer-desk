@@ -6,13 +6,14 @@ without importing each other. Nothing here touches disk or schedules work.
 
 from __future__ import annotations
 
+import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final
 
-from ocrrag_core import PermanentError
+from ocrrag_core import OcrRagError, PermanentError, TransientError, file_label
 
 from ..principal import Principal
 from ..views import IngestReport
@@ -196,6 +197,83 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+class JobErrorCode(StrEnum):
+    """Structured failure category so UIs need not parse raw English exception strings."""
+
+    none = ""
+    password_protected = "password_protected"
+    unsupported_format = "unsupported_format"
+    empty_document = "empty_document"
+    too_large = "too_large"
+    not_found = "not_found"
+    interrupted = "interrupted"
+    transient = "transient"
+    permanent = "permanent"
+    internal = "internal"
+    unknown = "unknown"
+
+
+_PASSWORD_RE: Final = re.compile(r"password|encrypted", re.IGNORECASE)
+_UNSUPPORTED_RE: Final = re.compile(
+    r"unsupported|not supported|media type|unknown format", re.IGNORECASE
+)
+_EMPTY_RE: Final = re.compile(r"no pages|is empty|empty (?:file|document)", re.IGNORECASE)
+_TOO_LARGE_RE: Final = re.compile(r"too large|too many pages|exceeds", re.IGNORECASE)
+_NOT_FOUND_RE: Final = re.compile(
+    r"not found|no such file|is gone|файл больше не хранится", re.IGNORECASE
+)
+_INTERRUPTED_RE: Final = re.compile(r"^interrupted(?: \d+ times)?", re.IGNORECASE)
+
+
+def _match_error_message(message: str) -> JobErrorCode | None:
+    if _PASSWORD_RE.search(message):
+        return JobErrorCode.password_protected
+    if _UNSUPPORTED_RE.search(message):
+        return JobErrorCode.unsupported_format
+    if _EMPTY_RE.search(message):
+        return JobErrorCode.empty_document
+    if _TOO_LARGE_RE.search(message):
+        return JobErrorCode.too_large
+    if _NOT_FOUND_RE.search(message):
+        return JobErrorCode.not_found
+    if _INTERRUPTED_RE.search(message):
+        return JobErrorCode.interrupted
+    return None
+
+
+def classify_job_error(
+    error: str | None = None, *, exc: BaseException | None = None
+) -> JobErrorCode:
+    """Map a Python exception or persisted error text onto a closed `JobErrorCode`."""
+    if exc is not None:
+        matched = _match_error_message(str(exc))
+        if matched is not None:
+            return matched
+        if isinstance(exc, TransientError):
+            return JobErrorCode.transient
+        if isinstance(exc, PermanentError):
+            return JobErrorCode.permanent
+        if type(exc).__name__ == "DocumentNotFound":
+            return JobErrorCode.not_found
+        if isinstance(exc, OcrRagError):
+            return JobErrorCode.unknown
+        return JobErrorCode.internal
+    line = (error or "").strip()
+    if not line:
+        return JobErrorCode.none
+    matched = _match_error_message(line)
+    if matched is not None:
+        return matched
+    kind = line.split(":", 1)[0].strip()
+    if kind == "TransientError":
+        return JobErrorCode.transient
+    if kind == "PermanentError":
+        return JobErrorCode.permanent
+    if line.startswith("internal error"):
+        return JobErrorCode.internal
+    return JobErrorCode.unknown
+
+
 def _describe(exc: BaseException) -> str:
     """A failure belongs to the job, so keep the type that tells a client how to react."""
     return f"{type(exc).__name__}: {exc}"
@@ -222,6 +300,7 @@ class JobUnit:
     state: UnitState = UnitState.pending
     attempts: int = 0
     error: str | None = None
+    error_code: JobErrorCode = JobErrorCode.none
     document_id: str = ""
 
 
@@ -285,6 +364,7 @@ class Job:
     # submitted with, and an empty one means "the file name after all".
     title_requested: dict[str, str] = field(default_factory=dict)
     error: str | None = None
+    error_code: JobErrorCode = JobErrorCode.none
     created_at: datetime = field(default_factory=_now)
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -355,6 +435,11 @@ class Job:
         return ()
 
     @property
+    def target_labels(self) -> tuple[str, ...]:
+        """Display-safe file labels for `targets`, computed once via `ocrrag_core.file_label`."""
+        return tuple(label for label in (file_label(item) for item in self.targets) if label)
+
+    @property
     def failures(self) -> tuple[JobUnit, ...]:
         return tuple(unit for unit in self.units if unit.state is UnitState.failed)
 
@@ -368,13 +453,19 @@ def _refresh_progress(job: Job) -> None:
     job.processed = sum(1 for unit in job.units if unit.state in (UnitState.done, UnitState.failed))
 
 
-def _fail_running(job: Job, error: str, *, pending: bool = False) -> None:
+def _fail_running(
+    job: Job, error: str, *, pending: bool = False, error_code: JobErrorCode | None = None
+) -> None:
     """A systemic failure belongs to the unit in flight; giving up also fails pending."""
     states = (UnitState.running, UnitState.pending) if pending else (UnitState.running,)
     for unit in job.units:
         if unit.state in states:
             unit.state = UnitState.failed
             unit.error = unit.error or error
+            if not unit.error_code:
+                unit.error_code = (
+                    error_code if error_code is not None else classify_job_error(unit.error)
+                )
     _refresh_progress(job)
 
 

@@ -86,8 +86,8 @@ export function isTotalRow(cells: readonly { text: string }[]): boolean {
  * is a matter for a correction, and a correction has its own screen (ADR-0106). What the row
  * says here is that the table ends and adds up.
  */
-export function totalClass(base: string, text: string): string {
-  return `${numericClass(base, text)} border-t-2 border-rule font-medium`
+export function totalClass(base: string, text: string, numeric?: boolean): string {
+  return `${numericClass(base, text, numeric)} border-t-2 border-rule font-medium`
 }
 
 /** The caption a table is announced by: its columns, or an honest "no headings". */
@@ -135,7 +135,7 @@ export function fragmentNote({
 }
 
 /** Right-aligned and tabular for a value, plain for prose. */
-export function numericClass(base: string, text: string): string {
-  if (!isNumericCell(text)) return base
+export function numericClass(base: string, text: string, numeric?: boolean): string {
+  if (!(numeric ?? isNumericCell(text))) return base
   return `${base} text-right tabular-nums${FIXED_DECIMALS.test(text.trim()) ? ' whitespace-nowrap' : ''}`
 }

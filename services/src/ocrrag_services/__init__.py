@@ -38,9 +38,10 @@ from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
 from .feedback import FeedbackContext, FeedbackPage, FeedbackRecord, FeedbackRequest
 from .journal import delete_session, page_sessions, read_session, rename_session
 from .models import PageImage, ServiceModel, SourceBytes
-from .page_views import PageReading
+from .page_views import OutlineEntry, PageReading
+from .policy import CorpusSort
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
-from .search_views import SearchHit
+from .search_views import DocumentFindMatch, DocumentFindResult, SearchHit, TableRowView, TextSpan
 from .service import (
     DEFAULT_PAGE_MAX_SIDE,
     DEFAULT_SEARCH_K,
@@ -91,7 +92,16 @@ from .service import (
     StageInfo,
     TableView,
 )
-from .session_views import AgentStepView, SessionMessage
+from .session_views import (
+    AgentStepView,
+    AnswerView,
+    CitationView,
+    SessionMessage,
+    SessionMessageView,
+    present_answer,
+    present_citation,
+    present_message,
+)
 from .sessions import (
     DEFAULT_PAGE_SIZE,
     DEFAULT_SESSIONS_ROOT,
@@ -141,16 +151,21 @@ __all__ = [
     "TITLE_CHARS",
     "UPLOAD_URI_PREFIX",
     "AgentStepView",
+    "AnswerView",
     "AssistantMessage",
     "AttrFacet",
     "BlobStore",
     "BlockView",
     "CellView",
     "ChatService",
+    "CitationView",
+    "CorpusSort",
     "DeleteReport",
     "DocumentChunk",
     "DocumentChunks",
     "DocumentFacets",
+    "DocumentFindMatch",
+    "DocumentFindResult",
     "DocumentInfo",
     "DocumentNotFound",
     "DocumentPage",
@@ -168,6 +183,7 @@ __all__ = [
     "LayoutNotFound",
     "LayoutStore",
     "OriginFacet",
+    "OutlineEntry",
     "PageCache",
     "PageImage",
     "PageLayout",
@@ -189,6 +205,7 @@ __all__ = [
     "SessionError",
     "SessionInfo",
     "SessionMessage",
+    "SessionMessageView",
     "SessionNotFound",
     "SessionPage",
     "SourceBytes",
@@ -198,7 +215,9 @@ __all__ = [
     "SourcesView",
     "StageInfo",
     "StagedUpload",
+    "TableRowView",
     "TableView",
+    "TextSpan",
     "TurnReplay",
     "Unauthenticated",
     "UploadStore",
@@ -209,6 +228,9 @@ __all__ = [
     "media_type_for",
     "page_sessions",
     "parse_attr_pair",
+    "present_answer",
+    "present_citation",
+    "present_message",
     "read_raw",
     "read_session",
     "rename_session",

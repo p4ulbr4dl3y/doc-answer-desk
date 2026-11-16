@@ -46,6 +46,7 @@ from .routes.keys import (
 )
 from .routes.pages import (
     delete_page_layout,
+    document_find,
     document_page_image,
     document_pages,
     document_raw,
@@ -109,6 +110,7 @@ ROUTE_GROUPS: Final[tuple[RouteGroup, ...]] = (
         "pages",
         (
             document_pages,
+            document_find,
             document_review,
             page_layout,
             put_page_layout,

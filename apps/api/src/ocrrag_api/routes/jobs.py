@@ -19,6 +19,7 @@ from ocrrag_services.jobs import (
     JobKind,
     JobRegistry,
     UnitState,
+    classify_job_error,
     unit_views,
 )
 
@@ -131,6 +132,7 @@ def _job_status(job: Job) -> JobStatus:
             title=unit.title,
             state=unit.state,
             error=unit.error,
+            error_code=unit.error_code,
             document_id=unit.document_id,
             attempts=unit.attempts,
         )
@@ -144,6 +146,7 @@ def _job_status(job: Job) -> JobStatus:
         state=job.state,
         kind=kind,
         targets=job.targets,
+        target_labels=job.target_labels,
         current=job.current,
         stage=job.stage,
         total=len(kept) if units else job.total,
@@ -154,9 +157,15 @@ def _job_status(job: Job) -> JobStatus:
         ),
         units=units,
         error=job.error,
+        error_code=job.error_code or classify_job_error(job.error),
         retry_of=job.retry_of,
         failures=tuple(
-            JobFailure(target=unit.label, error=unit.error or "failed") for unit in job.failures
+            JobFailure(
+                target=unit.label,
+                error=unit.error or "failed",
+                error_code=unit.error_code or classify_job_error(unit.error),
+            )
+            for unit in job.failures
         ),
         created_at=job.created_at,
         started_at=job.started_at,

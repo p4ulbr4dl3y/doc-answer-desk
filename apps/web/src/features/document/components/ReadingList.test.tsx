@@ -24,6 +24,8 @@ const PAGE: Page = {
   blocks: [
     {
       block_id: 'b1',
+      kind: 'paragraph',
+      tight: false,
       type: 'text',
       bbox: [0.1, 0.1, 0.9, 0.9],
       text: 'Текст первой страницы',

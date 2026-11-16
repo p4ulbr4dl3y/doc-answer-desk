@@ -107,7 +107,7 @@ export function OutlinePanel({
               <OutlineRow
                 item={item}
                 current={item.id === current}
-                gap={breakSize > 0 && item.size >= breakSize}
+                gap={item.level === 1 || (breakSize > 0 && item.size >= breakSize)}
                 panel
                 onClick={() => onJump(item.id)}
               />
@@ -209,7 +209,7 @@ export function OutlineRail({
               aria-current={item.id === current ? 'true' : undefined}
               className={`${OUTLINE_ROW} ${OUTLINE_ROW_RAIL} border-transparent ${
                 item.id === current ? 'border-marker font-medium text-ink' : OUTLINE_ROW_IDLE
-              } ${breakSize > 0 && item.size >= breakSize ? OUTLINE_GAP : ''}`}
+              } ${item.level === 1 || (breakSize > 0 && item.size >= breakSize) ? OUTLINE_GAP : ''}`}
             >
               <span className="line-clamp-2 min-w-0 flex-1" title={item.text}>
                 {item.text}

@@ -10,9 +10,15 @@ import type { Page, PageTable } from '@/api/types'
 
 import { bboxFraction, type FractionRect } from './bbox'
 import { foldYo, foldYoInPlace, wordStem } from './match'
-import { hasHeaderRow, pageTable, type TableRow } from './page-table'
+import {
+  hasHeaderRow,
+  pageTable,
+  tableMeta,
+  type TableLayoutMeta,
+  type TableRow,
+} from './page-table'
 
-export type { TableCell, TableRow } from './page-table'
+export type { TableCell, TableLayoutMeta, TableRow } from './page-table'
 
 export type Block = (
   | { kind: 'heading'; text: string }
@@ -20,7 +26,7 @@ export type Block = (
   | { kind: 'code'; text: string }
   /** A footnote: the page's own remark, which can be longer than the page it annotates. */
   | { kind: 'note'; text: string }
-  | { kind: 'table'; rows: TableRow[] }
+  | { kind: 'table'; rows: TableRow[]; tableMeta?: TableLayoutMeta }
 ) & {
   /** The OCR's own id: an anchor for the outline, never shown to the reader. */
   id?: string
@@ -119,12 +125,18 @@ export function pageBlocks(page: Page): Block[] {
   let last: FractionRect | null = null
   let lastKind: Block['kind'] | undefined
   for (const block of page.blocks) {
-    if (DECORATION.has(block.type)) continue
+    if (block.kind === 'decoration' || DECORATION.has(block.type)) continue
     if (block.tables.length > 0) {
       for (const table of block.tables) {
         const rows = pageTable(table)
         if (rows.length > 0) {
-          blocks.push({ kind: 'table', rows, id: block.block_id })
+          const meta = tableMeta(table)
+          blocks.push({
+            kind: 'table',
+            rows,
+            id: block.block_id,
+            ...(meta ? { tableMeta: meta } : {}),
+          })
           last = null
           lastKind = 'table'
         }
@@ -139,20 +151,20 @@ export function pageBlocks(page: Page): Block[] {
       lastKind = 'code'
       continue
     }
-    // `text_plain` is the field the server fills. A server that does not send it yet is the
-    // only reason to fall back, and then a tag is still not a word: the fallback drops tags
-    // and everything else (a row's cells, an entity) waits for the field.
     const text = blockText(block.text_plain || block.text.replace(/<[^>]*>/g, ' '))
     if (!text) continue
     const kind =
-      block.type === 'title'
+      block.kind === 'heading' || block.type === 'title'
         ? 'heading'
-        : block.type === 'footnote' || block.type === 'figure'
+        : block.kind === 'note' || block.type === 'footnote' || block.type === 'figure'
           ? 'note'
-          : 'paragraph'
+          : block.kind === 'code'
+            ? 'code'
+            : 'paragraph'
     const rect = bboxFraction(block.bbox, page)
     const tight =
-      kind === 'paragraph' && lastKind === 'paragraph' && rect !== null && isNextLine(last, rect)
+      block.tight ||
+      (kind === 'paragraph' && lastKind === 'paragraph' && rect !== null && isNextLine(last, rect))
     blocks.push({
       kind,
       text,

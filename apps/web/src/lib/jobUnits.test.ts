@@ -123,4 +123,16 @@ describe('unitFailure', () => {
     expect(unitFailure('Weird: thing')).toEqual({ text: JOB_FAILURE, raw: 'Weird: thing' })
     expect(unitFailure(undefined)).toEqual({ text: JOB_FAILURE, raw: null })
   })
+
+  it('prefers structured server error codes over raw strings when provided', () => {
+    expect(unitFailure('raw server message', 'password_protected')).toEqual({
+      text: 'Файл защищён паролем. Снимите защиту и загрузите его снова.',
+      raw: 'raw server message',
+    })
+    expect(unitFailure('transient glitch', 'transient')).toEqual({
+      text: 'Сервис распознавания не ответил. Файл в порядке — нажмите «Повторить» чуть позже.',
+      raw: null,
+    })
+    expect(unitFailure('InternalFailure: oops', 'internal').text).toContain('Внутренняя ошибка')
+  })
 })

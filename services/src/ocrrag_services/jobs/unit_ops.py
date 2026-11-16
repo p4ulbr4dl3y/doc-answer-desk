@@ -21,12 +21,14 @@ from .model import (
     TERMINAL_STATES,
     Job,
     JobDomain,
+    JobErrorCode,
     JobState,
     JobUnit,
     JobUnitConflict,
     JobUnitNotFound,
     UnitState,
     _refresh_progress,
+    classify_job_error,
 )
 
 _OPEN = (UnitState.pending, UnitState.running)
@@ -43,6 +45,7 @@ class UnitView:
     error: str | None
     document_id: str
     attempts: int
+    error_code: JobErrorCode = JobErrorCode.none
 
 
 def unit_state(job: Job, unit: JobUnit) -> UnitState:
@@ -60,6 +63,7 @@ def unit_views(job: Job) -> tuple[UnitView, ...]:
             title=unit_title(job, unit),
             state=unit_state(job, unit),
             error=unit.error,
+            error_code=unit.error_code or classify_job_error(unit.error),
             document_id=unit.document_id,
             attempts=unit.attempts,
         )

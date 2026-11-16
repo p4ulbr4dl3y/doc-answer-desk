@@ -42,9 +42,10 @@ export function SessionScreen() {
   // door and the knob are drawn from the deployment, not from the request shape.
   const pipeline = usePipeline()
   const canEscalate = Boolean(pipeline.data?.escalation) && can(me.data, 'ask')
-  // The corpus list backs the scope picker. Citations do not read it: they carry their own
-  // names, so a dialogue whose sources are on another page asks for nothing.
-  const corpus = useDocuments(undefined, 200)
+  // The corpus list backs the scope picker and loads lazily when the user opens it
+  // or arrives with `?docs=` scope params; citations carry their own names.
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const corpus = useDocuments(undefined, 200, pickerOpen || Boolean(params.docs?.length))
   const [text, setText] = useDraft(`session:${sessionId}`)
   const allowed = can(me.data, 'ask')
   const turns = useSessionTurns({ detail, live: ask.live })
@@ -335,6 +336,8 @@ export function SessionScreen() {
                   documents={scope.options}
                   selected={scope.chosen}
                   onAddDocument={scope.addDocument}
+                  canAttach
+                  onOpenPicker={() => setPickerOpen(true)}
                   scopeFull={scope.full}
                   onRemoveDocument={scope.removeDocument}
                 />

@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 
 import type { Citation } from '@/api/types'
-import type { TableRow } from '@/lib/document'
+import type { TableLayoutMeta, TableRow } from '@/lib/document'
 import { highlight } from '@/lib/document'
-import { evidenceOverlap } from '@/lib/evidence'
+import { evidenceOverlap, markTerms, segmentsFromSpans } from '@/lib/evidence'
 import { pageLabel } from '@/lib/format'
 import { tidyPassage } from '@/lib/snippet'
 
@@ -19,6 +19,7 @@ export function CitationPanel({
   citation,
   text,
   rows,
+  tableMeta,
   index,
   total,
   gone,
@@ -29,6 +30,7 @@ export function CitationPanel({
   text: string
   /** The window as rows, when the citation's fragment is a table (ADR-0118). */
   rows: readonly TableRow[]
+  tableMeta?: TableLayoutMeta | undefined
   /** The number of the window's first row in the table: 0 starts at the beginning. */
   index: number
   /** How many rows the whole table has, when the server knows. */
@@ -38,19 +40,37 @@ export function CitationPanel({
   claim: string | undefined
 }) {
   const pageRange = pageLabel(citation.page_from, citation.page_to)
-  // The claim and the fragment are the two texts the reader is comparing, so the words
-  // they share are what the answer actually leaned on. A source the answer never cited
-  // (a live turn still streaming) has no claim to compare and keeps the question.
-  const overlap = useMemo(() => (claim ? evidenceOverlap(claim, text) : null), [claim, text])
+  const serverEvidence =
+    citation.evidence_trivial ||
+    citation.evidence_empty ||
+    (citation.evidence_spans?.length ?? 0) > 0 ||
+    (citation.evidence_terms?.length ?? 0) > 0
+  // Prefer server-computed evidence spans/terms when present; fall back to client overlap
+  // only for minimal fixtures that omit server evidence fields.
+  const overlap = useMemo(
+    () => (claim && !serverEvidence ? evidenceOverlap(claim, text) : null),
+    [claim, serverEvidence, text],
+  )
+  const evidenceEmpty = citation.evidence_empty || Boolean(overlap?.empty)
   const passage = useMemo(() => {
-    // No claim (a hit the answer never cited): the question is the only thing to mark.
-    if (!overlap) return highlight(text, question)
-    // A claim that is the whole page, or one that shares nothing with it, leaves the
-    // fragment plain: one sweep covers everything and the other covers nothing, and both
-    // say less than the text itself.
-    if (overlap.trivial || overlap.empty) return [{ text, hit: false }]
+    if (!claim) {
+      if ((citation.highlight_terms?.length ?? 0) > 0) {
+        return markTerms(text, citation.highlight_terms)
+      }
+      return highlight(text, question)
+    }
+    if (citation.evidence_trivial || citation.evidence_empty) {
+      return [{ text, hit: false }]
+    }
+    if ((citation.evidence_spans?.length ?? 0) > 0 && text === citation.snippet_plain) {
+      return segmentsFromSpans(text, citation.evidence_spans)
+    }
+    if ((citation.evidence_terms?.length ?? 0) > 0) {
+      return markTerms(text, citation.evidence_terms)
+    }
+    if (!overlap || overlap.trivial || overlap.empty) return [{ text, hit: false }]
     return overlap.segments
-  }, [overlap, text, question])
+  }, [claim, citation, overlap, text, question])
   // The store keeps a fragment, not the page: a quote that stops mid-sentence is not the
   // source running out, and a reader who thinks it is will not go looking for the rest.
   // `snippetText` finishes every such quote with `…`, so the test is on what the server kept.
@@ -80,7 +100,13 @@ export function CitationPanel({
           <div className="mb-3 border-l-2 border-marker pl-3">
             {/* `index`/`total` from the window: without them a tail of the table passes itself
                 off as the whole estimate. */}
-            <TablePreview rows={rows} query={question} index={index} total={total} />
+            <TablePreview
+              rows={rows}
+              meta={tableMeta}
+              query={question}
+              index={index}
+              total={total}
+            />
           </div>
         ) : null}
 
@@ -112,7 +138,7 @@ export function CitationPanel({
             An untrimmed fragment with no shared word says the claim is nowhere in the
             passage. A trimmed one says nothing of the kind: the words may be in the part
             that was cut, and "no matches" would then be the panel's guess, not its find. */}
-        {overlap?.empty && claim ? (
+        {evidenceEmpty && claim ? (
           <p className="mt-2 text-caption leading-5 text-ink-faint">
             {cut
               ? 'Фрагмент обрезан — сверьте по смыслу.'

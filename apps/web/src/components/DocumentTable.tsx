@@ -4,7 +4,7 @@ import { useCopy } from '@/hooks/useCopy'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { useRowClip } from '@/hooks/useRowClip'
 import { useScrollEdges } from '@/hooks/useScrollEdges'
-import type { TableRow } from '@/lib/document'
+import type { TableLayoutMeta, TableRow } from '@/lib/document'
 import { plural } from '@/lib/format'
 import { firstHitRow } from '@/lib/find'
 import { scopeOf, splitHeader } from '@/lib/page-table'
@@ -38,10 +38,12 @@ const CUT_ROWS = 6
 
 export function DocumentTable({
   rows,
+  meta,
   query,
   anchor,
 }: {
   rows: TableRow[]
+  meta?: TableLayoutMeta | undefined
   query: string
   /** The table's address on the page (`block-<id>`), so a search can scroll to it. */
   anchor?: string | undefined
@@ -71,18 +73,26 @@ export function DocumentTable({
     if (show) scrollerRef.current?.focus()
   }, [show])
 
-  const { header, body } = splitHeader(rows)
+  const { header, body } = splitHeader(rows, meta?.hasHeader)
   const columns = cellColumns(rows)
   // The grid's own shape, measured once: a span makes a cell's position in `row.cells` and
   // its column two different numbers, and both the widths and the headings' edges are read
   // by column (ADR-0104).
   const size = tableSize(rows)
-  const kinds = columnKinds(rows, columns, size.width)
-  const aligns = columnAligns(rows, columns, size.width)
+  const kinds =
+    meta?.columnKinds && meta.columnKinds.length === size.width
+      ? meta.columnKinds
+      : columnKinds(rows, columns, size.width)
+  const aligns =
+    meta?.columnAligns && meta.columnAligns.length === size.width
+      ? meta.columnAligns
+      : columnAligns(rows, columns, size.width)
   // The table fills the text it stands in, and one column takes the room the others do not
   // need: a column that hugs its content cannot absorb a surplus, so a digit would sit in a
   // box of fifty pixels while the name of the thing stayed narrow (ADR-0104).
-  const slack = slackColumn(rows, columns, size.width)
+  const slack =
+    meta?.slackColumn !== undefined ? meta.slackColumn : slackColumn(rows, columns, size.width)
+  const totalRowSet = meta?.totalRows ? new Set(meta.totalRows) : null
   /** How wide a column is told to be: the hugging ones are told to be no wider than they are,
    * and a wide-table slack column keeps enough room so its words never wrap syllable by syllable. */
   const width = (column: number) =>
@@ -279,7 +289,8 @@ export function DocumentTable({
             ) : null}
             <tbody ref={bodyRef}>
               {body.map((row, rowIndex) => {
-                const total = isTotalRow(row.cells)
+                const gridLine = (header ? 1 : 0) + rowIndex
+                const total = totalRowSet ? totalRowSet.has(gridLine) : isTotalRow(row.cells)
                 const draw = total ? totalClass : numericClass
                 return (
                   /* boundary-allow: WB03 ADR-0067 */ <tr
@@ -291,10 +302,10 @@ export function DocumentTable({
                     className={`align-top ${aim?.row === rowIndex ? 'bg-marker-soft/40' : 'row-track'}`}
                   >
                     {row.cells.map((cell, cellIndex) => {
-                      const column = columnAt((header ? 1 : 0) + rowIndex, cellIndex)
+                      const column = columnAt(gridLine, cellIndex)
                       const address = `${rowIndex}-${cellIndex}`
                       const tagged = aim?.row === rowIndex && aim.cell === cellIndex
-                      const scope = scopeOf(cell, rowIndex + (header ? 1 : 0), column)
+                      const scope = scopeOf(cell, gridLine, column)
                       const Tag = scope ? 'th' : 'td'
                       const rule = rowIndex > 0 && !total ? 'border-t border-rule/70 ' : ''
                       return (
@@ -313,7 +324,7 @@ export function DocumentTable({
                           // mode that could only be walked with a keyboard would leave the
                           // reader tapping the one cell they wanted and getting nothing.
                           onClick={() => setAim({ row: rowIndex, cell: cellIndex })}
-                          className={`${draw(`${rule}px-3 py-2`, cell.text)} ${width(column) ?? ''} cursor-pointer ${
+                          className={`${draw(`${rule}px-3 py-2`, cell.text, cell.numeric)} ${width(column) ?? ''} cursor-pointer ${
                             tagged ? 'outline outline-2 -outline-offset-2 outline-marker' : ''
                           }`}
                         >

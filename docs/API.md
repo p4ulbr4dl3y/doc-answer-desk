@@ -66,7 +66,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 | scope | что открывает |
 |---|---|
 | `ask` | `POST /v1/ask`, `POST /v1/ask/stream`, `GET /v1/ask/stream`, `POST /v1/ask/stop`, доступность и отправка отзыва на собственный ответ |
-| `search` | `GET /v1/documents`, `GET /v1/documents/{id}/chunks`, `/pages`, `/review`, `/pages/{index}/layout`, `/image`, `/raw`, `POST /v1/search` |
+| `search` | `GET /v1/documents`, `GET /v1/documents/{id}/chunks`, `/pages`, `/find`, `/review`, `/pages/{index}/layout`, `/image`, `/raw`, `POST /v1/search` |
 | `ingest` | `POST /v1/documents`, `PATCH /v1/documents/{id}`, `DELETE /v1/documents/{id}`, `/reindex`, `/reread`, `PUT`/`DELETE /v1/documents/{id}/pages/{index}/layout`, `GET /v1/sources`, `POST /v1/sources/scan`, `POST /v1/ingest`, `/v1/jobs` |
 | `sessions:read` | `GET /v1/sessions`, `GET /v1/sessions/{id}` |
 | `sessions:write` | `PATCH /v1/sessions/{id}`, `DELETE /v1/sessions/{id}` |
@@ -110,7 +110,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 
 | метод | путь | тело / параметры | ответ |
 |---|---|---|---|
-| `GET` | `/v1/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`, `added`), `origin`, `attrs` | `{namespace, documents[], total, next_after, facets}` |
+| `GET` | `/v1/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`, `added`, `relevance`), `origin`, `attrs` | `{namespace, documents[], total, total_pages, next_after, facets}` |
 | `POST` | `/v1/documents` | `multipart/form-data`: `file` (поддерживаемые форматы ниже), `title` (необязательно) | `202 {job_id, state}` |
 | `POST` | `/v1/documents/uploads` | multipart: повторяемое `files`, `titles` — JSON-массив строк в том же порядке | `202 {job_id, state}` |
 | `POST` | `/v1/documents/batch` | `{action, document_ids[], attrs?}` | `202 {job_id, state}` |
@@ -211,7 +211,8 @@ curl -sS -X POST http://127.0.0.1:8000/v1/documents \
 | метод | путь | тело / параметры | ответ |
 |---|---|---|---|
 | `GET` | `/v1/documents/{id}/chunks` | `page_from`, `page_to` (нулевые, включительно) | `{namespace, document_id, source, chunks[]}`: `{chunk_id, document_id, page_from, page_to, text}` |
-| `GET` | `/v1/documents/{id}/pages` | `page_from`, `page_to` | `{namespace, document_id, source, source_name, content_hash, media_type, title, title_source, heading, origin, page_count, pages[], readings[]}` |
+| `GET` | `/v1/documents/{id}/pages` | `page_from`, `page_to`, `include_markup`, `include_outline` | `{namespace, document_id, source, source_name, file_label, content_hash, media_type, has_scan, title, title_source, heading, origin, page_count, pages[], outline[], leading_title_block_id, readings[]}` |
+| `GET` | `/v1/documents/{id}/find` | `q` | `{namespace, document_id, query, total, terms[], matches[]}` |
 | `GET` | `/v1/documents/{id}/review` | - | `{namespace, document_id, pages[], checked, corrected}` |
 | `GET` | `/v1/documents/{id}/pages/{index}/layout` | - | `{index, revision, blocks, reindex_required, author}` |
 | `PUT` | `/v1/documents/{id}/pages/{index}/layout` | `{page, expected_revision}` | `{index, revision, blocks, reindex_required, author}` |

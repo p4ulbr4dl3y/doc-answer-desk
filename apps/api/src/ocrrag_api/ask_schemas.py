@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Literal
 
-from ocrrag_core import Answer
 from ocrrag_services import (
     MAX_FILTER_DOCUMENTS,
     MAX_QUERY_CHARS,
@@ -17,6 +16,7 @@ from ocrrag_services import (
     MAX_SEARCH_K,
     MIN_SEARCH_K,
     SESSION_ID_PATTERN,
+    AnswerView,
 )
 from pydantic import Field, field_validator
 
@@ -55,7 +55,7 @@ class AskRequest(ApiModel):
 
 class AskResponse(ApiModel):
     namespace: str
-    answer: Answer
+    answer: AnswerView
     session: str | None = None
     question_seq: int = 0
     message_seq: int = 0

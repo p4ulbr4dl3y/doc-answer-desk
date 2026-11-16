@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 
-import type { TableRow } from '@/lib/document'
+import type { TableLayoutMeta, TableRow } from '@/lib/document'
 import { plural } from '@/lib/format'
 import { splitHeader } from '@/lib/page-table'
 import { cellColumns, tableSize } from '@/lib/table'
@@ -53,6 +53,7 @@ const PREVIEW_CELL_OPEN = 'py-1 pr-1.5'
  */
 export function TablePreview({
   rows,
+  meta,
   query = '',
   max = 5,
   index = 0,
@@ -60,6 +61,7 @@ export function TablePreview({
   className,
 }: {
   rows: readonly TableRow[]
+  meta?: TableLayoutMeta | undefined
   query?: string
   max?: number
   /** The number of the window's first row in the table: 0 starts at the beginning. */
@@ -68,7 +70,7 @@ export function TablePreview({
   total?: number
   className?: string
 }) {
-  const { header, body } = splitHeader(rows)
+  const { header, body } = splitHeader(rows, meta?.hasHeader)
   // Hooks come before the early return: a table that arrives empty must not skip them, or the
   // next render that has rows calls a different number of hooks than the one before it.
   const box = useRef<HTMLDivElement>(null)
@@ -79,8 +81,18 @@ export function TablePreview({
   // shows: a column is as wide as its widest value, and that value may be on row nine.
   const columns = cellColumns(rows)
   const size = tableSize(rows)
-  const layout = previewColumns(rows, columns, size.width)
-  const aligns = columnAligns(rows, columns, size.width)
+  const layout = previewColumns(
+    rows,
+    columns,
+    size.width,
+    meta?.columnKinds && meta.columnKinds.length === size.width ? meta.columnKinds : undefined,
+    meta?.slackColumn,
+  )
+  const aligns =
+    meta?.columnAligns && meta.columnAligns.length === size.width
+      ? meta.columnAligns
+      : columnAligns(rows, columns, size.width)
+  const totalRowSet = meta?.totalRows ? new Set(meta.totalRows) : null
   /** The grid column a cell of a row starts in: a span makes the two numbers differ. */
   const columnAt = (row: number, cell: number) => columns[row]?.[cell] ?? cell
   const hug = (column: number) => layout[column]?.kind === 'hug'
@@ -179,21 +191,25 @@ export function TablePreview({
               </div>
             ) : null}
             {shown.map((row, rowIndex) => {
-              const total = isTotalRow(row.cells)
+              const gridLine = (header ? 1 : 0) + rowIndex
+              const total = totalRowSet ? totalRowSet.has(gridLine) : isTotalRow(row.cells)
               const nextIsTotal =
-                rowIndex + 1 < shown.length && isTotalRow(shown[rowIndex + 1]!.cells)
+                rowIndex + 1 < shown.length &&
+                (totalRowSet
+                  ? totalRowSet.has(gridLine + 1)
+                  : isTotalRow(shown[rowIndex + 1]!.cells))
               const base =
                 rowIndex === shown.length - 1 || nextIsTotal ? PREVIEW_CELL_OPEN : PREVIEW_CELL
               const draw = total ? totalClass : numericClass
               return (
                 <div key={rowIndex} role="row" className="contents">
                   {row.cells.map((cell, cellIndex) => {
-                    const column = columnAt((header ? 1 : 0) + rowIndex, cellIndex)
+                    const column = columnAt(gridLine, cellIndex)
                     return (
                       <div
                         key={cellIndex}
                         role="cell"
-                        className={`${draw(base, cell.text)} align-top`}
+                        className={`${draw(base, cell.text, cell.numeric)} align-top`}
                         style={span(cell.colspan, cell.rowspan)}
                       >
                         <span className={cellText(cell.text, hug(column))}>

@@ -23,6 +23,7 @@ const DOCUMENTS = {
       source_name: 'akt.pdf',
       page_from: 0,
       page_to: 1,
+      total_pages: 1,
       chunks: 2,
       origin: 'upload',
       title_source: 'ocr',
@@ -54,6 +55,7 @@ const SESSION_DETAIL = {
       seq: 2,
       role: 'assistant',
       text: 'Это акт приёма.',
+      body: [{ kind: 'text', number: 0, text: 'Это акт приёма.' }],
       ts: '2026-11-01T08:00:01Z',
       citations: [],
       steps: [],
@@ -68,9 +70,15 @@ const CITATION = {
   page_from: 0,
   page_to: 1,
   snippet: 'Акт подписан сторонами.',
+  snippet_plain: 'Акт подписан сторонами.',
   source: 'upload:akt.pdf',
+  file_label: 'akt.pdf',
   block_ids: [],
   claim: 'Акт подписан сторонами.',
+  evidence_kind: 'quote',
+  evidence_block_id: '',
+  evidence_bbox: [],
+  highlight_terms: ['акт', 'подписан'],
   document_title: 'Акт приёма',
   page_count: 1,
 }
@@ -91,6 +99,7 @@ const REST = [
     session: 'session-1',
     answer: {
       text: 'Акт подписан сторонами.',
+      body: [{ kind: 'text', number: 0, text: 'Акт подписан сторонами.' }],
       citations: [CITATION],
       grounding: 'answerer',
       attrs: {},
@@ -329,6 +338,9 @@ const PAGE_LAYOUT = {
   heading: '',
   origin: 'upload',
   page_count: 1,
+  has_scan: true,
+  leading_title_block_id: '',
+  outline: [],
   pages: [
     {
       index: 0,
@@ -338,6 +350,8 @@ const PAGE_LAYOUT = {
         {
           block_id: 'b1',
           type: 'text',
+          kind: 'paragraph',
+          tight: false,
           text: 'Акт подписан сторонами.',
           bbox: [100, 200, 900, 300],
           tables: [],

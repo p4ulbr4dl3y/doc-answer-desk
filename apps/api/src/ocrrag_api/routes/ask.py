@@ -31,7 +31,14 @@ from ocrrag_core import (
     StepStarted,
     StoreFilter,
 )
-from ocrrag_services import AssistantMessage, ChatService, Principal, TurnReplay
+from ocrrag_services import (
+    AssistantMessage,
+    ChatService,
+    Principal,
+    TurnReplay,
+    present_answer,
+    present_citation,
+)
 from ocrrag_services.jobs import TERMINAL_STATES, Job
 from ocrrag_services.use_cases.checks import check_query
 
@@ -72,6 +79,7 @@ class _Frames:
         self.session = session
         self.question_seq = 0
         self.message_seq = 0
+        self.truncated = False
 
     def __call__(self, event: ProgressEvent) -> tuple[str, str]:
         if isinstance(event, StepStarted):
@@ -83,15 +91,21 @@ class _Frames:
                     "kind": event.kind,
                     "query": event.query,
                     "duration_ms": event.duration_ms,
-                    "hits": [fragment.model_dump(mode="json") for fragment in event.hits],
+                    "hits": [
+                        present_citation(fragment).model_dump(mode="json")
+                        for fragment in event.hits
+                    ],
                 }
             )
         if isinstance(event, AnswerDelta):
             return "delta", _json({"text": event.text})
         if isinstance(event, AnswerCompleted):
+            answer = present_answer(event.answer)
+            if self.truncated and not answer.truncated:
+                answer = answer.model_copy(update={"truncated": True})
             return "answer", AskResponse(
                 namespace=self.namespace,
-                answer=event.answer,
+                answer=answer,
                 session=self.session,
                 question_seq=self.question_seq,
                 message_seq=self.message_seq,
@@ -149,7 +163,7 @@ async def ask(
         )
     return AskResponse(
         namespace=state.service.namespace,
-        answer=answer,
+        answer=present_answer(answer),
         session=data.session,
         question_seq=question_seq,
         message_seq=message_seq,
@@ -233,7 +247,7 @@ async def ask_stream(
 
     async def follow(sink: ProgressSink) -> None:
         try:
-            frames.question_seq, frames.message_seq = await _follow(
+            frames.question_seq, frames.message_seq, frames.truncated = await _follow(
                 state, principal, session, job.id, sink
             )
         except OcrRagError:
@@ -271,7 +285,7 @@ async def attach_turn(
 
     async def follow(sink: ProgressSink) -> None:
         try:
-            frames.question_seq, frames.message_seq = await _follow(
+            frames.question_seq, frames.message_seq, frames.truncated = await _follow(
                 state, principal, session, job.id, sink
             )
         except OcrRagError:
@@ -296,7 +310,7 @@ async def stop_turn(
 
 async def _follow(
     state: State, principal: Principal, session: str, job_id: str, sink: ProgressSink
-) -> tuple[int, int]:
+) -> tuple[int, int, bool]:
     """Follow a queued turn to its ending, and report that ending from the journal.
 
     The response is a viewer: while the turn runs in this process every frame is forwarded
@@ -351,7 +365,7 @@ async def _follow(
         if code:
             raise TurnEnded(code, _turn_message(code, job))
         sink(AnswerCompleted(answer=_answer_of(ending)))
-        return question_seq, ending.seq
+        return question_seq, ending.seq, ending.truncated
     # The turn failed before it journalled a question, or the journal lost it: report the
     # ending the ledger reached instead of inventing one.
     ending_code = _job_ending(job)

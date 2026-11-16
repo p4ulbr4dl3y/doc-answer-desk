@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { Citation } from '@/api/types'
 import { snippetText, stripLeadingName, withoutTableRows } from '@/lib/snippet'
 import { windowSlice } from '@/lib/table-slice'
-import { windowRows } from '@/lib/page-table'
+import { tableMeta, windowRows } from '@/lib/page-table'
 import { citationKey } from '@/lib/citation'
 import { citationSearch } from '@/lib/sourceView'
 import { pageLabel } from '@/lib/format'
@@ -112,6 +112,7 @@ export function VerificationDock({
   // the same numbers twice, the second time without headings, is what ADR-0118 removed.
   const window = active?.table_row
   const table = useMemo(() => (window ? windowRows(window) : []), [window])
+  const previewMeta = useMemo(() => (window ? tableMeta(window) : undefined), [window])
   // What the panel prints under the grid: the same window without its table rows. When the
   // window was nothing but rows this is empty, and no paragraph is printed at all rather
   // than an empty one.
@@ -273,6 +274,7 @@ export function VerificationDock({
           citation={active}
           text={shown}
           rows={table}
+          tableMeta={previewMeta}
           index={window?.index ?? 0}
           total={window?.total}
           gone={gone}

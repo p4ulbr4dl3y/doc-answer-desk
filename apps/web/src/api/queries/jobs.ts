@@ -1,15 +1,36 @@
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import * as api from '@/api/client'
 import { batchDocuments, ingest, uploadDocuments } from '@/api/batch'
 import { jobKeys } from '@/api/keys'
+import { applyJobFrame, subscribeJobStream } from '@/api/stream/jobs'
+import type { JobsResponse } from '@/api/types'
 
-export function useJobs(enabled = true) {
+export function useJobs(enabled = true, stream = false) {
+  const client = useQueryClient()
+  const [streamLive, setStreamLive] = useState(false)
+
+  useEffect(() => {
+    if (!enabled || !stream) return
+    const stop = subscribeJobStream((frame) => {
+      const current = client.getQueryData<JobsResponse>(jobKeys.all)
+      const next = applyJobFrame(current, frame)
+      if (next.list) client.setQueryData(jobKeys.all, next.list)
+      if (next.job) client.setQueryData(jobKeys.one(next.job.job_id), next.job)
+    }, setStreamLive)
+    return () => {
+      stop()
+      setStreamLive(false)
+    }
+  }, [client, enabled, stream])
+
   return useQuery({
     queryKey: jobKeys.all,
     queryFn: api.jobs,
     enabled,
     refetchInterval: (query) => {
+      if (enabled && stream && streamLive) return false
       const running = query.state.data?.jobs.some(
         (job) => job.state === 'queued' || job.state === 'running',
       )

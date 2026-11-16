@@ -8,7 +8,16 @@ import type { PageBlock } from '@/api/types'
 import { ScanBlocks } from './ScanBlocks'
 
 function block(id: string, text: string): PageBlock {
-  return { block_id: id, type: 'text', text, text_plain: text, bbox: [0, 0, 10, 10], tables: [] }
+  return {
+    block_id: id,
+    kind: 'paragraph',
+    tight: false,
+    type: 'text',
+    text,
+    text_plain: text,
+    bbox: [0, 0, 10, 10],
+    tables: [],
+  }
 }
 
 const BOXES = [

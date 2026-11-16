@@ -16,7 +16,15 @@ from ocrrag_core import ConfigError, IngestEvent, PermanentError
 from ..documents import authorize_paths, expand_paths
 from .batch import apply_unit
 from .job_units import ingest_unit
-from .model import Job, JobUnit, UnitState, _refresh_progress, _unit_error
+from .model import (
+    Job,
+    JobErrorCode,
+    JobUnit,
+    UnitState,
+    _refresh_progress,
+    _unit_error,
+    classify_job_error,
+)
 from .unit_ops import absorb
 
 # A unit in one of these states is not touched again by this job: done is done, a
@@ -120,11 +128,13 @@ async def ingest(registry: Any, job: Job) -> None:
                 # One damaged file is not a broken pipeline: record it and keep going.
                 unit.state = UnitState.failed
                 unit.error = _unit_error(exc)
+                unit.error_code = classify_job_error(unit.error, exc=exc)
             finally:
                 registry._unit_scopes.pop(job.id, None)
         if report is not None:
             unit.state = UnitState.done
             unit.error = None
+            unit.error_code = JobErrorCode.none
             unit.document_id = report.document_id
             job.documents.append(report)
         elif unit.state is UnitState.running:

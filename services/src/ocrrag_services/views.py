@@ -19,6 +19,7 @@ from ocrrag_core import (
     IngestResult,
     SourceKind,
     TitleSource,
+    file_label,
 )
 from pydantic import Field
 
@@ -30,6 +31,7 @@ from .page_views import (
     CellView,
     DocumentPages,
     DocumentReview,
+    OutlineEntry,
     PageLayout,
     PageReading,
     PageReviewView,
@@ -41,7 +43,14 @@ from .page_views import (
 )
 from .policy import is_provenance_attr
 from .regions import page_rect
-from .search_views import SearchHit, SearchResult
+from .search_views import (
+    DocumentFindMatch,
+    DocumentFindResult,
+    SearchHit,
+    SearchResult,
+    TableRowView,
+    TextSpan,
+)
 
 # What an ingest reports while it runs: one stage of one document at a time.
 IngestProgress = Callable[[IngestEvent], None]
@@ -160,6 +169,7 @@ class IngestReport(ServiceModel):
     origin: SourceKind = ""
     kept: int = 0
     display_name: str = ""
+    file_label: str = ""
     # How the pages were read (ADR-0094): the queue is where a person first sees a document
     # that went through the quick reading alone, before opening it.
     read: ReadingCounts = Field(default_factory=ReadingCounts)
@@ -178,6 +188,7 @@ class IngestReport(ServiceModel):
             title_source=document.title_source,
             heading=document.heading,
             display_name=ingested_name(result),
+            file_label=file_label(document.source),
             origin=document.origin,
             kept=len(result.kept_pages),
             read=reading_counts(document.attrs),
@@ -195,6 +206,7 @@ class IngestReport(ServiceModel):
             title=stat.title,
             title_source=stat.title_source,
             heading=stat.heading,
+            file_label=file_label(stat.source),
             origin=stat.origin,
             read=reading_counts(stat.attrs),
         )
@@ -325,6 +337,7 @@ class DocumentInfo(ServiceModel):
     page_to: int
     source: str = ""
     source_name: str = ""
+    file_label: str = ""
     content_hash: str = ""
     title: str = ""
     title_source: TitleSource = ""
@@ -337,13 +350,6 @@ class DocumentInfo(ServiceModel):
     display_name: str = ""
     added_at: datetime | None = None
     pages: int = 0
-    """How many pages the document has.
-
-    `page_from`/`page_to` are the covered *range*, which is one for a one-page document and
-    says nothing about how many pages a reader would scroll. A search row needs the count to
-    decide whether a page number adds anything, and a client that derived it from the range
-    printed «стр. 6» on a six-page document and «стр. 1» on a one-page one.
-    """
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -354,6 +360,7 @@ class DocumentInfo(ServiceModel):
             page_to=stat.page_to,
             source=stat.source,
             source_name=stat.source_name,
+            file_label=file_label(stat.source),
             content_hash=stat.content_hash,
             title=stat.title,
             title_source=stat.title_source,
@@ -404,6 +411,7 @@ class DocumentPage(ServiceModel):
     namespace: str
     documents: tuple[DocumentInfo, ...] = ()
     total: int = 0
+    total_pages: int = 0
     next_after: str | None = None
     facets: DocumentFacets = DocumentFacets()
 
@@ -448,12 +456,15 @@ __all__ = [
     "DeleteReport",
     "DocumentChunk",
     "DocumentChunks",
+    "DocumentFindMatch",
+    "DocumentFindResult",
     "DocumentInfo",
     "DocumentNotFound",
     "DocumentPage",
     "DocumentPages",
     "DocumentReview",
     "IngestReport",
+    "OutlineEntry",
     "PageLayout",
     "PageReading",
     "PageReviewView",
@@ -473,7 +484,9 @@ __all__ = [
     "SourcesView",
     "StageInfo",
     "StagedUpload",
+    "TableRowView",
     "TableView",
+    "TextSpan",
     "_box",
     "_box_tuple",
 ]

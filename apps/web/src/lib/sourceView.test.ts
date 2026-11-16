@@ -16,6 +16,7 @@ const base: Citation = {
   chunk_id: 'chunk-1',
   claim: '',
   document_title: 'Договор',
+  file_label: 'dogovor.pdf',
   page_count: 4,
   page_from: 1,
   page_to: 1,
@@ -23,6 +24,11 @@ const base: Citation = {
   snippet_plain: 'фрагмент',
   source: 'upload:dogovor.pdf',
   block_ids: ['b1'],
+  evidence_empty: false,
+  evidence_spans: [],
+  evidence_terms: [],
+  evidence_trivial: false,
+  highlight_terms: [],
 }
 
 describe('sourceGroups', () => {

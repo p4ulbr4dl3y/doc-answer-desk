@@ -54,6 +54,7 @@ from ..views import (
     SourceGone,
 )
 from .checks import _check_document_attrs, _check_owner_write, _check_range, _require_owner_or_admin
+from .corpus_rank import relevance_key
 from .ingest import _indexed_by_source
 
 if TYPE_CHECKING:
@@ -386,7 +387,13 @@ async def document_page(
         stats.sort(key=lambda stat: (-stat.chunks, corpus_name(stat).casefold(), stat.document_id))
     elif sort == "added":
         stats.sort(key=_newest_first)
+    elif sort == "relevance":
+        stats.sort(key=lambda stat: relevance_key(stat, q or ""))
     total = len(stats)
+    total_pages = sum(
+        stat.page_count or ((stat.page_to - stat.page_from + 1) if stat.chunks else 0)
+        for stat in stats
+    )
     if after is not None:
         position = next(
             (index for index, stat in enumerate(stats) if stat.document_id == after), None
@@ -399,6 +406,7 @@ async def document_page(
         namespace=service.namespace,
         documents=tuple(DocumentInfo.from_stat(stat) for stat in page),
         total=total,
+        total_pages=total_pages,
         next_after=page[-1].document_id if len(stats) > len(page) else None,
         facets=facets,
     )

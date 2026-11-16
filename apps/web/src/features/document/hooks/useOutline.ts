@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
-import type { Page } from '@/api/types'
+import type { OutlineEntry, Page } from '@/api/types'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import type { Block } from '@/lib/document'
 import { sectionBreak } from '@/lib/document'
@@ -24,19 +24,32 @@ export type OutlineItem = {
   page: number
   /** What the page said about the heading's own scale, 0 when it said nothing. */
   size: number
+  /** Server-supplied outline hierarchy (`1` for section breaks, `2` for ordinary headings). */
+  level?: 1 | 2
 }
 
 type CanonicalPage = { page: Page; blocks: Block[] }
 
 /**
  * The headings the OCR kept: a way into a long document that is not a page number.
- *
- * Nothing is dropped or reordered — a repeated section name is the document repeating
- * itself, and a rail that silently edited the list would be lying about the file. The
- * filter is what makes three hundred entries usable.
+ * Uses server-built `serverOutline` when provided, falling back to `canonical` blocks
+ * for windowed views or fixtures without `outline`.
  */
-export function useOutlineItems(canonical: CanonicalPage[], title: string) {
-  const outline = useMemo(() => {
+export function useOutlineItems(
+  canonical: CanonicalPage[],
+  title: string,
+  serverOutline: readonly OutlineEntry[] = [],
+) {
+  const outline = useMemo<OutlineItem[]>(() => {
+    if (serverOutline.length > 0) {
+      return serverOutline.map((entry) => ({
+        id: entry.block_id,
+        text: entry.text,
+        page: entry.page,
+        size: 0,
+        level: entry.level,
+      }))
+    }
     const items = canonical.flatMap(({ page, blocks: pageContent }) =>
       pageContent.flatMap((block) =>
         block.kind === 'heading' && block.id && block.text.trim().length > 0
@@ -56,7 +69,7 @@ export function useOutlineItems(canonical: CanonicalPage[], title: string) {
     return items.length > 0 && normalize(items[0]?.text ?? '') === normalize(title)
       ? items.slice(1)
       : items
-  }, [canonical, title])
+  }, [canonical, title, serverOutline])
 
   /**
    * The one level an OCR outline can honestly show: the headings that are visibly bigger

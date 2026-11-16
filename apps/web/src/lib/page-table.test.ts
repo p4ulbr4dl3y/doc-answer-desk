@@ -131,9 +131,24 @@ describe('scopeOf', () => {
 describe('pageTable', () => {
   it('keeps an empty first cell out of the way of the header', () => {
     const rows = pageTable({
+      has_header: true,
+      column_aligns: [],
+      column_kinds: [],
+      total_rows: [],
+      slack_column: null,
       rows: [
-        { cells: [cell('', true), cell('2025', true)] },
-        { cells: [cell('Выручка'), cell('100')] },
+        {
+          cells: [
+            { ...cell('', true), numeric: false },
+            { ...cell('2025', true), numeric: false },
+          ],
+        },
+        {
+          cells: [
+            { ...cell('Выручка'), numeric: false },
+            { ...cell('100'), numeric: true },
+          ],
+        },
       ],
     })
 

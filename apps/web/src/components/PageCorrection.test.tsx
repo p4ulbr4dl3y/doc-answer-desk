@@ -14,6 +14,8 @@ const PAGE: Page = {
   blocks: [
     {
       block_id: 'a',
+      kind: 'paragraph',
+      tight: false,
       type: 'text',
       text: 'строка',
       text_plain: 'строка',

@@ -158,6 +158,7 @@ export function ChatMessages({
                     onSelect={onSelect}
                     activeKeys={activeKeys}
                     refused={message.refused ?? undefined}
+                    fragmentsCut={message.fragments_cut ?? false}
                     escalation={message.escalation}
                     canEscalate={canEscalate && question.length > 0}
                     onEscalate={onAsk && question ? () => onAsk(question) : undefined}
@@ -253,6 +254,7 @@ export function LiveAnswer({
               onSelect={onSelect}
               activeKeys={activeKeys}
               refused={refused}
+              fragmentsCut={answer?.fragments_cut ?? false}
               escalation={deep}
               canEscalate={canEscalate}
               onEscalate={onAsk ? () => onAsk(turn.query) : undefined}

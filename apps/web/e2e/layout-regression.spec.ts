@@ -57,6 +57,15 @@ const SESSION = {
       seq: 2,
       role: 'assistant',
       text: `Ответ подтверждён источниками ${CITATIONS.map((item) => `[${item.chunk_id}]`).join('')}.`,
+      body: [
+        { kind: 'text', number: 0, text: 'Ответ подтверждён источниками ' },
+        ...CITATIONS.map((_, index) => ({
+          kind: 'citation' as const,
+          number: index + 1,
+          text: '',
+        })),
+        { kind: 'text', number: 0, text: '.' },
+      ],
       ts: '2026-11-01T08:00:01Z',
       citations: CITATIONS,
     },

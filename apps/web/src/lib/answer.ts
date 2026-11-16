@@ -4,8 +4,7 @@
  * The server sends two things: `text`, which is the log — prose with `[chunk_id]` addresses,
  * for the CLI and the evaluation harness — and `body`, the same answer already laid out:
  * prose, then a citation number, then prose (ADR-0078). This module lays out `body` and
- * decides nothing about evidence. A dialogue recorded before the field existed goes through
- * `legacyAnswer`, the one place left that understands a marker.
+ * decides nothing about evidence.
  */
 
 /** A part of the answer as the server laid it out (ADR-0078). */
@@ -19,6 +18,12 @@ export type ParsedAnswer = {
   body: AnswerPiece[]
   /** Numbers the server sent that no citation in this answer can open. */
   unresolved: number
+}
+
+/** Plain streaming text before the final laid-out `body` arrives. */
+export function plainAnswer(text: string): ParsedAnswer {
+  const cleaned = tidyProse(text).trim()
+  return { body: cleaned ? [{ text: cleaned }] : [], unresolved: 0 }
 }
 
 /**
@@ -101,56 +106,6 @@ function acrossDroppedCitation(left: string, right: string): string {
   if (mark && SENTENCE_MARKS.includes(mark) && right.startsWith(mark)) return tail + right.slice(1)
   return left + right
 }
-
-/**
- * An answer recorded before ADR-0078: `text` with `[chunk_id]` markers and no `body`.
- *
- * The one compatibility branch in the client, and deliberately the only place that still
- * understands a marker: split the prose at bracketed ids, keep the ones the server resolved,
- * drop the rest. It exists so old dialogues read; nothing new is written this way.
- */
-export function legacyAnswer(
-  text: string,
-  citations: readonly { chunk_id: string }[],
-): ParsedAnswer {
-  const byChunk = new Map<string, number>()
-  citations.forEach((citation, index) => byChunk.set(citation.chunk_id, index + 1))
-  const pieces: AnswerPiece[] = []
-  // Prose is accumulated rather than pushed per marker: a marker the server dropped leaves
-  // its sentence in place, and flushing at every marker would lose the words after it.
-  let prose = ''
-  let unresolved = 0
-  let position = 0
-  // A marker that resolved to nothing just went past: the prose on both sides of it is one
-  // sentence now, and the screen owns the repair here — it is the side doing the removal.
-  let dropped = false
-  const append = (chunk: string) => {
-    if (!chunk) return
-    prose = dropped ? acrossDroppedCitation(prose, chunk) : prose + chunk
-    dropped = false
-  }
-  for (const match of text.matchAll(LEGACY_MARKER)) {
-    const at = match.index ?? 0
-    append(text.slice(position, at))
-    position = at + match[0].length
-    const number = byChunk.get((match[1] ?? '').trim())
-    if (number === undefined) {
-      unresolved += 1
-      dropped = true
-      continue
-    }
-    const before = tidyProse(prose)
-    if (before) pieces.push({ text: before })
-    pieces.push({ cite: number })
-    prose = ''
-  }
-  append(text.slice(position))
-  const tail = tidyProse(prose)
-  if (tail) pieces.push({ text: tail })
-  return { body: trimAnswer(pieces), unresolved }
-}
-
-const LEGACY_MARKER = /\[([^[\]\s]{1,90})\]/gu // boundary-allow: WB01 ADR-0078; boundary-allow: WB05 ADR-0078
 
 /**
  * The Chinese corner brackets OCR keeps around a role name are the same quote as «», so the

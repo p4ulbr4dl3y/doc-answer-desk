@@ -13,7 +13,7 @@ from typing import Any
 
 from ..principal import Principal
 from ..views import IngestReport
-from .model import AskTurn, Job, JobState, JobUnit, UnitState
+from .model import AskTurn, Job, JobErrorCode, JobState, JobUnit, UnitState, classify_job_error
 
 # Version 3 adds batch intent. Older workers must reject it, not mistake a batch for a
 # whole-corpus ingest. Version 4 adds per-unit requests and the `skipped` unit state: an
@@ -65,6 +65,7 @@ def _dump(job: Job) -> dict[str, Any]:
         "skip_requested": list(job.skip_requested),
         "title_requested": dict(job.title_requested),
         "error": job.error,
+        "error_code": job.error_code.value,
         "created_at": job.created_at.isoformat(),
         "started_at": job.started_at.isoformat() if job.started_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
@@ -76,6 +77,7 @@ def _dump(job: Job) -> dict[str, Any]:
                 "state": unit.state.value,
                 "attempts": unit.attempts,
                 "error": unit.error,
+                "error_code": unit.error_code.value,
                 "document_id": unit.document_id,
             }
             for unit in job.units
@@ -113,6 +115,17 @@ def _load_turn(payload: dict[str, Any] | None) -> AskTurn | None:
         escalation=payload.get("escalation") is True,
         document_ids=tuple(str(item) for item in payload.get("document_ids") or ()),
     )
+
+
+def _parse_error_code(raw: object, error: str | None) -> JobErrorCode:
+    if isinstance(raw, str):
+        try:
+            code = JobErrorCode(raw)
+        except ValueError:
+            code = JobErrorCode.none
+        if code is not JobErrorCode.none:
+            return code
+    return classify_job_error(error)
 
 
 def _load(payload: dict[str, Any]) -> Job:
@@ -157,6 +170,10 @@ def _load(payload: dict[str, Any]) -> Job:
             str(key): str(value) for key, value in (payload.get("title_requested") or {}).items()
         },
         error=None if payload.get("error") is None else str(payload["error"]),
+        error_code=_parse_error_code(
+            payload.get("error_code"),
+            None if payload.get("error") is None else str(payload["error"]),
+        ),
         created_at=_time(payload["created_at"]),
         started_at=_time(payload["started_at"]) if payload.get("started_at") else None,
         finished_at=_time(payload["finished_at"]) if payload.get("finished_at") else None,
@@ -183,12 +200,14 @@ def _check_domain(job: Job, payload: dict[str, Any]) -> None:
 
 
 def _load_unit(payload: dict[str, Any]) -> JobUnit:
+    error = None if payload.get("error") is None else str(payload["error"])
     return JobUnit(
         key=str(payload["key"]),
         label=str(payload.get("label") or payload["key"]),
         state=UnitState(payload.get("state", UnitState.pending)),
         attempts=int(payload.get("attempts") or 0),
-        error=None if payload.get("error") is None else str(payload["error"]),
+        error=error,
+        error_code=_parse_error_code(payload.get("error_code"), error),
         document_id=str(payload.get("document_id") or ""),
     )
 

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 
 import type { Citation, EscalationInfo } from '@/api/types'
 import type { AnswerBodyPart } from '@/lib/answer'
-import { answerAsText, layoutAnswer, legacyAnswer } from '@/lib/answer'
+import { answerAsText, layoutAnswer, plainAnswer } from '@/lib/answer'
 import { citationKey, citationUrl } from '@/lib/citation'
 import { deepSearchLabel } from '@/lib/escalation'
 import { formatTime } from '@/lib/format'
@@ -129,12 +129,13 @@ export function Answer({
   onSelect,
   activeKeys,
   refused,
+  fragmentsCut = false,
   escalation,
   canEscalate = false,
   onEscalate,
   onRetry,
 }: {
-  /** The log: prose with `[chunk_id]` markers. Read only when no `body` came with it. */
+  /** Streaming plain prose before the server-laid-out `body` arrives. */
   text: string
   /** The answer laid out for a reader (ADR-0078): prose around resolved source numbers. */
   body?: AnswerBodyPart[]
@@ -146,6 +147,8 @@ export function Answer({
   activeKeys?: ReadonlySet<string>
   /** The answerer says the documents do not answer the question. */
   refused?: boolean
+  /** The server marked that fragments behind this answer were trimmed. */
+  fragmentsCut?: boolean
   /** Set when a deeper answerer ran after this refusal: who it was, how it ended, what it cost. */
   escalation?: EscalationInfo | null
   /** The pipeline holds a second answerer, so the door to it is a promise it can keep. */
@@ -155,16 +158,12 @@ export function Answer({
   /** Ask the same question again: the exit from a deep pass that did not finish. */
   onRetry?: () => void
 }) {
-  // `body` is the server's layout; `text` is the log, kept for dialogues recorded before it
-  // existed. One compatibility branch, and no marker parsing on the way in.
   const safeCitations = useMemo(() => citations ?? [], [citations])
   const parsed = useMemo(
-    () => (body.length > 0 ? layoutAnswer(body, safeCitations) : legacyAnswer(text, safeCitations)),
+    () => (body.length > 0 ? layoutAnswer(body, safeCitations) : plainAnswer(text)),
     [body, text, safeCitations],
   )
-  // The marker is written by the prompt builder where it cut a fragment, so it is the
-  // fragment that is cut, not the answer; the screen still says so once, above the list.
-  const cut = /обрезано/u.test(text) // boundary-allow: WB02 ADR-0078
+  const cut = fragmentsCut
 
   /** "" for a one-page document: the page number is the whole document there. */
   const pageOf = (citation: Citation) => sourcePage(citation, documents)

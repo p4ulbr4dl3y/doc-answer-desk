@@ -39,6 +39,7 @@ from .model import (
     AskTurn,
     Job,
     JobDomain,
+    JobErrorCode,
     JobState,
     JobUnit,
     TurnRunning,
@@ -218,6 +219,7 @@ async def run_turn(registry: JobRegistry, job: Job) -> None:
 
     unit.state = UnitState.done
     unit.error = None
+    unit.error_code = JobErrorCode.none
     job.stage = ""
     job.turn_closed = True
 

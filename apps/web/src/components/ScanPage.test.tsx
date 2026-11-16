@@ -19,6 +19,8 @@ const PAGE: Page = {
   blocks: [
     {
       block_id: 'b1',
+      kind: 'paragraph',
+      tight: false,
       type: 'text',
       text: 'Оплата в течение 30 дней',
       text_plain: 'Оплата в течение 30 дней',
@@ -27,6 +29,8 @@ const PAGE: Page = {
     },
     {
       block_id: 'b2',
+      kind: 'paragraph',
+      tight: false,
       type: 'text',
       text: 'Подписи сторон',
       text_plain: 'Подписи сторон',
@@ -35,6 +39,8 @@ const PAGE: Page = {
     },
     {
       block_id: 'b0',
+      kind: 'paragraph',
+      tight: false,
       type: 'text',
       text: 'Без координат',
       text_plain: 'Без координат',
@@ -55,6 +61,19 @@ function mockImage(overrides: Record<string, unknown> = {}) {
   vi.mocked(useBlobUrl).mockReturnValue('blob:page')
 }
 
+function mkTable(rows: string[][]): Page['blocks'][number]['tables'][number] {
+  return {
+    has_header: false,
+    column_aligns: [],
+    column_kinds: [],
+    total_rows: [],
+    slack_column: null,
+    rows: rows.map((line) => ({
+      cells: line.map((text) => ({ text, colspan: 1, rowspan: 1, header: false, numeric: false })),
+    })),
+  }
+}
+
 /** A page with a table on it, as an OCR engine writes one: every cell a `<td>`. */
 const TABLE_PAGE: Page = {
   index: 0,
@@ -63,27 +82,17 @@ const TABLE_PAGE: Page = {
   blocks: [
     {
       block_id: 't1',
+      kind: 'table',
+      tight: false,
       type: 'table',
       text: '<table><tr><td>№</td><td>Продукт</td></tr><tr><td>1</td><td>Сыр</td></tr></table>',
       text_plain: '| № · Продукт\n| 1 · Сыр',
       bbox: [100, 200, 900, 500],
       tables: [
-        {
-          rows: [
-            {
-              cells: [
-                { text: '№', colspan: 1, rowspan: 1, header: false },
-                { text: 'Продукт', colspan: 1, rowspan: 1, header: false },
-              ],
-            },
-            {
-              cells: [
-                { text: '1', colspan: 1, rowspan: 1, header: false },
-                { text: 'Сыр', colspan: 1, rowspan: 1, header: false },
-              ],
-            },
-          ],
-        },
+        mkTable([
+          ['№', 'Продукт'],
+          ['1', 'Сыр'],
+        ]),
       ],
     },
   ],
@@ -151,6 +160,8 @@ describe('ScanPage', () => {
       blocks: [
         {
           block_id: 't1',
+          kind: 'table',
+          tight: false,
           type: 'table',
           text: '<table><tr><td>Аренда</td><td>120 000</td></tr></table>',
           text_plain: 'Аренда\u00a0·\u00a0120 000',
@@ -486,6 +497,8 @@ describe('ScanPage, the block a reader pinned for correction', () => {
       blocks: [
         {
           block_id: 'b1',
+          kind: 'paragraph',
+          tight: false,
           type: 'text',
           text: 'Оплата в течение 30 дней<br/>Срок — 5 дней',
           text_plain: 'Оплата в течение 30 дней\nСрок — 5 дней',
@@ -541,27 +554,17 @@ describe('ScanPage, the block a reader pinned for correction', () => {
       blocks: [
         {
           block_id: 't1',
+          kind: 'table',
+          tight: false,
           type: 'table',
           text: '<table><tr><td>Сыр</td><td>228</td></tr></table>',
           text_plain: '| Сыр · 228',
           bbox: [100, 200, 900, 500],
           tables: [
-            {
-              rows: [
-                {
-                  cells: [
-                    { text: 'Сыр', colspan: 1, rowspan: 1, header: false },
-                    { text: '228', colspan: 1, rowspan: 1, header: false },
-                  ],
-                },
-                {
-                  cells: [
-                    { text: 'Мука', colspan: 1, rowspan: 1, header: false },
-                    { text: '56', colspan: 1, rowspan: 1, header: false },
-                  ],
-                },
-              ],
-            },
+            mkTable([
+              ['Сыр', '228'],
+              ['Мука', '56'],
+            ]),
           ],
         },
       ],

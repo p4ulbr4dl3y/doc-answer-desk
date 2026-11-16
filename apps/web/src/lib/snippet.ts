@@ -6,9 +6,6 @@
  * a paragraph the OCR column wrapped is one line, a word the layout broke is one word, a
  * quote is finished with `…` when it stops mid-sentence. Nothing here removes markup: a
  * `<td>` that reached the screen is a server defect, not a client task.
- *
- * A dialogue recorded before those fields existed still carries markup in `snippet`; the one
- * compatibility path for it is `legacySnippet`, used where the field may be missing.
  */
 
 /** 《》 around a role name are the same quote as «»; a reader decodes no glyph. */
@@ -16,7 +13,6 @@ function normalizeQuotes(text: string): string {
   return text.replace(/《/g, '«').replace(/》/g, '»')
 }
 
-const TAG = /<\/?[a-z][^>]*>/giu
 const ENTITY = /&(#x?[0-9a-f]+|[a-z]+);/giu
 const ENTITIES: Record<string, string> = {
   nbsp: ' ',
@@ -35,10 +31,6 @@ const ENTITIES: Record<string, string> = {
 }
 const ESCAPED_PAREN = /\\[()[\]]/gu
 const HAS_CONTENT = /[\p{L}\p{N}]/u
-/** A word broken across two lines by the PDF layout, not a word that ends in a dash. */
-const SOFT_HYPHEN = /[\p{L}]-$/u
-/** A snippet is evidence, not a log: a legacy `(обрезано)` there is a marker, not a word. */
-const TRUNCATED = /(?:\(|\[)\s*обрезано\s*(?:\)|\])/giu // boundary-allow: WB02 ADR-0078
 
 function decodeEntities(text: string): string {
   return text.replace(ENTITY, (whole, name: string) => {
@@ -86,40 +78,9 @@ export function tidyPassage(text: string): string {
   return lines.join('\n').trim()
 }
 
-/** The wrap of a column: a line that ends without a stop ran on into the next one. */
-function isWrapped(line: string): boolean {
-  return Boolean(line) && !/[.!?:;…»)]$/u.test(line)
-}
-
-/**
- * A snippet recorded before the server sent plain text: the markup is still in it, and a
- * client that printed it showed `<td>` instead of the numbers. Only an old dialogue takes
- * this path; everything written now arrives through `snippet_plain`.
- */
-export function legacySnippet(text: string): string {
-  const flat = text
-    .replace(TRUNCATED, ' ')
-    .replace(/<br\s*\/?>/giu, '\n')
-    .replace(TAG, ' ')
-  // The page's own line breaks are the only structure an old fragment still has, so here a
-  // line that ends mid-sentence is put back together with the one that follows it.
-  const lines: string[] = []
-  for (const line of tidyPassage(flat).split('\n')) {
-    const last = lines.at(-1)
-    if (last !== undefined && isWrapped(last)) {
-      lines[lines.length - 1] = SOFT_HYPHEN.test(last)
-        ? `${last.slice(0, -1)}${line}`
-        : `${last} ${line}`
-      continue
-    }
-    lines.push(line)
-  }
-  return lines.join('\n')
-}
-
 /** The passage a citation quotes, from the field the server filled. */
 export function snippetText(snippet: string, plain?: string): string {
-  const text = tidyPassage(plain || legacySnippet(snippet))
+  const text = tidyPassage(plain || snippet)
   if (!text) return ''
   return /[.!?…»)]$/.test(text) ? text : `${text}…`
 }

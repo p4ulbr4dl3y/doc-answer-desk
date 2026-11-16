@@ -30,6 +30,7 @@ from .model import (
     TERMINAL_STATES,
     Job,
     JobDomain,
+    JobErrorCode,
     JobKind,
     JobNotCancellable,
     JobNotRetryable,
@@ -41,6 +42,7 @@ from .model import (
     _now,
     _outcome,
     _release_running,
+    classify_job_error,
     retry_child,
     retry_units,
 )
@@ -368,12 +370,14 @@ class JobRegistry(TurnQueue):
                         return
                     except OcrRagError as exc:
                         job.error = _describe(exc)
-                        _fail_running(job, job.error)
+                        job.error_code = classify_job_error(job.error, exc=exc)
+                        _fail_running(job, job.error, error_code=job.error_code)
                         job.state = _outcome(job)
                     except Exception as exc:  # boundary: fail the job, not the server
                         log.exception("ingest job %s crashed", job.id)
                         job.error = f"internal error: {type(exc).__name__}"
-                        _fail_running(job, job.error)
+                        job.error_code = JobErrorCode.internal
+                        _fail_running(job, job.error, error_code=job.error_code)
                         job.state = _outcome(job)
                     else:
                         job.state = _outcome(job)

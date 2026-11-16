@@ -18,6 +18,7 @@ function docReport(document_id: string, pages = 1): JobStatus['documents'][numbe
     heading: '',
     source: '',
     source_name: '',
+    file_label: '',
     origin: 'upload',
     namespace: '',
     pages,

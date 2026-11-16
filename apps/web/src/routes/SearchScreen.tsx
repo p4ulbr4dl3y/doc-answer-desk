@@ -327,5 +327,6 @@ function filesFor(
   colliding: Set<string>,
 ): string | undefined {
   const ref = names.get(hit.document_id)
-  return ref && colliding.has(ref.name) ? ref.file : undefined
+  if (!ref || !colliding.has(ref.name)) return undefined
+  return ref.file || hit.file_label || undefined
 }

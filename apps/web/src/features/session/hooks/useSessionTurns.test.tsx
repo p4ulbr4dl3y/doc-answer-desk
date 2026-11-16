@@ -12,11 +12,17 @@ const common = {
   citations: [],
   grounding: 'answerer' as const,
   steps: [],
+  fragments_cut: false,
   truncated: false,
   ts: '',
 }
 
-const question = { ...common, seq: 1, role: 'user', text: 'сроки оплаты' } as SessionMessage
+const question = {
+  ...common,
+  seq: 1,
+  role: 'user',
+  text: 'сроки оплаты',
+} as unknown as SessionMessage
 const stoppedRecord = {
   ...common,
   seq: 2,
@@ -24,7 +30,7 @@ const stoppedRecord = {
   text: '',
   question_seq: 1,
   attrs: { error: 'Cancelled', 'ocrrag.question_seq': '1' },
-} as SessionMessage
+} as unknown as SessionMessage
 
 const frozen: LiveTurn = {
   query: 'сроки оплаты',
@@ -77,7 +83,7 @@ describe('useSessionTurns and an answered turn', () => {
       role: 'assistant',
       text: 'Договор говорит',
       question_seq: 1,
-    } as SessionMessage
+    } as unknown as SessionMessage
     const delivered: LiveTurn = {
       ...frozen,
       // A stop on an answer already on screen leaves it an answer, not a stopped turn:

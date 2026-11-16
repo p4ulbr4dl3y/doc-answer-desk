@@ -47,6 +47,11 @@ const SESSION = {
       seq: 2,
       role: 'assistant',
       text: 'Оплата - 30 дней [1].',
+      body: [
+        { kind: 'text', number: 0, text: 'Оплата - 30 дней ' },
+        { kind: 'citation', number: 1, text: '' },
+        { kind: 'text', number: 0, text: '.' },
+      ],
       ts: '2026-11-01T08:00:01Z',
       citations: [
         {
@@ -55,10 +60,17 @@ const SESSION = {
           page_from: 0,
           page_to: 0,
           snippet: 'Оплата в течение 30 дней.',
+          snippet_plain: 'Оплата в течение 30 дней.',
           source: 'upload:dogovor.pdf',
           block_ids: ['b1'],
           document_title: 'Договор аренды',
+          file_label: 'dogovor.pdf',
           page_count: 1,
+          evidence_empty: false,
+          evidence_spans: [],
+          evidence_terms: [],
+          evidence_trivial: false,
+          highlight_terms: [],
         },
       ],
     },
@@ -71,6 +83,7 @@ const PAGES = {
   document_id: 'doc-1',
   source: 'upload:dogovor.pdf',
   source_name: 'dogovor.pdf',
+  file_label: 'dogovor.pdf',
   content_hash: 'a'.repeat(64),
   media_type: 'application/pdf',
   display_name: 'Договор аренды',
@@ -79,6 +92,9 @@ const PAGES = {
   heading: '',
   origin: 'upload',
   page_count: 1,
+  has_scan: true,
+  leading_title_block_id: '',
+  outline: [],
   pages: [
     {
       index: 0,
@@ -87,6 +103,8 @@ const PAGES = {
       blocks: [
         {
           block_id: 'b1',
+          kind: 'paragraph',
+          tight: false,
           type: 'text',
           text: 'Оплата в течение 30 календарных дней.',
           bbox: [100, 200, 900, 300],
@@ -94,6 +112,8 @@ const PAGES = {
         },
         {
           block_id: 'b2',
+          kind: 'paragraph',
+          tight: false,
           type: 'text',
           text: 'Арендатор подписывает акт.',
           bbox: [100, 400, 900, 500],

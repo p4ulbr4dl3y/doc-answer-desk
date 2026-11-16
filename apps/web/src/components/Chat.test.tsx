@@ -18,6 +18,7 @@ function messages(questionSeq: number | undefined): SessionMessage[] {
     citations: [],
     grounding: 'answerer' as const,
     steps: [],
+    fragments_cut: false,
     truncated: false,
     ts: '',
   }
@@ -32,7 +33,7 @@ function messages(questionSeq: number | undefined): SessionMessage[] {
       refused: true,
       question_seq: questionSeq,
     },
-  ] as SessionMessage[]
+  ] as unknown as SessionMessage[]
 }
 
 describe('ChatMessages question identity', () => {
@@ -87,6 +88,7 @@ function closedTurn(code: string): SessionMessage[] {
     citations: [],
     grounding: 'answerer' as const,
     steps: [],
+    fragments_cut: false,
     truncated: false,
     ts: '',
   }
@@ -100,7 +102,7 @@ function closedTurn(code: string): SessionMessage[] {
       question_seq: 1,
       attrs: { error: code, 'ocrrag.question_seq': '1' },
     },
-  ] as SessionMessage[]
+  ] as unknown as SessionMessage[]
 }
 
 describe('ChatMessages unfinished turns', () => {
@@ -142,12 +144,17 @@ describe('ChatMessages unfinished turns', () => {
       citations: [],
       grounding: 'answerer' as const,
       steps: [],
+      fragments_cut: false,
       truncated: false,
       ts: '',
     }
     render(
       <ChatMessages
-        messages={[{ ...common, seq: 1, role: 'user', text: 'Первый вопрос' }] as SessionMessage[]}
+        messages={
+          [
+            { ...common, seq: 1, role: 'user', text: 'Первый вопрос' },
+          ] as unknown as SessionMessage[]
+        }
         documents={new Map()}
         onSelect={() => undefined}
         onAsk={ask}
@@ -210,6 +217,7 @@ function liveAnswer(text: string, overrides: Partial<LiveTurn> = {}): LiveTurn {
         citations: [],
         grounding: 'answerer',
         steps: [],
+        fragments_cut: false,
         truncated: false,
         escalation: escalation(),
       },
@@ -237,6 +245,7 @@ describe('ChatMessages and a deep pass read back from the journal', () => {
       citations: [],
       grounding: 'answerer' as const,
       steps: [],
+      fragments_cut: false,
       truncated: false,
       ts: '',
     }
@@ -253,7 +262,7 @@ describe('ChatMessages and a deep pass read back from the journal', () => {
               question_seq: 1,
               escalation: escalation(),
             },
-          ] as SessionMessage[]
+          ] as unknown as SessionMessage[]
         }
         documents={new Map()}
         onSelect={() => undefined}
@@ -272,6 +281,7 @@ describe('ChatMessages and a deep pass read back from the journal', () => {
       citations: [],
       grounding: 'answerer' as const,
       steps: [],
+      fragments_cut: false,
       truncated: false,
       ts: '',
     }
@@ -289,7 +299,7 @@ describe('ChatMessages and a deep pass read back from the journal', () => {
               question_seq: 1,
               escalation: escalation('failed'),
             },
-          ] as SessionMessage[]
+          ] as unknown as SessionMessage[]
         }
         documents={new Map()}
         onSelect={() => undefined}
@@ -371,6 +381,7 @@ describe('LiveAnswer renders the answer the server laid out', () => {
       chunk_id: chunk,
       claim: 'Срок аренды 3 года.',
       document_title: 'Договор аренды',
+      file_label: 'договор.pdf',
       page_count: 5,
       page_from: 5,
       page_to: 5,
@@ -378,6 +389,11 @@ describe('LiveAnswer renders the answer the server laid out', () => {
       snippet_plain: 'срок аренды 3 года',
       source: 'upload:договор.pdf',
       block_ids: [],
+      evidence_empty: false,
+      evidence_spans: [],
+      evidence_terms: [],
+      evidence_trivial: false,
+      highlight_terms: [],
     }
     showLive(
       liveTurn({
@@ -396,6 +412,7 @@ describe('LiveAnswer renders the answer the server laid out', () => {
             citations: [citation],
             grounding: 'answerer',
             steps: [],
+            fragments_cut: false,
             truncated: false,
           },
         },
@@ -450,6 +467,7 @@ describe('stopped turn layout consistency', () => {
       citations: [],
       grounding: 'answerer' as const,
       steps: [],
+      fragments_cut: false,
       truncated: false,
       ts: '',
     }
@@ -468,7 +486,7 @@ describe('stopped turn layout consistency', () => {
               question_seq: 3,
               attrs: { error: 'Cancelled', 'ocrrag.question_seq': '3' },
             },
-          ] as SessionMessage[]
+          ] as unknown as SessionMessage[]
         }
         documents={new Map()}
         onSelect={() => undefined}

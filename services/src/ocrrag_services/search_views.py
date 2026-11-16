@@ -7,29 +7,75 @@ not about ranking.
 
 from __future__ import annotations
 
-from typing import Self
+from typing import Literal, Self
 
 from ocrrag_core import (
     Hit,
     ScoreKind,
     TableRowWindow,
+    file_label,
     has_match,
     has_table_row,
+    match_spans,
     match_window,
+    matched_terms,
     plain_text,
     table_row_window,
 )
+from pydantic import Field
 
+from .evidence import analyze_table_rows
 from .models import ServiceModel
 from .policy import SEARCH_SNIPPET_CHARS
 
 
-class SearchHit(ServiceModel):
-    """One ranked chunk on the wire: no index internals, only what a caller can use.
+class TableRowView(ServiceModel):
+    """Table window rows plus precomputed column/numeric/total metadata for rendering."""
 
-    `score_kind` travels with the score because dense, lexical, RRF and rerank scores are
-    not comparable with each other (ADR-0012).
-    """
+    header: tuple[str, ...] = ()
+    rows: tuple[tuple[str, ...], ...] = ()
+    index: int = 0
+    total: int = 0
+    has_header: bool = False
+    total_rows: tuple[int, ...] = ()
+    column_aligns: tuple[Literal["left", "right"], ...] = ()
+    column_kinds: tuple[Literal["hug", "flow"], ...] = ()
+    slack_column: int | None = None
+    numeric_cells: tuple[tuple[bool, ...], ...] = ()
+
+    @classmethod
+    def from_window(cls, window: TableRowWindow | None) -> Self | None:
+        if window is None:
+            return None
+        matrix: list[list[tuple[str, int, int, bool]]] = []
+        if window.header:
+            matrix.append([(text, 1, 1, True) for text in window.header])
+        for row in window.rows:
+            matrix.append([(text, 1, 1, False) for text in row])
+        analysis = analyze_table_rows(matrix)
+        return cls(
+            header=window.header,
+            rows=window.rows,
+            index=window.index,
+            total=window.total,
+            has_header=analysis.has_header or bool(window.header),
+            total_rows=analysis.total_rows,
+            column_aligns=analysis.column_aligns,
+            column_kinds=analysis.column_kinds,
+            slack_column=analysis.slack_column,
+            numeric_cells=analysis.numeric_cells,
+        )
+
+
+class TextSpan(ServiceModel):
+    """A `[start, end)` character span inside a plain-text string."""
+
+    start: int
+    end: int
+
+
+class SearchHit(ServiceModel):
+    """One ranked chunk on the wire: no index internals, only what a caller can use."""
 
     chunk_id: str
     document_id: str
@@ -39,50 +85,16 @@ class SearchHit(ServiceModel):
     score: float
     score_kind: ScoreKind
     source: str = ""
+    file_label: str = ""
     snippet: str = ""
     text_plain: str = ""
     snippet_plain: str = ""
+    snippet_highlights: tuple[TextSpan, ...] = ()
+    highlight_terms: tuple[str, ...] = ()
     block_ids: tuple[str, ...] = ()
-    """The blocks of the page this chunk was packed from (ADR-0096).
-
-    A search row is the same place a citation is: a document, a page, and a passage on it.
-    The reader who follows the row lands on the page and looks for the words; the blocks
-    are what the index already knows, so the page can mark them instead of asking the
-    reader to hunt. The chunk stores them, the row carries them, the page reads them.
-    """
     matched: bool = True
     table: bool = False
-    table_row: TableRowWindow | None = None
-    """The rows the window shows, with the headings they stand under (ADR-0118).
-
-    `snippet` stays what it was - the rows as text, with the mark and the dividers - because
-    copying, `matched` and `table` all read that string, and a client that does not know this
-    field yet prints it unchanged. `table_row` is the same rows as data, so a screen can put
-    every value under its own heading instead of guessing where one cell ended.
-    """
-    """Whether the window is a row of a table rather than a run of prose (ADR-0098).
-
-    A row of a table prints as values divided by a mark, and a reader who is not told so
-    reads four cells of two columns as one long sentence - or, worse, as a quotation that
-    does not contain the words the row marked, because the words sat in the cell that was
-    cut. The row says which of the two it is, and the screen can label it.
-    """
-    """A window of `text` around the words that matched, cut by sentence, with `…` at a cut.
-
-    The window is a row's budget, not a passage's: a list is scanned, so the row prints the
-    match and what follows it, and the whole fragment is one click away on its page. The
-    panel's citation window (600) is read, not scanned, which is why it is longer.
-
-    The chunk is what the index holds; the window is what the reader came for. A chunk runs
-    to `max_hit_chars` (3200), and its head is where the previous chunk ended, so a client
-    that prints `text` shows ten percent of the passage and usually not the part that
-    matched the query - the same defect ADR-0045 fixed for citations. Client-side clipping
-    cannot repair it: the words are past the clip.
-
-    `snippet_plain` and `text_plain` are the same two texts as text (ADR-0031): the window
-    is cut from plain text, so a table row stays a row of cells rather than a run of
-    `<td>`, and a client prints the field instead of stripping markup again.
-    """
+    table_row: TableRowView | None = None
 
     @classmethod
     def from_hit(cls, hit: Hit, *, claim: str = "") -> Self:
@@ -91,6 +103,8 @@ class SearchHit(ServiceModel):
             claim=claim or None,
             limit=SEARCH_SNIPPET_CHARS,
         )
+        plain = plain_text(hit.chunk.text)
+        matched = has_match(snippet, claim) if claim else True
         return cls(
             chunk_id=hit.chunk.id,
             document_id=hit.chunk.document_id,
@@ -100,35 +114,55 @@ class SearchHit(ServiceModel):
             score=hit.score,
             score_kind=hit.score_kind,
             source=hit.source,
+            file_label=file_label(hit.source),
             block_ids=hit.chunk.block_ids,
             snippet=snippet,
-            # A chunk of a table is markup; a row that prints it shows `<td>` where the
-            # numbers were. `snippet` is already cut from plain text, so its twin is the same
-            # string - a second pass would only turn the divider's non-breaking spaces into
-            # ordinary ones, which is the one thing the divider is for.
-            text_plain=plain_text(hit.chunk.text),
+            text_plain=plain,
             snippet_plain=snippet,
-            matched=has_match(snippet, claim) if claim else True,
+            snippet_highlights=tuple(
+                TextSpan(start=start, end=end)
+                for start, end in (match_spans(snippet, claim) if claim and matched else ())
+            ),
+            highlight_terms=matched_terms(plain, claim) if claim and matched else (),
+            matched=matched,
             table=has_table_row(snippet),
-            # The structure comes from the whole chunk and is narrowed to the window: the
-            # header row is usually above the cut, and only the rows the reader actually
-            # sees travel (ADR-0118).
-            table_row=table_row_window(hit.chunk.text, window=snippet),
+            table_row=TableRowView.from_window(table_row_window(hit.chunk.text, window=snippet)),
         )
 
 
 class SearchResult(ServiceModel):
-    """The window a caller asked for, and what it was cut from.
-
-    `total` is the number of distinct windows the pool held: equal to the list when
-    nothing was cut, larger when «Показать ещё» has something to bring. `pool` is the
-    retrieval window behind it, printed nowhere - it is here so a slow or thin search can
-    be read without re-running it.
-    """
+    """The window a caller asked for, and what it was cut from."""
 
     hits: tuple[SearchHit, ...]
     total: int
     pool: int = 0
 
 
-__all__ = ["SearchHit", "SearchResult"]
+class DocumentFindMatch(ServiceModel):
+    """One in-document search match anchored to its page, block, and optional table row."""
+
+    page: int = Field(ge=0)
+    block_id: str
+    row: int | None = None
+    count: int = Field(default=1, ge=1)
+
+
+class DocumentFindResult(ServiceModel):
+    """Server-computed in-document search hits across all pages of one document."""
+
+    namespace: str
+    document_id: str
+    query: str
+    total: int = 0
+    terms: tuple[str, ...] = ()
+    matches: tuple[DocumentFindMatch, ...] = ()
+
+
+__all__ = [
+    "DocumentFindMatch",
+    "DocumentFindResult",
+    "SearchHit",
+    "SearchResult",
+    "TableRowView",
+    "TextSpan",
+]

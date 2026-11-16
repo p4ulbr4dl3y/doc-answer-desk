@@ -43,8 +43,9 @@ type Raw = Record<string, unknown>
  * link that still names one opens the default order.
  */
 export const CORPUS_SORTS = ['added', 'title'] as const
+export const CORPUS_QUERY_SORTS = ['relevance', 'added', 'title'] as const
 
-export type CorpusSortOption = (typeof CORPUS_SORTS)[number]
+export type CorpusSortOption = (typeof CORPUS_QUERY_SORTS)[number]
 
 export const DEFAULT_CORPUS_SORT: CorpusSortOption = 'added'
 
@@ -140,7 +141,7 @@ export function corpusSearch(raw: Raw): CorpusSearch {
   if (q) search.q = q
   else if (raw.q !== undefined) search.q = undefined
   const sort = first(raw.sort)
-  if (typeof sort === 'string' && CORPUS_SORTS.includes(sort as CorpusSortOption)) {
+  if (typeof sort === 'string' && CORPUS_QUERY_SORTS.includes(sort as CorpusSortOption)) {
     search.sort = sort as CorpusSortOption
   } else if (sort !== undefined) {
     // Leaving the key out is not enough: the router lays this result over the raw address,

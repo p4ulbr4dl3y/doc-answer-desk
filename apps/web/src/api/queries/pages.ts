@@ -1,21 +1,33 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import * as api from '@/api/client'
 import { documentKeys, searchKeys } from '@/api/keys'
 import { documentRaw } from '@/api/original'
 import { rereadDocument, rereadPage } from '@/api/reread'
 import type { PageLayoutBody, RereadEffort } from '@/api/types'
-import { ApiError } from '@/lib/errors'
 import { BOUNDS } from '@/lib/wire'
 
 import { useThoroughReading } from './pipeline'
 
 /** The canonical pages: the document the OCR produced (ADR-0031). */
 export function usePages(documentId: string, from?: number, to?: number) {
+  const whole = from === undefined && to === undefined
   return useQuery({
     queryKey: documentKeys.pages(documentId, from, to),
-    queryFn: () => api.documentPages(documentId, { from, to }),
+    queryFn: () => api.documentPages(documentId, { from, to, includeOutline: whole }),
     enabled: documentId.length > 0,
+  })
+}
+
+/** Whole-document find across every canonical page on the server (including unloaded windows). */
+export function useDocumentFindQuery(documentId: string, q: string, enabled = true) {
+  const needle = q.trim()
+  return useQuery({
+    queryKey: documentKeys.find(documentId, needle),
+    queryFn: () => api.documentFind(documentId, needle),
+    enabled: enabled && documentId.length > 0 && needle.length >= 2,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
   })
 }
 
@@ -130,45 +142,6 @@ export function useRereadDocument(documentId: string) {
   return useMutation({
     mutationFn: (effort: RereadEffort) => rereadDocument(documentId, effort),
   })
-}
-
-/** The smallest render the API allows: enough to learn whether a raster exists. */
-const SCAN_PROBE_SIDE = 64
-
-/**
- * Whether a page has a raster behind it at all.
- *
- * A document added as text has pages and blocks but no image: the API answers 410/415.
- * A switch that offers "Скан" on such a page only announces its own absence, so the
- * screens ask this one cheap question first — a 64px render, cached under its own key so
- * the real viewer still fetches the size it needs.
- */
-export function usePageRaster(documentId: string, index: number) {
-  return useQuery({
-    queryKey: ['page-raster', documentId, index],
-    queryFn: () => api.pageImage(documentId, index, SCAN_PROBE_SIDE),
-    enabled: documentId.length > 0 && index >= 0,
-    retry: mayRetryRaster,
-    staleTime: Infinity,
-    gcTime: 10 * 60_000,
-  })
-}
-
-/** A page that has no image and never will: the document was added as text. */
-export function pageHasNoRaster(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 410 || error.status === 415)
-}
-
-/**
- * Whether asking for the raster probe again can change the answer.
- *
- * 410/415 are answers: the document was added as text and will never have a raster, so a
- * retry only repeats them. Any other failure is the server failing on a page it does have,
- * and the second ask can succeed — a probe that gave up on the first timeout hid a scan
- * that existed.
- */
-export function mayRetryRaster(attempt: number, error: unknown): boolean {
-  return !pageHasNoRaster(error) && attempt < 2
 }
 
 /** One page as a raster, cached by document, index and long side. */

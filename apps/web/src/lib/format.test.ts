@@ -25,6 +25,7 @@ import {
   jobResultLabel,
   jobStageLabel,
   jobStateLabel,
+  jobTargetLabels,
   pageLabel,
   pagesLabel,
   plural,
@@ -482,5 +483,38 @@ describe('elideShared', () => {
   it('never eats the characters that tell the two apart', () => {
     const shown = elideShared(['prikaz-41.pdf', 'prikaz-41a.pdf'])
     expect(new Set(shown.values()).size).toBe(2)
+  })
+})
+
+describe('jobFailure error codes and server labels', () => {
+  it('prefers structured error_code over legacy message parsing', () => {
+    expect(jobFailure('opaque line', 'transient')).toContain('Повторите позже')
+    expect(jobFailure('opaque line', 'password_protected')).toContain('повтор не поможет')
+    expect(jobFailure('opaque line', 'interrupted')).toContain('прерывалось')
+    expect(jobFailure('opaque line', 'internal')).toContain('Внутренняя ошибка')
+  })
+
+  it('prefers server target_labels and file_label when present', () => {
+    expect(
+      jobTargetLabels({
+        targets: ['procurement__host__raw-1234abcd.pdf'],
+        target_labels: ['raw.pdf'],
+      }),
+    ).toEqual(['raw.pdf'])
+    expect(
+      jobNameLabel({
+        kind: 'upload',
+        targets: ['procurement__host__raw-1234abcd.pdf'],
+        target_labels: ['clean.pdf'],
+      }),
+    ).toBe('clean.pdf')
+    expect(
+      documentOption({
+        document_id: 'doc-1',
+        display_name: 'Договор',
+        source_name: 'raw-1234abcd.pdf',
+        file_label: 'dogovor.pdf',
+      }).meta,
+    ).toBe('dogovor.pdf')
   })
 })

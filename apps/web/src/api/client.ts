@@ -9,6 +9,7 @@ import type {
   CreateKeyRequest,
   CreatedKey,
   DeleteReport,
+  DocumentFindResult,
   DocumentInfo,
   DocumentReview,
   DocumentMetaRequest,
@@ -62,13 +63,35 @@ export function sources(): Promise<SourcesResponse> {
 /** The canonical document: pages, typed blocks, tables and its own title. */
 export function documentPages(
   documentId: string,
-  window: { from?: number; to?: number },
+  window: {
+    from?: number
+    to?: number
+    includeMarkup?: boolean
+    includeOutline?: boolean
+  } = {},
 ): Promise<PagesResponse> {
   return send(
     client.GET('/v1/documents/{document_id}/pages', {
       params: {
         path: { document_id: documentId },
-        query: { page_from: window.from ?? null, page_to: window.to ?? null },
+        query: {
+          page_from: window.from ?? null,
+          page_to: window.to ?? null,
+          include_markup: window.includeMarkup,
+          include_outline: window.includeOutline,
+        },
+      },
+    }),
+  )
+}
+
+/** Whole-document substring/stem search across all canonical pages on the server. */
+export function documentFind(documentId: string, q: string): Promise<DocumentFindResult> {
+  return send(
+    client.GET('/v1/documents/{document_id}/find', {
+      params: {
+        path: { document_id: documentId },
+        query: { q },
       },
     }),
   )
