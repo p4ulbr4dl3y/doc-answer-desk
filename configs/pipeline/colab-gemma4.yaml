@@ -1,0 +1,125 @@
+# Colab-стенд с Gemma 4 E2B it Q4_K_M вместо Qwen3-1.7B-DPO.
+#
+# Тот же расклад, что в `colab-qwen3.yaml`: эмбеддер остаётся локальным (он входит в
+# `index_hash`), ответчик и реранкер живут на T4 (`colab preset apply rag-stack-gemma4 -s rag`).
+#
+# Отличия от qwen3 и почему:
+#   - alias `gemma-4-E2B-it`, `--reasoning off` на сервере: Gemma 4 думает только когда
+#     шаблон получает `enable_thinking=true` и вставляет `<|think|>` в system-тёрн.
+#     Клиент дублирует `enable_thinking: false`, как в примере карточки (Transformers
+#     передаёт тот же kwarg в apply_chat_template).
+#   - sampling по карточке модели: temp 1.0 / top_p 0.95 / top_k 64.
+#   - `json_verdict`: llama.cpp накладывает GBNF-грамматику, форма вердикта держится.
+#
+# Порты проброса (`colab forward -s rag -i ~/.ssh/id_ed25519_colab 18081:8081 18090:8090`):
+#   18081 -> llama-server gemma-4-E2B-it
+#   18090 -> llama-server ru-reranker-edge-150m
+#
+# Запуск: uv run ocrrag-api --spec configs/pipeline/colab-gemma4.yaml --port 8021
+version: "2"
+corpus: mac_docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120, escalation_s: 30.0}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: hybrid, rrf_k: 60}
+  rerank: {top_n: 15}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - port: connector
+    plugin: files
+    config:
+      root: data/corpus
+
+  - port: ocr
+    plugin: hybrid
+    config:
+      digital_extraction: true
+      min_digital_chars: 50
+      vlm_for_tables: true
+      fast_engine_name: paddle
+      vlm_engine_name: unlimited
+      vlm_settings:
+        base_url: "http://127.0.0.1:8099"
+        dpi: 200
+        max_side: 2600
+        no_repeat_ngram_size: 24
+        no_repeat_ngram_window: 1024
+
+  - port: chunker
+    plugin: layout
+    config:
+      tokenizer_path: "~/models/gguf/tokenizer-giga.json"
+      reading_order: geometry
+      drop_once_only: true
+      cut_without_boilerplate: true
+
+  # Локальный MLX Giga: остаётся на месте, иначе поедет namespace индекса.
+  - port: embedder
+    plugin: giga
+    config:
+      base_url: "http://127.0.0.1:8098"
+      dim: 1024
+
+  - port: store
+    plugin: pgvector
+    config:
+      dsn: "postgresql://localhost:5432/ocrrag"
+      dim: 1024
+      table: mac_chunks
+      hnsw_ef_search: 40
+      bm25_k1: 1.2
+      bm25_b: 0.75
+
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:18090"
+      model: ru-reranker-edge-150m
+      batch: 8
+
+  - port: answerer
+    id: plain
+    plugin: plain
+    escalate_to: rewrite
+    config:
+      base_url: "http://127.0.0.1:18081"
+      model: gemma-4-E2B-it
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.95, top_k: 64, min_p: 0.0}
+      json_verdict: true
+      json_schema: true
+      thinking: "off"
+      temperature: 1.0
+      max_tokens: 400
+      max_hits: 5
+      max_hit_chars: 3200
+      max_context_chars: 24000
+      max_history_tokens: 0
+      timeout_s: 120
+      retry_attempts: 2
+
+  - port: answerer
+    id: rewrite
+    plugin: rewrite
+    config:
+      base_url: "http://127.0.0.1:18081"
+      model: gemma-4-E2B-it
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.95, top_k: 64, min_p: 0.0}
+      json_verdict: true
+      json_schema: true
+      temperature: 1.0
+      max_tokens: 400
+      max_hits: 5
+      max_hit_chars: 3200
+      max_context_chars: 24000
+      max_history_tokens: 0
+      timeout_s: 120
+      retry_attempts: 2
