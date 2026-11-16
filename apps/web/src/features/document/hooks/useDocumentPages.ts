@@ -95,6 +95,7 @@ export function useDocumentPages({
   const rasterProbe = usePageRaster(documentId, canonical[0]?.page.index ?? -1)
   const canHoldScan = mediaType === 'application/pdf' || mediaType.startsWith('image/')
   const scanAvailable = canHoldScan && rasterProbe.isSuccess
+  const scanPending = canHoldScan && canonical.length > 0 && rasterProbe.isPending
   // A probe that failed for a reason other than "there is no raster" is not a verdict
   // about the document: the scan may be there and the server unable to render it right
   // now. Staying silent would leave the reader believing the page has no image at all.
@@ -118,6 +119,7 @@ export function useDocumentPages({
     fromFile,
     rasterProbe,
     scanAvailable,
+    scanPending,
     rasterBroken,
     // The original is served for a PDF or a raster and refused for anything else; the
     // menu offers the file only where the server can actually give it (ADR-0109).

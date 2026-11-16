@@ -158,4 +158,15 @@ describe('TablePreview', () => {
     expect(grid.style.gridTemplateColumns).toBe('minmax(min-content, 1fr)')
     expect(grid.className).not.toContain('border-rule-strong')
   })
+
+  it('never uses syllable hyphenation inside preview pairs', async () => {
+    stubWidths(720, 554)
+    const { container } = render(<TablePreview rows={ROWS} />)
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-mode]')?.getAttribute('data-mode')).toBe('pairs')
+    })
+    for (const dd of Array.from(container.querySelectorAll('dd'))) {
+      expect(dd.className).not.toContain('hyphens-auto')
+    }
+  })
 })

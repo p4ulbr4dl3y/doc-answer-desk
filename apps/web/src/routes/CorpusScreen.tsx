@@ -6,21 +6,13 @@ import { DocumentRow } from '@/components/DocumentRow'
 
 import { CorpusControls } from './corpus/Controls'
 import { FacetBar } from './corpus/Facets'
+import { ListSkeleton, PendingHeaderCheck, PendingHeaderTitle } from './corpus/ListSkeleton'
 import { SelectionBar } from './corpus/SelectionBar'
 import { useBulkJob } from './corpus/useBulkJob'
 import { useCorpusQuery } from './corpus/useCorpusQuery'
 import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
-import {
-  encodeTag,
-  filterParams,
-  isFiltering,
-  originFacets,
-  parseTag,
-  tagFacets,
-  toggleOrigin,
-  toggleTag,
-} from '@/lib/corpus'
-import type { CorpusFilters, OriginKey, Tag } from '@/lib/corpus'
+import { encodeTag, filterParams, isFiltering, parseTag, tagFacets, toggleTag } from '@/lib/corpus'
+import type { CorpusFilters, Tag } from '@/lib/corpus'
 import {
   collidingNames,
   corpusPages,
@@ -54,12 +46,11 @@ export function CorpusScreen() {
   // The chips live in the URL, so a link means the same list to whoever opens it. They are
   // also the server's parameters: the list arrives already narrowed, with `total` and the
   // facets counted over the whole corpus rather than over the pages this screen loaded.
-  const origins = useMemo(() => (search.origins ?? []) as OriginKey[], [search.origins])
   const tags = useMemo(
     () => (search.tags ?? []).map(parseTag).filter((tag): tag is Tag => tag !== null),
     [search.tags],
   )
-  const filters = useMemo<CorpusFilters>(() => ({ origins, tags }), [origins, tags])
+  const filters = useMemo<CorpusFilters>(() => ({ tags }), [tags])
   const filtering = isFiltering(filters)
   const params = useMemo(() => filterParams(filters), [filters])
   const index = useCorpusIndex(needle, sort, search.limit, true, params)
@@ -101,9 +92,6 @@ export function CorpusScreen() {
   // Counted by the server over the corpus behind the query, before the chips narrow it: a
   // selected chip must not erase the alternatives the reader did not select (ADR-0065).
   const tagOptions = useMemo(() => tagFacets(page), [page])
-  // One origin is not a choice. The chips appear the day a corpus mixes uploads with a
-  // connector or a folder, and never before — a filter that cannot change the list is noise.
-  const originOptions = useMemo(() => originFacets(page), [page])
   const selectedIds = useMemo(
     () => documents.filter((doc) => selected.has(doc.document_id)).map((doc) => doc.document_id),
     [documents, selected],
@@ -143,7 +131,7 @@ export function CorpusScreen() {
     onQueued: () => setSelected(new Set()),
   })
 
-  function narrow(patch: { origins?: string[]; tags?: string[] }) {
+  function narrow(patch: { tags?: string[] }) {
     void navigate({
       to: '/corpus',
       search: (prev) => ({ ...prev, limit: prev.limit ?? CORPUS_PAGE_SIZE, ...patch }),
@@ -156,13 +144,8 @@ export function CorpusScreen() {
     narrow({ tags: next.length > 0 ? next.map(encodeTag) : undefined })
   }
 
-  function applyOrigin(origin: OriginKey) {
-    const next = toggleOrigin(origins, origin)
-    narrow({ origins: next.length > 0 ? next : undefined })
-  }
-
   function clearFilters() {
-    narrow({ origins: undefined, tags: undefined })
+    narrow({ tags: undefined })
   }
 
   function applySort(value: CorpusSortOption) {
@@ -232,14 +215,11 @@ export function CorpusScreen() {
         orderable={orderable}
       />
 
-      {originOptions.length > 1 || tagOptions.length > 0 || filtering ? (
+      {tagOptions.length > 0 || filtering ? (
         <FacetBar
-          origins={origins}
           tags={tags}
-          originOptions={originOptions}
           tagOptions={tagOptions}
           filtering={filtering}
-          onOrigin={applyOrigin}
           onTag={applyTag}
           onClear={clearFilters}
         />
@@ -321,7 +301,9 @@ export function CorpusScreen() {
       {index.isPending || index.isError || shown.length > 0 || hasMore ? (
         <Card
           leading={
-            shown.length > 0 ? (
+            index.isPending ? (
+              <PendingHeaderCheck />
+            ) : shown.length > 0 ? (
               <label
                 title="Выбрать все на этой странице"
                 className="flex size-11 shrink-0 items-center justify-center"
@@ -337,7 +319,9 @@ export function CorpusScreen() {
           }
           title={heading ?? undefined}
           actions={
-            pages ? (
+            index.isPending ? (
+              <PendingHeaderTitle />
+            ) : pages ? (
               <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
                 {pages}
               </span>
@@ -407,28 +391,5 @@ export function CorpusScreen() {
         </Card>
       ) : null}
     </div>
-  )
-}
-
-/**
- * The shape of the list that is coming, at its own pitch: two bars per row, the same
- * 73px rows, the same 16px inset. The page then grows downward instead of jumping when
- * the answer lands. Flat bars, no shimmer: a gradient here reads as a loading screen.
- */
-function ListSkeleton() {
-  return (
-    <ul aria-hidden="true" className="divide-y divide-rule">
-      {Array.from({ length: 6 }, (_, index) => (
-        <li key={index} className="flex items-start gap-3 px-4 py-3.5">
-          <span className="flex size-11 shrink-0 items-start justify-center pt-1">
-            <span className="size-4 rounded-control bg-rule/60" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="h-5 w-[min(100%,20rem)] rounded-control bg-rule/60" />
-            <div className="mt-1 h-4 w-[min(100%,28rem)] rounded-control bg-rule/40" />
-          </div>
-        </li>
-      ))}
-    </ul>
   )
 }

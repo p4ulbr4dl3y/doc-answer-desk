@@ -83,9 +83,16 @@ export function DocumentTable({
   // need: a column that hugs its content cannot absorb a surplus, so a digit would sit in a
   // box of fifty pixels while the name of the thing stayed narrow (ADR-0104).
   const slack = slackColumn(rows, columns, size.width)
-  /** How wide a column is told to be: the hugging ones are told to be no wider than they are. */
+  /** How wide a column is told to be: the hugging ones are told to be no wider than they are,
+   * and a wide-table slack column keeps enough room so its words never wrap syllable by syllable. */
   const width = (column: number) =>
-    column === slack ? undefined : kinds[column] === 'hug' ? 'w-px' : undefined
+    column === slack
+      ? kinds[column] === 'flow'
+        ? 'md:min-w-40'
+        : undefined
+      : kinds[column] === 'hug'
+        ? 'w-px'
+        : undefined
   /** The grid column a cell of a row starts in. */
   const columnAt = (row: number, cell: number) => columns[row]?.[cell] ?? cell
   // A hit inside a cut table is a hit the reader cannot see: the find bar counts it, marks

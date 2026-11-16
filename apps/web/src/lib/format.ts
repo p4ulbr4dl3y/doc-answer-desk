@@ -469,22 +469,15 @@ export function formatDuration(
 }
 
 /**
- * What a finished job left in the index. "готово" repeated down a column says nothing;
- * the reader's question after a job ends is what came out of it.
+ * What a finished multi-document job produced, without exposing internal splitter chunk
+ * counts. Single-document jobs already show the document row and its page range above.
  */
 export function jobResultLabel(job: {
   documents: readonly { pages: number; chunks: number }[]
 }): string {
   const documents = job.documents
-  if (documents.length === 0) return ''
-  const chunks = documents.reduce((sum, report) => sum + report.chunks, 0)
-  if (documents.length > 1)
-    return [documentsLabel(documents.length), chunksLabel(chunks)].join(' · ')
-  const pages = documents[0]?.pages ?? 0
-  // `стр. 1–14` rather than "14 страниц": the corpus rows label a document the same way.
-  return [pages > 0 ? pageLabel(0, pages - 1) : '', chunks > 0 ? chunksLabel(chunks) : '']
-    .filter(Boolean)
-    .join(' · ')
+  if (documents.length <= 1) return ''
+  return documentsLabel(documents.length)
 }
 
 /**

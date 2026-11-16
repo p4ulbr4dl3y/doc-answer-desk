@@ -3,47 +3,36 @@ import { useMemo, useState } from 'react'
 import { Icon } from '@/components/icons'
 import { Button } from '@/components/ui'
 import { chipClass } from '@/lib/chip'
-import { hasTag, originLabel, tagLabel } from '@/lib/corpus'
-import type { Facet, OriginKey, Tag } from '@/lib/corpus'
+import { hasTag, tagLabel } from '@/lib/corpus'
+import type { Facet, Tag } from '@/lib/corpus'
 
 /** How many tag chips stand open before the rest are counted behind one word. */
 const VISIBLE_TAGS = 6
 
 /**
- * The filter bar of the corpus: what the list came from, and what it is tagged with.
+ * The filter bar of the corpus: the tags documents carry.
  *
- * Two axes, not one: an origin is a fact about how the bytes arrived (a bucket every
- * document has), a tag is a key somebody wrote on the document (a bucket most documents
- * do not have). They were eleven identical chips in one run, and the reader could not tell
- * which of them would empty the list.
- *
- * On a phone the bar is a door, not a wall: eleven chips stacked into eight rows pushed the
- * list itself below the fold. The count on the door says how many filters are on, so a
- * narrowed list never looks like a short one.
+ * On a phone the bar is a door, not a wall: chips stacked into many rows pushed the list
+ * itself below the fold. The count on the door says how many filters are on, so a narrowed
+ * list never looks like a short one.
  */
 export function FacetBar({
-  origins,
   tags,
-  originOptions,
   tagOptions,
   filtering,
-  onOrigin,
   onTag,
   onClear,
 }: {
-  origins: readonly OriginKey[]
   tags: readonly Tag[]
-  originOptions: readonly Facet<{ origin: OriginKey }>[]
   tagOptions: readonly Facet<Tag>[]
   filtering: boolean
-  onOrigin: (origin: OriginKey) => void
   onTag: (tag: Tag) => void
   onClear: () => void
 }) {
   const [open, setOpen] = useState(false)
   // The chip list is a sample until the reader asks for the whole vocabulary.
   const [allTags, setAllTags] = useState(false)
-  const active = origins.length + tags.length
+  const active = tags.length
   const visibleTags = useMemo(() => {
     if (allTags) return tagOptions
     const shown = tagOptions.slice(0, VISIBLE_TAGS)
@@ -90,24 +79,6 @@ export function FacetBar({
         aria-label="Фильтры"
         className={`${open ? 'flex' : 'hidden'} flex-wrap items-center gap-1.5 md:flex`}
       >
-        {originOptions.map((facet) => {
-          const on = origins.includes(facet.origin)
-          return (
-            <button
-              key={facet.origin}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onOrigin(facet.origin)}
-              className={chipClass(on)}
-            >
-              {originLabel(facet.origin)}
-              <FacetCount count={facet.count} on={on} />
-            </button>
-          )
-        })}
-        {/* The tag axis is named once, where it starts: a reader who does not know what a
-            tag is still sees that the chips after this word are a different kind of thing. */}
-        {tagOptions.length > 0 ? <span className="rule-label">Теги</span> : null}
         {visibleTags.map((facet) => {
           const on = hasTag(tags, facet)
           return (

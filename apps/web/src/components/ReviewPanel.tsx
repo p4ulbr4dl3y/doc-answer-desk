@@ -42,7 +42,6 @@ export function ReviewPanel({
   onGoToPage,
   next,
   onReview,
-  reindexed,
   reindexing,
 }: {
   /** The server's report: one row per page that needs a reader. */
@@ -58,8 +57,6 @@ export function ReviewPanel({
   next?: number | null
   /** Go to that page and open it for correction: one step, not a hunt through the list. */
   onReview?: (index: number) => void
-  /** How many chunks the last rebuild wrote; absent until one ran. */
-  reindexed?: number | null
   /** Rebuild is in flight: say what is happening without offering a second trigger. */
   reindexing?: boolean
 }) {
@@ -104,11 +101,6 @@ export function ReviewPanel({
           {reindexing ? (
             <span role="status" className="text-caption text-ink-faint">
               Обновляю поиск…
-            </span>
-          ) : null}
-          {reindexed != null ? (
-            <span className="text-caption text-ink-faint" data-review-reindexed>
-              фрагментов: <span className="numeric">{reindexed}</span>
             </span>
           ) : null}
           {next != null && onReview ? (

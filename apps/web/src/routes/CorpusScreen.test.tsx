@@ -122,45 +122,74 @@ describe('the documents screen', () => {
     expect(screen.getByRole('button', { name: 'Показать ещё (4)' })).toBeTruthy()
   })
 
-  it('prints the count a chip arrived with, even while more pages exist', () => {
+  it('prints the count a tag chip arrived with, even while more pages exist', () => {
     // The count describes the corpus behind the query, not the page that happens to be
     // loaded (ADR-0065) — so it is printed the moment it arrives, not after the last page.
     given([document('a1')], 250, {
       hasNextPage: true,
       facets: {
+        origins: [],
+        attrs: [
+          { key: 'collection', value: '2026', count: 240 },
+          { key: 'collection', value: '2025', count: 10 },
+        ],
+      },
+    })
+    render(<CorpusScreen />)
+
+    expect(screen.getByRole('button', { name: /Коллекция: 2026/ }).textContent).toContain('240')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('250 документов')
+  })
+
+  it('never renders origin filter chips even when the server sends origin facets', () => {
+    given([document('a1'), document('b2')], 2, {
+      facets: {
         origins: [
-          { origin: 'upload', count: 240 },
-          { origin: 'connector', count: 10 },
+          { origin: 'upload', count: 1 },
+          { origin: 'connector', count: 1 },
         ],
         attrs: [],
       },
     })
     render(<CorpusScreen />)
 
-    expect(screen.getByRole('button', { name: /Загруженные/ }).textContent).toContain('240')
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('250 документов')
+    expect(screen.queryByRole('button', { name: /Загруженные/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Из источников/ })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Фильтры' })).toBeNull()
   })
 
   it('says what a filter left, counted by the server', () => {
     params.search = { tags: ['collection=2027'] }
     given([document('a1')], 1, {
-      facets: { origins: [{ origin: 'upload', count: 3 }], attrs: [] },
+      facets: {
+        origins: [],
+        attrs: [
+          { key: 'collection', value: '2027', count: 1 },
+          { key: 'collection', value: '2026', count: 3 },
+        ],
+      },
     })
     render(<CorpusScreen />)
 
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Найдено: 1 документ')
     // The alternatives the reader did not pick are still counted: 3 documents exist.
-    expect(screen.getByRole('button', { name: /Загруженные/ }).textContent).toContain('3')
+    expect(screen.getByRole('button', { name: /Коллекция: 2026/ }).textContent).toContain('3')
   })
 
   it('reports a filter that leaves nothing, and keeps the chip that did it', () => {
     params.search = { tags: ['collection=2027'] }
-    given([], 0, { facets: { origins: [{ origin: 'upload', count: 3 }], attrs: [] } })
+    given([], 0, {
+      facets: {
+        origins: [],
+        attrs: [{ key: 'collection', value: '2027', count: 0 }],
+      },
+    })
     render(<CorpusScreen />)
 
     expect(screen.getByText('Под фильтр ничего не подошло')).toBeTruthy()
     // A narrowed list whose chip vanished could not be unnarrowed.
-    expect(screen.getByRole('button', { name: /Загруженные/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Коллекция: 2027/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Сбросить фильтры' })).toBeTruthy()
   })
 
   describe('the order of the list', () => {
@@ -288,7 +317,6 @@ describe('the documents screen', () => {
     expect(input).toHaveValue('договор')
     expect(hooks.useCorpusIndex).toHaveBeenCalledWith('договор', 'added', undefined, true, {
       attrs: undefined,
-      origins: undefined,
     })
 
     await user.clear(input)
@@ -297,5 +325,22 @@ describe('the documents screen', () => {
       search: (prev: Record<string, unknown>) => Record<string, unknown>
     }
     expect(lastCall.search({ limit: 100 })).toMatchObject({ limit: 100, q: 'акт' })
+  })
+
+  it('holds the card header slot while loading so rows do not jump down when data lands', () => {
+    given([])
+    hooks.useCorpusIndex.mockReturnValue({
+      ...hooks.useCorpusIndex(),
+      data: undefined,
+      isPending: true,
+    })
+    const { container } = render(<CorpusScreen />)
+
+    const cardHeader = container.querySelector('section > header')
+    const placeholder = container.querySelector('[data-corpus-header-placeholder="true"]')
+    expect(cardHeader).not.toBeNull()
+    expect(placeholder).not.toBeNull()
+    expect(placeholder?.className).toContain('size-11')
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
   })
 })

@@ -228,7 +228,7 @@ export function useSessionScroll({
       endRef.current?.scrollIntoView({ block: 'nearest' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [lastSeq, live?.text.length, live?.steps.length])
+  }, [lastSeq, live?.text.length, live?.steps.length, live?.phase])
 
   /** Older messages arrive above the reader: the handler records the height they land on. */
   function loadEarlier() {

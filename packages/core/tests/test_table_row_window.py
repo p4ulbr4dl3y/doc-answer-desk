@@ -187,3 +187,60 @@ def test_a_merged_cell_repeats_over_the_rows_it_covers_and_both_travel() -> None
 
     assert window is not None
     assert window.rows == (("Аренда", "120 000"), ("Аренда", "240 000"))
+
+
+WIDE_SALES_REPORT = (
+    "<p>Отчет по продажам за 2025 год</p>"
+    "<table>"
+    "<tr><th>П/П</th><th>Номенклатура</th><th>Количество продаж</th>"
+    "<th>Себ-ть</th><th>Сумма розничная</th><th>Прибыль</th>"
+    "<th>Прибыль,%</th><th>Оборот,%</th><th>Наценка,%</th><th>К. об.</th></tr>"
+    "<tr><td>1</td><td>(кол-во позиций: 186)</td><td>186,000</td>"
+    "<td>18 673,00</td><td>21 905,10</td><td>3 232,10</td>"
+    "<td>14,76</td><td>100,00</td><td>17,31</td><td>1,17</td></tr>"
+    "<tr><td>2</td><td>Хлеб пшеничный нарезной в упаковке 400 г</td><td>42,000</td>"
+    "<td>1 260,00</td><td>2 100,00</td><td>840,00</td>"
+    "<td>40,00</td><td>9,59</td><td>66,67</td><td>2,40</td></tr>"
+    "<tr><td>3</td><td>Молоко пастеризованное 3,2% тетрапак 1 л</td><td>55,000</td>"
+    "<td>3 300,00</td><td>4 400,00</td><td>1 100,00</td>"
+    "<td>25,00</td><td>20,09</td><td>33,33</td><td>1,80</td></tr>"
+    "<tr><td>4</td><td>Напиток безалкогольный газированный лимонад классический "
+    "стеклянная бутылка 0,5 л негазированная</td><td>18,000</td>"
+    "<td>900,00</td><td>1 620,00</td><td>720,00</td>"
+    "<td>44,44</td><td>7,40</td><td>80,00</td><td>3,10</td></tr>"
+    "</table>"
+)
+
+
+def test_a_wide_table_completes_its_first_body_row_rather_than_cutting_on_an_abbreviation() -> None:
+    # A 10-column sales report header + first row exceeds 220 chars and contains `К. об.`:
+    # cutting at `К.` produced `| П/П · ... · К....` with no complete body row for `table_row`.
+    window = _window(WIDE_SALES_REPORT, "отчет по продажам")
+
+    assert window is not None
+    assert window.header[0] == "П/П"
+    assert window.header[-1] == "К. об."
+    assert window.index == 0
+    assert window.rows[0][1] == "(кол-во позиций: 186)"
+
+
+def test_a_deep_match_inside_a_wide_table_row_keeps_the_whole_row() -> None:
+    window = _window(WIDE_SALES_REPORT, "негазированная")
+
+    assert window is not None
+    assert window.index == 3
+    assert window.rows == (
+        (
+            "4",
+            "Напиток безалкогольный газированный лимонад классический "
+            "стеклянная бутылка 0,5 л негазированная",
+            "18,000",
+            "900,00",
+            "1 620,00",
+            "720,00",
+            "44,44",
+            "7,40",
+            "80,00",
+            "3,10",
+        ),
+    )

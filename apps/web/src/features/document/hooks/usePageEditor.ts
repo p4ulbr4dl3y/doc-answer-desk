@@ -222,7 +222,6 @@ export function usePageEditor({
     rereadLabel: rereadPageLabel(thorough),
     rereadTitle: rereadPageTitle(thorough),
     reindexing: reindex.isPending,
-    reindexed: reindex.data?.chunks ?? null,
     reindexError: reindex.error,
     retryReindex: () => reindex.mutate(),
     recognizing: recognize.isPending,

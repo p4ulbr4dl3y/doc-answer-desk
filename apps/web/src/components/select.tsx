@@ -44,6 +44,7 @@ export function Select({
   className = '',
   disabled = false,
   variant = 'field',
+  align,
 }: {
   value: string
   options: readonly SelectOption[]
@@ -53,7 +54,10 @@ export function Select({
   className?: string
   disabled?: boolean
   variant?: SelectVariant
+  /** Which edge of the trigger the popup anchors to (`inline` defaults to `end`). */
+  align?: 'start' | 'end'
 }) {
+  const endAligned = (align ?? (variant === 'inline' ? 'end' : 'start')) === 'end'
   const id = useId()
   const root = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -98,10 +102,9 @@ export function Select({
     const panel = listRef.current
     if (!open || !anchor || !panel) return
     const rect = panel.getBoundingClientRect()
-    const rawLeft =
-      variant === 'inline'
-        ? Math.min(anchor.right, window.innerWidth - 8) - rect.width
-        : anchor.left
+    const rawLeft = endAligned
+      ? Math.min(anchor.right, window.innerWidth - 8) - rect.width
+      : anchor.left
     const shift = panelShift(rawLeft, rect.width, window.innerWidth)
     const below = window.innerHeight - anchor.bottom - 12
     const above = anchor.top - 12
@@ -110,7 +113,7 @@ export function Select({
     if (shift !== place.shift || up !== place.up || maxHeight !== place.maxHeight) {
       setPlace({ shift, up, maxHeight })
     }
-  }, [open, anchor, variant, place])
+  }, [open, anchor, endAligned, place])
 
   useEffect(() => {
     if (!open) return
@@ -203,7 +206,7 @@ export function Select({
                 ...(place.up
                   ? { bottom: window.innerHeight - anchor.top + 4 }
                   : { top: anchor.bottom + 4 }),
-                ...(variant === 'inline'
+                ...(endAligned
                   ? { right: Math.max(8, window.innerWidth - anchor.right) }
                   : { left: anchor.left }),
                 ...(place.shift ? { transform: `translateX(${place.shift}px)` } : {}),

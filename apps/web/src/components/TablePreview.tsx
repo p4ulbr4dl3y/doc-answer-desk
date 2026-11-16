@@ -131,7 +131,7 @@ export function TablePreview({
                     </dt>
                     <dd
                       className={`m-0 min-w-0 flex-1 text-small text-ink ${
-                        pair.numeric ? 'text-right tabular-nums' : 'break-words hyphens-auto'
+                        pair.numeric ? 'text-right tabular-nums' : 'break-words'
                       }`}
                     >
                       <Text value={pair.value} query={query} />

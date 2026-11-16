@@ -8,14 +8,11 @@ import {
   hasTag,
   headingOffer,
   isFiltering,
-  originFacets,
-  originLabel,
   parseTag,
   readerTags,
   tagFacets,
   tagLabel,
   tagParam,
-  toggleOrigin,
   toggleTag,
 } from './corpus'
 
@@ -36,46 +33,11 @@ function page(
   }
 }
 
-describe('origin facets', () => {
-  it('prints the server counts in the order they arrived', () => {
-    const listed = page([], {
-      origins: [
-        { origin: 'upload', count: 2 },
-        { origin: 'connector', count: 1 },
-      ],
-    })
-    expect(originFacets(listed)).toEqual([
-      { origin: 'upload', count: 2 },
-      { origin: 'connector', count: 1 },
-    ])
-  })
-
-  it('keeps an unrecorded origin in the bucket the server counted', () => {
-    const listed = page([], {
-      origins: [
-        { origin: 'upload', count: 2 },
-        { origin: 'unknown', count: 3 },
-      ],
-    })
-    expect(originFacets(listed)).toEqual([
-      { origin: 'upload', count: 2 },
-      { origin: 'unknown', count: 3 },
-    ])
-  })
-
+describe('tag facets', () => {
   it('draws nothing before the first page arrives', () => {
-    expect(originFacets(undefined)).toEqual([])
     expect(tagFacets(undefined)).toEqual([])
   })
 
-  it('names an unknown origin without leaking its token', () => {
-    expect(originLabel('upload')).toBe('Загруженные')
-    expect(originLabel('something-new')).toBe('Без источника')
-    expect(originLabel('')).toBe('Без источника')
-  })
-})
-
-describe('tag facets', () => {
   it('takes key, value and count from the wire, most used first', () => {
     const listed = page([], {
       attrs: [
@@ -130,16 +92,14 @@ describe('filter parameters', () => {
   })
 
   it('turns an empty chip set into an absent parameter, not an empty filter', () => {
-    expect(filterParams({ origins: [], tags: [] })).toEqual({
-      origins: undefined,
+    expect(filterParams({ tags: [] })).toEqual({
       attrs: undefined,
     })
     expect(
       filterParams({
-        origins: ['upload', 'path'],
         tags: [{ key: 'collection', value: '2026' }],
       }),
-    ).toEqual({ origins: ['upload', 'path'], attrs: ['collection=2026'] })
+    ).toEqual({ attrs: ['collection=2026'] })
   })
 })
 
@@ -149,14 +109,11 @@ describe('chips', () => {
     const one = toggleTag([], tag)
     expect(hasTag(one, tag)).toBe(true)
     expect(toggleTag(one, tag)).toEqual([])
-    expect(toggleOrigin(['upload'], 'upload')).toEqual([])
-    expect(toggleOrigin(['upload'], 'path')).toEqual(['upload', 'path'])
   })
 
   it('knows when nothing narrows the list', () => {
-    expect(isFiltering({ origins: [], tags: [] })).toBe(false)
-    expect(isFiltering({ origins: ['path'], tags: [] })).toBe(true)
-    expect(isFiltering({ origins: [], tags: [{ key: 'a', value: '' }] })).toBe(true)
+    expect(isFiltering({ tags: [] })).toBe(false)
+    expect(isFiltering({ tags: [{ key: 'a', value: '' }] })).toBe(true)
   })
 })
 

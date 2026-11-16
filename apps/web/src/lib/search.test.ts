@@ -106,6 +106,12 @@ describe('corpusSearch', () => {
     expect(corpusSearch({ q: '  договор ' })).toEqual({ limit: CORPUS_PAGE_SIZE, q: 'договор' })
     expect(corpusSearch({ q: '   ' })).toEqual({ limit: CORPUS_PAGE_SIZE })
   })
+
+  it('drops retired origins links without leaving them in the URL', () => {
+    const raw = { origins: 'upload' }
+    expect({ ...raw, ...corpusSearch(raw) }.origins).toBeUndefined()
+    expect('origins' in corpusSearch({})).toBe(false)
+  })
 })
 
 describe('documentSearch', () => {

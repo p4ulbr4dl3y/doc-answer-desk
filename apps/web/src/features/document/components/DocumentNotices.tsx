@@ -40,6 +40,7 @@ export function DocumentErrors({
  */
 export function ScanBar({
   scanAvailable,
+  scanPending = false,
   rasterBroken,
   mode,
   onModeChange,
@@ -47,6 +48,7 @@ export function ScanBar({
 }: {
   comparing?: boolean
   scanAvailable: boolean
+  scanPending?: boolean
   rasterBroken: boolean
   mode: ViewMode
   onModeChange: (mode: ViewMode) => void
@@ -58,6 +60,16 @@ export function ScanBar({
         <div className="mx-auto flex w-full max-w-sheet items-start justify-between gap-2">
           <ViewSwitch mode={mode} onChange={onModeChange} />
           {mode === 'text' ? null : <ScanLampToggle />}
+        </div>
+      ) : scanPending ? (
+        <div
+          aria-hidden="true"
+          data-scan-bar-placeholder="true"
+          className="mx-auto flex w-full max-w-sheet items-start justify-between gap-2"
+        >
+          <div className="mb-2 inline-flex rounded-control border border-transparent p-0.5">
+            <span className="min-h-11 w-56 rounded-control bg-rule/40 md:min-h-7" />
+          </div>
         </div>
       ) : null}
 
@@ -87,7 +99,6 @@ export function ReviewCard({
   onGoToPage,
   next,
   onReview,
-  reindexed,
   reindexing,
 }: {
   pages: CorrectionPage[]
@@ -95,7 +106,6 @@ export function ReviewCard({
   onGoToPage: (index: number) => void
   next?: number | null
   onReview?: (index: number) => void
-  reindexed: number | null
   reindexing?: boolean
 }) {
   return (
@@ -106,7 +116,6 @@ export function ReviewCard({
         onGoToPage={onGoToPage}
         next={next}
         onReview={onReview}
-        reindexed={reindexed}
         reindexing={reindexing}
       />
     </div>

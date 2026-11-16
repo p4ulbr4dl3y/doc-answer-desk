@@ -442,3 +442,65 @@ describe('LiveAnswer announcements', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Ответ готов.')
   })
 })
+
+describe('stopped turn layout consistency', () => {
+  it('groups question and notice with mb-3 and separates turns with mb-8 in ChatMessages', () => {
+    const common = {
+      body: [],
+      citations: [],
+      grounding: 'answerer' as const,
+      steps: [],
+      truncated: false,
+      ts: '',
+    }
+    const { container } = render(
+      <ChatMessages
+        messages={
+          [
+            { ...common, seq: 1, role: 'user', text: 'Первый вопрос' },
+            { ...common, seq: 2, role: 'assistant', text: 'Первый ответ', question_seq: 1 },
+            { ...common, seq: 3, role: 'user', text: 'Второй вопрос' },
+            {
+              ...common,
+              seq: 4,
+              role: 'assistant',
+              text: '',
+              question_seq: 3,
+              attrs: { error: 'Cancelled', 'ocrrag.question_seq': '3' },
+            },
+          ] as SessionMessage[]
+        }
+        documents={new Map()}
+        onSelect={() => undefined}
+      />,
+    )
+
+    const items = container.querySelectorAll('ol > li')
+    expect(items[0]).toHaveClass('mb-3')
+    expect(items[1]).toHaveClass('mb-8')
+    expect(items[2]).toHaveClass('mb-3')
+    expect(items[3]?.className).not.toMatch(/\bmb-/)
+  })
+
+  it('omits partial text and keeps sr-only status outside space-y-3 when LiveAnswer is stopped', () => {
+    const { container } = showLive(
+      liveTurn({
+        query: 'сколько стоит килограмм сыра',
+        text: 'Частичный ответ',
+        firstRefusal: 'Первый проход не нашёл.',
+        phase: 'stopped',
+      }),
+    )
+
+    expect(screen.getByText('сколько стоит килограмм сыра')).toBeVisible()
+    expect(screen.getByText('Ответ остановлен')).toBeVisible()
+    expect(screen.queryByText('Частичный ответ')).not.toBeInTheDocument()
+    expect(screen.queryByText('Первый проход не нашёл.')).not.toBeInTheDocument()
+
+    const spaced = container.querySelector('.space-y-3')
+    expect(spaced).not.toBeNull()
+    expect(spaced?.lastElementChild).toBe(
+      screen.getByText('Ответ остановлен').closest('[role="status"]'),
+    )
+  })
+})

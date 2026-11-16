@@ -15,8 +15,8 @@ const SORTS: Record<CorpusSortOption, string> = {
  * field keeps enough width to show what it searches.
  *
  * The order is offered only while there is something to order: a control that cannot change
- * the list is noise, the same rule the origin chips follow. The search field stays - on an
- * empty list it is still the place a reader types before deciding the corpus has nothing.
+ * the list is noise. The search field stays - on an empty list it is still the place a
+ * reader types before deciding the corpus has nothing.
  */
 export function CorpusControls({
   query,
@@ -48,6 +48,7 @@ export function CorpusControls({
           value={sort}
           onChange={(value) => onSort(value as CorpusSortOption)}
           label="Сортировка"
+          align="end"
           className="min-w-36 shrink-0"
           options={CORPUS_SORTS.map((key) => ({ value: key, label: SORTS[key] }))}
         />

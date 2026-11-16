@@ -301,14 +301,12 @@ describe('jobNameLabel', () => {
 })
 
 describe('jobResultLabel', () => {
-  it('says what a finished job left in the index', () => {
-    expect(jobResultLabel({ documents: [{ pages: 14, chunks: 3 }] })).toBe(
-      'стр. 1–14 · 3 фрагмента',
-    )
-    expect(jobResultLabel({ documents: [{ pages: 1, chunks: 1 }] })).toBe('стр. 1 · 1 фрагмент')
+  it('omits single-document summary because the document row already shows pages', () => {
+    expect(jobResultLabel({ documents: [{ pages: 14, chunks: 3 }] })).toBe('')
+    expect(jobResultLabel({ documents: [{ pages: 1, chunks: 1 }] })).toBe('')
   })
 
-  it('counts documents when the job produced more than one', () => {
+  it('counts documents without internal chunk counts when the job produced more than one', () => {
     expect(
       jobResultLabel({
         documents: [
@@ -316,10 +314,10 @@ describe('jobResultLabel', () => {
           { pages: 3, chunks: 6 },
         ],
       }),
-    ).toBe('2 документа · 10 фрагментов')
+    ).toBe('2 документа')
   })
 
-  it('says nothing rather than nothing-in-particular', () => {
+  it('says nothing when no documents were produced', () => {
     expect(jobResultLabel({ documents: [] })).toBe('')
   })
 })

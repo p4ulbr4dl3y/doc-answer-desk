@@ -80,12 +80,37 @@ def _stems(text: str) -> set[str]:
     return {word_stem(word) for word in _WORD_RE.findall(text)}
 
 
+def _line_start(text: str, pos: int, floor: int = 0) -> int:
+    stop = text.rfind("\n", floor, pos)
+    return floor if stop < 0 else stop + 1
+
+
+def _is_table_line(text: str, pos: int) -> bool:
+    return text[_line_start(text, pos) :].startswith(ROW_MARK)
+
+
+def _starts_table(body: str, row_start: int) -> bool:
+    """Whether `row_start` is the first line of a table rather than a row mid-table."""
+    if row_start <= 0:
+        return True
+    prev_end = row_start - 1
+    prev_start = _line_start(body, prev_end)
+    return not body[prev_start:prev_end].startswith(ROW_MARK)
+
+
 def _units(text: str) -> list[tuple[int, int]]:
-    """Sentence-ish spans that carry text; blank lines are not context."""
+    """Sentence-ish spans that carry text; a table row stays one span."""
     spans: list[tuple[int, int]] = []
-    for match in _UNIT_RE.finditer(text):
-        if match.group().strip():
-            spans.append((match.start(), match.end()))
+    cursor = 0
+    for line in text.splitlines(keepends=True):
+        if line.startswith(ROW_MARK):
+            if line.strip():
+                spans.append((cursor, cursor + len(line)))
+        else:
+            for match in _UNIT_RE.finditer(line):
+                if match.group().strip():
+                    spans.append((cursor + match.start(), cursor + match.end()))
+        cursor += len(line)
     return spans
 
 
@@ -95,13 +120,26 @@ def _head(text: str, limit: int) -> str:
         return text.strip()
     head = text[:limit]
     # A sentence end reads as a passage cut; a word end reads as a word cut in half.
+    # Abbreviations inside a table row (`руб.`, `К.`) are cell text, never sentence ends.
     for mark in (". ", "! ", "? ", "\u2026 ", "\n"):
-        stop = head.rfind(mark)
-        if stop >= limit // 2:
+        pos = len(head)
+        while True:
+            stop = head.rfind(mark, 0, pos)
+            if stop < limit // 2:
+                break
+            if mark != "\n" and _is_table_line(head, stop):
+                pos = stop
+                continue
+            if mark == "\n":
+                return head[:stop].rstrip() + ELLIPSIS
+            if mark == "\u2026 ":
+                return head[: stop + 1].rstrip()
             return head[: stop + 1].rstrip() + ELLIPSIS
     stop = head.rfind(" ")
     if stop >= limit // 2:
         head = head[:stop]
+    if _is_table_line(head, len(head)):
+        return head.rstrip(" .,;:-") + ELLIPSIS
     return head.rstrip(" ,;:-") + ELLIPSIS
 
 
@@ -200,6 +238,49 @@ def citation_snippet(
 LEAD_CHARS: Final = 120
 
 
+def _table_window_cut(body: str, start: int, limit: int, row_limit: int) -> str | None:
+    """Keep whole table rows when `limit` lands mid-row, completing a wide header or row."""
+    end = start + limit
+    if end >= len(body):
+        return None
+    line_start = _line_start(body, end, start)
+    if not body[line_start:].startswith(ROW_MARK):
+        return None
+    complete = 0
+    first_row_start: int | None = None
+    pos = start
+    while pos < line_start:
+        nl = body.find("\n", pos, line_start)
+        next_pos = line_start if nl < 0 else nl + 1
+        if body[pos:].startswith(ROW_MARK):
+            if first_row_start is None:
+                first_row_start = pos
+            complete += 1
+        pos = next_pos
+    anchor_row = first_row_start if first_row_start is not None else line_start
+    min_rows = 2 if _starts_table(body, anchor_row) else 1
+    if complete >= min_rows and line_start > start:
+        return body[start : line_start - 1].rstrip() + ELLIPSIS
+    cursor = line_start
+    count = complete
+    cap = min(len(body), start + row_limit)
+    last_row_end: int | None = None
+    while cursor < cap and count < min_rows:
+        if not body[cursor:].startswith(ROW_MARK):
+            break
+        nl = body.find("\n", cursor)
+        next_end = len(body) if nl < 0 else nl
+        if next_end > cap:
+            break
+        count += 1
+        last_row_end = next_end
+        cursor = len(body) if nl < 0 else nl + 1
+    if last_row_end is None:
+        return None
+    suffix = ELLIPSIS if last_row_end < len(body) else ""
+    return body[start:last_row_end].rstrip() + suffix
+
+
 def match_window(
     text: str,
     *,
@@ -226,9 +307,10 @@ def match_window(
     if len(body) <= limit:
         return body
 
+    row_limit = max(limit, SNIPPET_CHARS)
     offset = _match_offset(body, claim) if claim else None
     if offset is None:
-        return _head(body, limit)
+        return _table_window_cut(body, 0, limit, row_limit) or _head(body, limit)
 
     start = max(0, offset - LEAD_CHARS)
     # Prefer a sentence start nearby: a window that opens mid-sentence reads as a mistake,
@@ -237,15 +319,35 @@ def match_window(
         # Only inside the lead: a sentence start further back would push the words down the
         # window, which is the defect this function exists to avoid.
         for mark in (". ", "! ", "? ", "\u2026 ", "\n"):
-            stop = body.rfind(mark, start, offset)
-            if stop >= start:
-                start = stop + 2
+            pos = offset
+            while True:
+                stop = body.rfind(mark, start, pos)
+                if stop < start:
+                    break
+                if mark != "\n" and _is_table_line(body, stop):
+                    pos = stop
+                    continue
+                start = stop + len(mark)
                 break
+            else:
+                continue
+            break
+    row_start = _line_start(body, offset)
+    if body[row_start:].startswith(ROW_MARK) and offset - row_start <= row_limit // 2:
+        start = min(start, row_start)
     # Never split a word on the way in.
     while 0 < start < len(body) and not body[start - 1].isspace():
         start -= 1
-    piece = _head(body[start:], limit)
-    return (ELLIPSIS if start > 0 else "") + piece
+    tail = body[start:]
+    if len(tail) <= limit:
+        piece = tail.strip()
+    else:
+        piece = _table_window_cut(body, start, limit, row_limit) or _head(tail, limit)
+    if start == 0:
+        return piece
+    if body[start - 1] == "\n" and piece.startswith(ROW_MARK):
+        return ELLIPSIS + "\n" + piece
+    return ELLIPSIS + piece
 
 
 def _body_rows(table: TableData) -> tuple[tuple[str, ...], list[tuple[str, ...]]]:

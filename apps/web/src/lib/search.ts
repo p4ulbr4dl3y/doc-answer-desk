@@ -6,8 +6,7 @@
  * not `NaN` deep inside a request.
  */
 
-import { ORIGINS, parseTag } from '@/lib/corpus'
-import type { Origin } from '@/lib/corpus'
+import { parseTag } from '@/lib/corpus'
 import { BOUNDS } from '@/lib/wire'
 import { listValue } from './search-params'
 export { stringifySearch } from './search-params'
@@ -55,8 +54,6 @@ export type CorpusSearch = {
   q?: string
   /** Omitted means the default order, so a plain `/corpus` stays canonical. */
   sort?: CorpusSortOption
-  /** `upload`, `connector`, `path`: how bytes entered the index. */
-  origins?: string[]
   /** Tag chips, encoded as `key=value` (see `lib/corpus.ts`). */
   tags?: string[]
 }
@@ -151,12 +148,9 @@ export function corpusSearch(raw: Raw): CorpusSearch {
     // reach the request. Naming it `undefined` is what takes it out (ADR-0095).
     search.sort = undefined
   }
-  // A hand-edited link may name an origin or a tag the screen cannot show: it is dropped
-  // instead of becoming an invisible filter that hides every row.
-  const origins = [...new Set(listValue(raw.origins))].filter((origin) =>
-    ORIGINS.includes(origin as Origin),
-  )
-  if (origins.length > 0) search.origins = origins
+  // A hand-edited link may name a tag the screen cannot show, or carry a retired `origins`
+  // parameter: both are dropped instead of persisting in the URL.
+  if (raw.origins !== undefined) (search as Raw).origins = undefined
   const tags = [...new Set(listValue(raw.tags))].filter((tag) => parseTag(tag) !== null)
   if (tags.length > 0) search.tags = tags
   return search

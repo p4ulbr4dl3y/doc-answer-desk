@@ -1,50 +1,15 @@
 /**
- * The corpus filter vocabulary: tokens, labels, links and the server's counts.
+ * The corpus filter vocabulary: tag labels, links and the server's counts.
  *
  * Counting and filtering are the server's job (ADR-0065): `GET /documents` narrows by
- * `origin` and `attrs` before the cursor and answers with `facets` over the set behind the
- * query. This module only turns those tokens into Russian, and chips into wire values.
+ * `attrs` before the cursor and answers with `facets` over the set behind the query.
+ * This module only turns those tokens into Russian, and chips into wire values.
  * Everything here is pure, so the screen only renders.
  */
 
 import type { AttrFacet, DocumentsResponse } from '@/api/types'
 import { daysBetween, formatDay } from './format'
-import { ORIGIN_TOKENS, PROVENANCE_ATTRS as PIPELINE_ATTRS } from './wire'
-
-/**
- * The tokens the wire uses for how bytes entered the index, in display order.
- *
- * `ORIGIN_TOKENS` is the server's list (`services.policy`), generated into
- * `lib/wire.ts`; it already ends with `unknown`, the bucket an origin-less document
- * falls into (ADR-0065). Restating it here meant a new token reached the server, the
- * facets and the wire while the filter row stayed silent about it (ADR-0077).
- */
-export const ORIGINS = ORIGIN_TOKENS
-export type Origin = (typeof ORIGINS)[number]
-
-/**
- * `origin` is empty on everything indexed before the pipeline recorded provenance, and the
- * wire is free to add a token. A row with no origin is still a bucket: a filter that drops
- * it silently would hide most of the list behind one click.
- */
-export const UNKNOWN_ORIGIN = 'unknown'
-export type OriginKey = Origin | typeof UNKNOWN_ORIGIN
-
-export function originKey(origin: string): OriginKey {
-  return ORIGINS.includes(origin as Origin) ? (origin as Origin) : UNKNOWN_ORIGIN
-}
-
-const ORIGIN_LABELS: Record<OriginKey, string> = {
-  upload: 'Загруженные',
-  connector: 'Из источников',
-  path: 'С диска',
-  unknown: 'Без источника',
-}
-
-/** A storage value a reader never sees: an unknown one becomes a neutral word. */
-export function originLabel(origin: string): string {
-  return ORIGIN_LABELS[originKey(origin)]
-}
+import { PROVENANCE_ATTRS as PIPELINE_ATTRS } from './wire'
 
 /** One tag is a key and a value; both are shown, because the key says what it means. */
 export type Tag = {
@@ -70,11 +35,10 @@ export function readerTags(attrs: Record<string, string> | undefined): Tag[] {
 }
 
 export type CorpusFilters = {
-  origins: OriginKey[]
   tags: Tag[]
 }
 
-export const NO_FILTERS: CorpusFilters = { origins: [], tags: [] }
+export const NO_FILTERS: CorpusFilters = { tags: [] }
 
 /** A tag in a link: `collection=2026`. Both halves are escaped, so a value may hold `,`. */
 export function encodeTag(tag: Tag): string {
@@ -146,10 +110,6 @@ export function toggleTag(tags: readonly Tag[], tag: Tag): Tag[] {
   return hasTag(tags, tag) ? tags.filter((item) => !sameTag(item, tag)) : [...tags, tag]
 }
 
-export function toggleOrigin(origins: readonly OriginKey[], origin: OriginKey): OriginKey[] {
-  return origins.includes(origin) ? origins.filter((item) => item !== origin) : [...origins, origin]
-}
-
 /**
  * The wire form of a tag: `key=value`, split by the server on the first `=`. No escaping
  * here — the HTTP client encodes the whole pair, so a value may hold `=`, `,` or a space.
@@ -158,34 +118,20 @@ export function tagParam(tag: Tag): string {
   return `${tag.key}=${tag.value}`
 }
 
-/** The two query parameters the chips turn into; an empty list is an absent filter. */
+/** The query parameter the chips turn into; an empty list is an absent filter. */
 export function filterParams(filters: CorpusFilters): {
-  origins: readonly string[] | undefined
   attrs: readonly string[] | undefined
 } {
   return {
-    origins: filters.origins.length > 0 ? filters.origins : undefined,
     attrs: filters.tags.length > 0 ? filters.tags.map(tagParam) : undefined,
   }
 }
 
 export function isFiltering(filters: CorpusFilters): boolean {
-  return filters.origins.length > 0 || filters.tags.length > 0
+  return filters.tags.length > 0
 }
 
 export type Facet<T> = T & { count: number }
-
-/**
- * Origin chips, counted by the server over the whole corpus behind the query. Only origins
- * that exist appear, and an unrecorded or future token is one bucket: a filter that dropped
- * it silently would hide most of the corpus behind one click.
- */
-export function originFacets(page: DocumentsResponse | undefined): Facet<{ origin: OriginKey }>[] {
-  return (page?.facets.origins ?? []).map((facet) => ({
-    origin: originKey(facet.origin),
-    count: facet.count,
-  }))
-}
 
 /**
  * Tag chips, most used first, exactly as the server counted them. The wire already carries

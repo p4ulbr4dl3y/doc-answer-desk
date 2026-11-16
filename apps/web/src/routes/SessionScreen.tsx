@@ -265,14 +265,10 @@ export function SessionScreen() {
               </div>
             ) : null}
             {/* The turns are one measurable thing; the anchor and the pager below are
-                screen furniture, not dialogue, and must not lend it height. The bottom
-                padding is the room the stage line needs: it is the last thing on screen
-                while the answer is still being searched for, and it must not sit on the
-                dock's edge. */}
-            <div
-              ref={messagesRef}
-              className={`flex flex-col gap-6 [overflow-anchor:none] ${turns.live ? 'pb-6' : ''}`}
-            >
+                screen furniture, not dialogue, and must not lend it height. The gap
+                matches `ChatMessages` between turns (`mb-8`) so live-to-journal
+                hand-off keeps every element in place. */}
+            <div ref={messagesRef} className="flex flex-col gap-8 [overflow-anchor:none]">
               {/* The live turn is the dialogue while it runs: an empty journal
                   under it is not an empty dialogue, and «Диалог пуст» above the
                   question would lie. */}

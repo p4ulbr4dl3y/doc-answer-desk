@@ -58,6 +58,7 @@ export function DocumentScreen() {
     fromFile,
     rasterProbe,
     scanAvailable,
+    scanPending,
     rasterBroken,
     originalAvailable,
   } = document
@@ -275,6 +276,7 @@ export function DocumentScreen() {
             <ScanBar
               comparing={panes.comparing}
               scanAvailable={scanAvailable}
+              scanPending={scanPending}
               rasterBroken={rasterBroken}
               mode={mode}
               onModeChange={panes.setViewMode}
@@ -293,7 +295,6 @@ export function DocumentScreen() {
                 nav.goToPage(index)
                 editor.openEditor(index)
               }}
-              reindexed={editor.reindexed}
               reindexing={editor.reindexing}
             />
           ) : null}

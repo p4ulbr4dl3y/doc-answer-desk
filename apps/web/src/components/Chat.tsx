@@ -108,7 +108,7 @@ export function ChatMessages({
   return (
     // Not a live region: the turn that arrives while the reader waits is announced by
     // `LiveAnswer`, and re-reading the whole log on every refetch only adds noise.
-    <ol className="space-y-8">
+    <ol>
       {messages.map((message, index) => {
         const question = questionBefore(messages, index)
         // The journal closes a turn that produced no answer with the code that ended it,
@@ -116,8 +116,21 @@ export function ChatMessages({
         // read the same way: what happened, and how to ask again.
         const failure = message.role === 'assistant' ? message.attrs?.error : undefined
         const unanswered = message.role === 'user' && index === messages.length - 1
+        const next = messages[index + 1]
+        // A question and its reply share one turn (`mb-3`, matching `LiveAnswer` and
+        // `unanswered`), while separate turns keep `mb-8` so settling never shifts the notice.
+        const spacing =
+          index === messages.length - 1
+            ? ''
+            : message.role === 'user' && next?.role === 'assistant'
+              ? 'mb-3'
+              : 'mb-8'
         return (
-          <li key={message.seq} id={`turn-${message.seq}`} className="scroll-mt-[6.5rem]">
+          <li
+            key={message.seq}
+            id={`turn-${message.seq}`}
+            className={spacing ? `scroll-mt-[6.5rem] ${spacing}` : 'scroll-mt-[6.5rem]'}
+          >
             {message.role === 'user' ? (
               <>
                 <Question text={message.text} />
@@ -191,8 +204,9 @@ export function LiveAnswer({
   /** The same request once more, after a turn that stopped talking. */
   onRetry?: () => void
 }) {
+  const stopped = turn.phase === 'stopped'
   const answer = turn.answer?.answer
-  const text = answer?.text ?? turn.text
+  const text = stopped ? '' : (answer?.text ?? turn.text)
   const refused = answer?.refused ?? undefined
   const deep = answer?.escalation ?? null
   // The stage of a turn is announced when it changes, and the answer when it arrives: one
@@ -205,61 +219,65 @@ export function LiveAnswer({
   const retry =
     turn.request === null ? undefined : (onRetry ?? (onAsk ? () => onAsk(turn.query) : undefined))
   return (
-    <div className="space-y-3">
-      <Question text={turn.query} />
-      {/* The refusal is still on screen while the second pass runs: it is what the deeper
-          answerer was given, and a turn that hid it would look like a new question. */}
-      <FirstRefusal text={text} streamed={turn.firstRefusal} escalation={deep} />
-      {/* The first words end the search: after that the answer itself is the progress,
-          and a second "Ищу в документах…" would contradict the text under it. */}
-      {turn.phase === 'streaming' && !text ? (
-        <LiveSteps
-          steps={turn.steps}
-          phase={turn.phase}
-          startedAt={turn.startedAt}
-          lastEventAt={turn.lastEventAt}
-          deepStartedAt={turn.deep?.startedAt ?? null}
-          onAnnounce={setStage}
-          onRetry={retry}
-        />
-      ) : null}
-      {text ? (
-        <PanelErrorBoundary title="Не удалось отобразить ответ" resetKey={turn.query}>
-          <Answer
-            text={text}
-            // The answer that arrived is laid out by the server (ADR-0078); only the words still
-            // streaming have no layout yet. Re-parsing the log after the answer landed would
-            // read the same turn two ways: once live, once again after a reload.
-            body={answer?.body ?? []}
-            citations={answer?.citations ?? []}
-            documents={documents}
-            onSelect={onSelect}
-            activeKeys={activeKeys}
-            refused={refused}
-            escalation={deep}
-            canEscalate={canEscalate}
-            onEscalate={onAsk ? () => onAsk(turn.query) : undefined}
+    <div>
+      <div className="space-y-3">
+        <Question text={turn.query} />
+        {/* The refusal is still on screen while the second pass runs: it is what the deeper
+            answerer was given, and a turn that hid it would look like a new question. */}
+        {!stopped ? (
+          <FirstRefusal text={text} streamed={turn.firstRefusal} escalation={deep} />
+        ) : null}
+        {/* The first words end the search: after that the answer itself is the progress,
+            and a second "Ищу в документах…" would contradict the text under it. */}
+        {turn.phase === 'streaming' && !text ? (
+          <LiveSteps
+            steps={turn.steps}
+            phase={turn.phase}
+            startedAt={turn.startedAt}
+            lastEventAt={turn.lastEventAt}
+            deepStartedAt={turn.deep?.startedAt ?? null}
+            onAnnounce={setStage}
             onRetry={retry}
           />
-        </PanelErrorBoundary>
-      ) : null}
-      {/* A stop is immediate: the journal record that replaces this preview is written by
-          the server after the disconnect, and the reader must not watch a dead turn while
-          it travels. */}
-      {turn.phase === 'stopped' ? <TurnNotice code="Cancelled" /> : null}
-      {feedback &&
-      turn.phase === 'done' &&
-      turn.answer &&
-      turn.messageSeq > 0 &&
-      turn.questionSeq > 0 ? (
-        <Feedback
-          sessionId={feedback.sessionId}
-          sessionStartedAt={feedback.startedAt}
-          answerSeq={turn.messageSeq}
-        />
-      ) : null}
-      {/* One quiet announcement per turn: the stage while it runs, the answer once it is
-          here. A stop speaks through the notice above, so this region stays silent then. */}
+        ) : null}
+        {text ? (
+          <PanelErrorBoundary title="Не удалось отобразить ответ" resetKey={turn.query}>
+            <Answer
+              text={text}
+              // The answer that arrived is laid out by the server (ADR-0078); only the words still
+              // streaming have no layout yet. Re-parsing the log after the answer landed would
+              // read the same turn two ways: once live, once again after a reload.
+              body={answer?.body ?? []}
+              citations={answer?.citations ?? []}
+              documents={documents}
+              onSelect={onSelect}
+              activeKeys={activeKeys}
+              refused={refused}
+              escalation={deep}
+              canEscalate={canEscalate}
+              onEscalate={onAsk ? () => onAsk(turn.query) : undefined}
+              onRetry={retry}
+            />
+          </PanelErrorBoundary>
+        ) : null}
+        {/* A stop is immediate: the journal record that replaces this preview is written by
+            the server after the disconnect, and the reader must not watch a dead turn while
+            it travels. */}
+        {stopped ? <TurnNotice code="Cancelled" /> : null}
+        {feedback &&
+        turn.phase === 'done' &&
+        turn.answer &&
+        turn.messageSeq > 0 &&
+        turn.questionSeq > 0 ? (
+          <Feedback
+            sessionId={feedback.sessionId}
+            sessionStartedAt={feedback.startedAt}
+            answerSeq={turn.messageSeq}
+          />
+        ) : null}
+      </div>
+      {/* Kept outside `space-y-3` so `:not(:last-child)` does not add a phantom bottom
+          margin under the last visible turn block. */}
       <p role="status" className="sr-only">
         {turn.phase === 'done' ? 'Ответ готов.' : turn.phase === 'streaming' ? stage : ''}
       </p>

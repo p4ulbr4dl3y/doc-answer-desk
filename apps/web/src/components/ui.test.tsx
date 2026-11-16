@@ -111,6 +111,42 @@ describe('the drawn select', () => {
     await user.click(screen.getByRole('option', { name: '10' }))
     expect(screen.queryByRole('listbox')).toBeNull()
   })
+
+  it('anchors its list to the right edge when aligned to the end', async () => {
+    const user = userEvent.setup()
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 40,
+      bottom: 76,
+      left: 600,
+      right: 744,
+      width: 144,
+      height: 36,
+      x: 600,
+      y: 40,
+      toJSON: () => ({}),
+    })
+    try {
+      render(
+        <Select
+          value="added"
+          align="end"
+          options={[
+            { value: 'added', label: 'Сначала новые' },
+            { value: 'title', label: 'По названию' },
+          ]}
+          onChange={vi.fn()}
+          label="Сортировка"
+        />,
+      )
+
+      await user.click(screen.getByRole('combobox', { name: 'Сортировка' }))
+      const list = screen.getByRole('listbox')
+      expect(list.style.right).toBe(`${window.innerWidth - 744}px`)
+      expect(list.style.left).toBe('')
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })
 
 describe('the inline confirmation', () => {

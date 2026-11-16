@@ -370,4 +370,41 @@ describe('DocumentTable, a table an OCR engine wrote', () => {
     expect(document.querySelector('[data-cell="0-1"]')?.className).not.toContain('w-px')
     expect(document.querySelector('[data-cell="0-2"]')?.className).toContain('w-px')
   })
+
+  it('gives a wide table slack column room and keeps headers free of syllable hyphenation', () => {
+    const sales: TableRow[] = [
+      plain([
+        'П/П',
+        'Номенклатура',
+        'Количество продаж',
+        'Себ-ть',
+        'Сумма розничная',
+        'Прибыль',
+        'Прибыль,%',
+        'Оборот,%',
+        'Наценка,%',
+        'К. об.',
+      ]),
+      plain([
+        '1',
+        '(кол-во позиций: 186)',
+        '186,000',
+        '18 673,00',
+        '21 905,10',
+        '3 232,10',
+        '14,76',
+        '100,00',
+        '17,31',
+        '1,17',
+      ]),
+    ]
+    render(<DocumentTable rows={sales} query="" />)
+
+    const itemHeader = screen.getByRole('columnheader', { name: 'Номенклатура' })
+    expect(itemHeader.className).toContain('md:min-w-40')
+    expect(itemHeader.querySelector('span')?.className).not.toContain('hyphens-auto')
+
+    const qtyHeader = screen.getByRole('columnheader', { name: 'Количество продаж' })
+    expect(qtyHeader.querySelector('span')?.className).not.toContain('hyphens-auto')
+  })
 })

@@ -152,4 +152,14 @@ describe('DocumentToolbar, the acts the reader was missing', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Скопировать ссылку' }))
     expect(await screen.findByText('Ссылка не скопировалась')).toBeInTheDocument()
   })
+
+  it('keeps the back label visible on wide viewports in split compare mode', () => {
+    toolbar({ comparing: true })
+
+    const back = screen.getByRole('button', { name: 'Назад' })
+    const label = back.querySelector('span:last-child')
+    expect(label).toHaveTextContent('Назад')
+    expect(label?.className).toContain('lg:inline')
+    expect(label?.className).not.toBe('hidden')
+  })
 })

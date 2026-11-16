@@ -324,4 +324,36 @@ describe('SessionScreen', () => {
     expect(strip?.className).toContain('2xl:hidden')
     expect(strip?.className).not.toContain('lg:hidden')
   })
+
+  it('keeps messages container spacing identical between stopped LiveAnswer and settled ChatMessages', () => {
+    state.shown = [message(1, 'user', 'Первый вопрос'), message(2, 'assistant', 'Первый ответ')]
+    state.live = {
+      ...streamingTurn(),
+      phase: 'stopped',
+    }
+    const { container, rerender } = render(<SessionScreen />)
+
+    const liveContainer = container.querySelector('.\\[overflow-anchor\\:none\\]')
+    const liveClass = liveContainer?.className ?? ''
+    expect(liveClass).toContain('gap-8')
+    expect(liveClass).not.toContain('pb-6')
+
+    state.live = null
+    state.shown = [
+      ...state.shown,
+      message(3, 'user', QUESTION),
+      {
+        seq: 4,
+        role: 'assistant',
+        text: '',
+        ts: '2026-11-14T09:00:05Z',
+        citations: [],
+        attrs: { error: 'Cancelled' },
+      },
+    ]
+    rerender(<SessionScreen />)
+
+    const settledContainer = container.querySelector('.\\[overflow-anchor\\:none\\]')
+    expect(settledContainer?.className).toBe(liveClass)
+  })
 })

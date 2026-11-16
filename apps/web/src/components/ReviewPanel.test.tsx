@@ -70,29 +70,13 @@ describe('ReviewPanel', () => {
     expect(screen.queryByText(/замечаний нет/)).not.toBeInTheDocument()
   })
 
-  it('says search is updating without offering a second trigger', () => {
+  it('says search is updating without offering a second trigger or internal chunk counts', () => {
     render(
       <ReviewPanel pages={[correction(4, [])]} corrected={1} onGoToPage={() => {}} reindexing />,
     )
 
     expect(screen.getByRole('status')).toHaveTextContent('Обновляю поиск…')
-    expect(
-      screen.queryByRole('button', { name: /Пересобрать|Пересобираю/ }),
-    ).not.toBeInTheDocument()
-  })
-
-  it('reports the fragments a rebuild wrote without a manual action', () => {
-    render(
-      <ReviewPanel
-        pages={[correction(4, [])]}
-        corrected={1}
-        onGoToPage={() => {}}
-        reindexed={24}
-      />,
-    )
-
-    // A count the server confirmed, not an optimistic «готово».
-    expect(document.querySelector('[data-review-reindexed]')).toHaveTextContent('фрагментов: 24')
+    expect(screen.queryByText(/фрагмент/i)).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /Пересобрать|Пересобираю/ }),
     ).not.toBeInTheDocument()
@@ -121,15 +105,6 @@ describe('ReviewPanel', () => {
     expect(document.getElementById('review-heading')).toHaveTextContent(
       'Разметка: исправлено 5 страниц',
     )
-  })
-
-  it('does not print a rebuild count for a document nobody corrected', () => {
-    render(<ReviewPanel pages={[correction(4, ['empty'])]} corrected={0} onGoToPage={() => {}} />)
-
-    expect(document.querySelector('[data-review-reindexed]')).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: /Пересобрать|Пересобираю/ }),
-    ).not.toBeInTheDocument()
   })
 })
 

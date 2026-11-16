@@ -341,4 +341,40 @@ describe('DocumentScreen, the acts the reader was missing', () => {
     expect(mainColumn?.contains(list)).toBe(true)
     expect(mainColumn?.className).toContain('flex-1')
   })
+
+  it('reserves the view-switch strip while a PDF scan probe is pending, and skips it for plain text', async () => {
+    window.scrollTo = vi.fn()
+    vi.spyOn(api, 'me').mockResolvedValue({ kind: 'local', scopes: ['*'] } as never)
+    vi.spyOn(api, 'documentPages').mockResolvedValue(PAGES)
+    vi.spyOn(api, 'documentReview').mockResolvedValue({
+      namespace: 'default',
+      document_id: 'doc-1',
+      corrected: 0,
+      pages: [],
+    } as never)
+
+    let resolveRaster!: (blob: Blob) => void
+    vi.spyOn(api, 'pageImage').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRaster = resolve
+        }),
+    )
+
+    const pdf = mountDocument('/corpus/doc-1')
+    expect(await screen.findByText('Оплата в течение 30 календарных дней.')).toBeInTheDocument()
+    expect(pdf.container.querySelector('[data-scan-bar-placeholder="true"]')).not.toBeNull()
+    expect(screen.queryByRole('group', { name: 'Как показать страницу' })).not.toBeInTheDocument()
+
+    resolveRaster(new Blob(['scan'], { type: 'image/png' }))
+    expect(await screen.findByRole('group', { name: 'Как показать страницу' })).toBeInTheDocument()
+    expect(pdf.container.querySelector('[data-scan-bar-placeholder="true"]')).toBeNull()
+    pdf.unmount()
+
+    vi.spyOn(api, 'documentPages').mockResolvedValue({ ...PAGES, media_type: 'text/plain' })
+    const txt = mountDocument('/corpus/doc-txt')
+    expect(await screen.findByText('Оплата в течение 30 календарных дней.')).toBeInTheDocument()
+    expect(txt.container.querySelector('[data-scan-bar-placeholder="true"]')).toBeNull()
+    txt.unmount()
+  })
 })

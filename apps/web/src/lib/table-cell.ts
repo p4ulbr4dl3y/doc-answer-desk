@@ -25,7 +25,8 @@ const FIXED_DECIMALS = /[.,]\d{2}(?:[^\d]|$)/
  * A table on a phone has one honest choice: keep the columns whole and let the box scroll,
  * or squeeze them until words are cut in half. Six columns in 322px is never readable, so
  * short cells hold their line, the table takes the width it needs, and `.scroll-x` says
- * there is more. Long cells are prose and still wrap — hyphenated, not chopped.
+ * there is more. Long cells wrap at word boundaries without syllable hyphenation so headers
+ * and descriptions never collapse into `Но- / мен- / кла- / тура` inside a tight column.
  *
  * A column that hugs its content (`hug` from `table-fit.ts`) goes one step further and holds
  * *every* cell on one line: the browser then measures the column, and "№" stops taking a
@@ -35,7 +36,7 @@ const FIXED_DECIMALS = /[.,]\d{2}(?:[^\d]|$)/
  */
 export function cellText(text: string, hug: boolean): string {
   if (hug) return 'whitespace-nowrap'
-  const wraps = 'whitespace-pre-line break-words hyphens-auto'
+  const wraps = 'whitespace-pre-line break-words'
   // Only a narrow screen needs the trade: a phone cannot fit six columns, and a label cut
   // in half reads worse than a scroll. On a sheet there is room, and wrapping is right.
   return text.trim().length <= SHORT_CELL ? `${wraps} max-md:whitespace-pre` : wraps

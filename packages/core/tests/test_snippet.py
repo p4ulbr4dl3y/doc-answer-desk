@@ -7,7 +7,7 @@ window around the sentence that cited the chunk, bounded, and honest about its c
 
 from __future__ import annotations
 
-from ocrrag_core import ELLIPSIS, SNIPPET_CHARS, citation_snippet
+from ocrrag_core import CELL_DIVIDER, ELLIPSIS, SNIPPET_CHARS, citation_snippet
 from ocrrag_core.snippet import has_match, has_table_row, match_window, word_stem
 
 PARAGRAPH = (
@@ -130,3 +130,40 @@ def test_a_window_over_a_table_says_it_is_a_table() -> None:
 
     assert has_table_row(match_window(table, claim="долг")) is True
     assert has_table_row(match_window(prose, claim="долг")) is False
+
+
+def test_a_citation_window_keeps_a_table_row_with_abbreviations_whole() -> None:
+    # A period inside a cell (`К. об.`, `руб.`) is not a sentence boundary; splitting a row on
+    # it turns one row into partial cells and drops its neighbouring rows.
+    table = (
+        "<table>"
+        "<tr><th>П/П</th><th>Номенклатура</th><th>Количество продаж</th>"
+        "<th>Себ-ть</th><th>Сумма розничная</th><th>Прибыль</th>"
+        "<th>Прибыль,%</th><th>Оборот,%</th><th>Наценка,%</th><th>К. об.</th></tr>"
+        "<tr><td>1</td><td>(кол-во позиций: 186)</td><td>186,000</td>"
+        "<td>18 673,00</td><td>21 905,10</td><td>3 232,10</td>"
+        "<td>14,76</td><td>100,00</td><td>17,31</td><td>1,17</td></tr>"
+        "</table>"
+    )
+    prose = "Преамбула отчёта. " * 25 + "\n" + table
+
+    quote = citation_snippet(prose, claim="количество продаж")
+
+    assert f"| П/П{CELL_DIVIDER}Номенклатура" in quote
+    assert f"| 1{CELL_DIVIDER}(кол-во позиций: 186)" in quote
+
+
+def test_a_single_giant_table_row_cut_past_an_abbreviation_never_emits_four_dots() -> None:
+    wide_row = (
+        "<table><tr>"
+        "<td>П/П</td><td>Номенклатура</td><td>Количество продаж</td>"
+        "<td>Себ-ть</td><td>Сумма розничная</td><td>Прибыль</td>"
+        "<td>Прибыль,%</td><td>Оборот,%</td><td>Наценка,%</td>"
+        "<td>К. об.</td><td>Примечание по отчёту на конец периода</td>"
+        "</tr></table>"
+    )
+
+    snippet = match_window(wide_row, claim="отчет", limit=135)
+
+    assert not snippet.endswith("....")
+    assert "...." not in snippet

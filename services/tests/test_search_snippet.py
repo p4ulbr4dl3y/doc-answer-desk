@@ -199,3 +199,38 @@ def test_a_chunk_of_nothing_but_a_table_still_carries_its_rows() -> None:
 
     assert made.table_row is not None
     assert made.table_row.rows == (("Долг", "307"),)
+
+
+def test_a_wide_table_hit_keeps_a_structured_row_instead_of_cutting_at_an_abbreviation() -> None:
+    table = (
+        "<p>Отчет по продажам с 01.01.2025 по 31.12.2025</p>"
+        "<table>"
+        "<tr><th>П/П</th><th>Номенклатура</th><th>Количество продаж</th>"
+        "<th>Себ-ть</th><th>Сумма розничная</th><th>Прибыль</th>"
+        "<th>Прибыль,%</th><th>Оборот,%</th><th>Наценка,%</th><th>К. об.</th></tr>"
+        "<tr><td>1</td><td>(кол-во позиций: 186)</td><td>186,000</td>"
+        "<td>18 673,00</td><td>21 905,10</td><td>3 232,10</td>"
+        "<td>14,76</td><td>100,00</td><td>17,31</td><td>1,17</td></tr>"
+        "</table>"
+    )
+
+    made = SearchHit.from_hit(_hit(table), claim="отчет по продажам")
+
+    assert made.table is True
+    assert made.table_row is not None
+    assert made.table_row.header[-1] == "К. об."
+    assert made.table_row.rows == (
+        (
+            "1",
+            "(кол-во позиций: 186)",
+            "186,000",
+            "18 673,00",
+            "21 905,10",
+            "3 232,10",
+            "14,76",
+            "100,00",
+            "17,31",
+            "1,17",
+        ),
+    )
+    assert not made.snippet_plain.endswith("....")

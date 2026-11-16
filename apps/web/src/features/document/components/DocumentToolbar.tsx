@@ -152,9 +152,7 @@ export function DocumentToolbar({
           className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-caption text-ink-soft transition-colors can-hover:text-ink md:min-h-6"
         >
           <span aria-hidden="true">←</span>
-          <span
-            className={comparing ? 'hidden' : searchOpen ? 'hidden lg:inline' : 'hidden md:inline'}
-          >
+          <span className={comparing || searchOpen ? 'hidden lg:inline' : 'hidden md:inline'}>
             Назад
           </span>
         </button>

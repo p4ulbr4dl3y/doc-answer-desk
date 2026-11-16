@@ -30,6 +30,8 @@ describe('cellText', () => {
       'max-md:whitespace-pre',
     )
     expect(cellText('любая', false)).toContain('break-words')
+    // Table cells wrap between words instead of breaking Russian headers into syllables.
+    expect(cellText('Номенклатура', false)).not.toContain('hyphens-auto')
   })
 
   it('holds every cell of a hugging column on one line, at any width', () => {

@@ -77,6 +77,7 @@
   --color-on-dark: #ffffff;
   /* The scan viewer is a dark room in both themes: a page shown at zoom is the only light in it. */
   --color-scrim: #0b0c07;
+  --color-scroll-shade: rgb(25 26 20 / 0.2);
   --color-scan-hover: rgb(25 26 20 / 0.06);
   --color-scan-active: rgb(242 214 75 / 0.38);
   --color-scan-edge: rgb(168 144 31);
@@ -188,6 +189,7 @@
   --color-on-danger: #f4f1e7;
   --color-azure: #a3b5e2;
   --color-azure-soft: #1c2333;
+  --color-scroll-shade: rgb(0 0 0 / 0.45);
 
   --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.35), 0 6px 14px -12px rgb(0 0 0 / 0.8);
   --shadow-pop: 0 4px 12px -8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.4);
@@ -262,6 +264,9 @@
     /* A tap paints a grey flash over the control on iOS; the design already shows state. */
     -webkit-tap-highlight-color: transparent;
     scrollbar-color: var(--color-rule-strong) transparent;
+    /* Keep centered content and the sticky masthead steady when scrollbars toggle or
+       modal sheets lock body overflow. */
+    scrollbar-gutter: stable;
   }
 
   body {
@@ -566,7 +571,7 @@
   .scroll-x[data-scroll-left='true'] {
     background-image: radial-gradient(
       farthest-side at 0 50%,
-      color-mix(in oklab, var(--color-ink) 20%, transparent),
+      var(--color-scroll-shade),
       transparent
     );
     background-position: left center;
@@ -577,7 +582,7 @@
   .scroll-x[data-scroll-right='true'] {
     background-image: radial-gradient(
       farthest-side at 100% 50%,
-      color-mix(in oklab, var(--color-ink) 20%, transparent),
+      var(--color-scroll-shade),
       transparent
     );
     background-position: right center;
@@ -587,16 +592,8 @@
 
   .scroll-x[data-scroll-left='true'][data-scroll-right='true'] {
     background-image:
-      radial-gradient(
-        farthest-side at 0 50%,
-        color-mix(in oklab, var(--color-ink) 20%, transparent),
-        transparent
-      ),
-      radial-gradient(
-        farthest-side at 100% 50%,
-        color-mix(in oklab, var(--color-ink) 20%, transparent),
-        transparent
-      );
+      radial-gradient(farthest-side at 0 50%, var(--color-scroll-shade), transparent),
+      radial-gradient(farthest-side at 100% 50%, var(--color-scroll-shade), transparent);
     background-position:
       left center,
       right center;
@@ -619,20 +616,12 @@
 
   .scroll-frame[data-scroll-left='true']::before {
     left: 0;
-    background: radial-gradient(
-      farthest-side at 0 50%,
-      color-mix(in oklab, var(--color-ink) 20%, transparent),
-      transparent
-    );
+    background: radial-gradient(farthest-side at 0 50%, var(--color-scroll-shade), transparent);
   }
 
   .scroll-frame[data-scroll-right='true']::after {
     right: 0;
-    background: radial-gradient(
-      farthest-side at 100% 50%,
-      color-mix(in oklab, var(--color-ink) 20%, transparent),
-      transparent
-    );
+    background: radial-gradient(farthest-side at 100% 50%, var(--color-scroll-shade), transparent);
   }
 
   /* The highlighter sweep under a matched fragment in search results. */
