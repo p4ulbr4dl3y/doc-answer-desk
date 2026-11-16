@@ -8,6 +8,7 @@ import { Answer } from './Answer'
 import { Feedback } from './Feedback'
 import type { DocumentRef } from './Answer'
 import { LiveSteps } from './LiveSteps'
+import { PanelErrorBoundary } from './PanelErrorBoundary'
 import { TurnNotice } from './TurnNotice'
 import { EmptyState } from './ui'
 
@@ -134,19 +135,22 @@ export function ChatMessages({
             ) : (
               <>
                 <FirstRefusal text={message.text} escalation={message.escalation} />
-                <Answer
-                  text={message.text}
-                  citations={message.citations}
-                  ts={message.ts}
-                  documents={documents}
-                  onSelect={onSelect}
-                  activeKeys={activeKeys}
-                  refused={message.refused ?? undefined}
-                  escalation={message.escalation}
-                  canEscalate={canEscalate && question.length > 0}
-                  onEscalate={onAsk && question ? () => onAsk(question) : undefined}
-                  onRetry={onAsk && question ? () => onAsk(question) : undefined}
-                />
+                <PanelErrorBoundary title="Не удалось отобразить ответ" resetKey={message.seq}>
+                  <Answer
+                    text={message.text}
+                    body={message.body ?? []}
+                    citations={message.citations ?? []}
+                    ts={message.ts}
+                    documents={documents}
+                    onSelect={onSelect}
+                    activeKeys={activeKeys}
+                    refused={message.refused ?? undefined}
+                    escalation={message.escalation}
+                    canEscalate={canEscalate && question.length > 0}
+                    onEscalate={onAsk && question ? () => onAsk(question) : undefined}
+                    onRetry={onAsk && question ? () => onAsk(question) : undefined}
+                  />
+                </PanelErrorBoundary>
                 {feedback && message.question_seq != null && !message.attrs?.error ? (
                   <Feedback
                     sessionId={feedback.sessionId}
@@ -220,22 +224,24 @@ export function LiveAnswer({
         />
       ) : null}
       {text ? (
-        <Answer
-          text={text}
-          // The answer that arrived is laid out by the server (ADR-0078); only the words still
-          // streaming have no layout yet. Re-parsing the log after the answer landed would
-          // read the same turn two ways: once live, once again after a reload.
-          body={answer?.body ?? []}
-          citations={answer?.citations ?? []}
-          documents={documents}
-          onSelect={onSelect}
-          activeKeys={activeKeys}
-          refused={refused}
-          escalation={deep}
-          canEscalate={canEscalate}
-          onEscalate={onAsk ? () => onAsk(turn.query) : undefined}
-          onRetry={retry}
-        />
+        <PanelErrorBoundary title="Не удалось отобразить ответ" resetKey={turn.query}>
+          <Answer
+            text={text}
+            // The answer that arrived is laid out by the server (ADR-0078); only the words still
+            // streaming have no layout yet. Re-parsing the log after the answer landed would
+            // read the same turn two ways: once live, once again after a reload.
+            body={answer?.body ?? []}
+            citations={answer?.citations ?? []}
+            documents={documents}
+            onSelect={onSelect}
+            activeKeys={activeKeys}
+            refused={refused}
+            escalation={deep}
+            canEscalate={canEscalate}
+            onEscalate={onAsk ? () => onAsk(turn.query) : undefined}
+            onRetry={retry}
+          />
+        </PanelErrorBoundary>
       ) : null}
       {/* A stop is immediate: the journal record that replaces this preview is written by
           the server after the disconnect, and the reader must not watch a dead turn while

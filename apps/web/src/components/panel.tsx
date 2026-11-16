@@ -1,5 +1,6 @@
 import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
 
+import { Icon } from './icons'
 import { CloseButton } from './ui'
 
 /**
@@ -59,17 +60,7 @@ export function SearchField({
     <label className="block border-b border-rule px-4 py-2.5">
       <span className="sr-only">{label}</span>
       <span className="flex items-center gap-2 rounded-control border border-rule-strong bg-sheet px-3 transition-colors can-hover:border-ink-faint focus-within:border-ink">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          aria-hidden="true"
-          className="size-4 shrink-0 text-ink-faint"
-        >
-          <circle cx="10.5" cy="10.5" r="6" />
-          <path d="m15 15 4.5 4.5" strokeLinecap="round" />
-        </svg>
+        <Icon name="search" className="size-4 text-ink-faint" />
         <input
           ref={inputRef}
           value={value}

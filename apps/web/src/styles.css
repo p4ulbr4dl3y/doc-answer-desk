@@ -536,12 +536,6 @@
     }
   }
 
-  /* Reading-list scans fill their sheet; the mark restores its padding above the image.
-     The split pane has its own geometry and keeps the ordinary sheet padding. */
-  .reading-list > .page-sheet.page-sheet-scan {
-    padding: 0;
-  }
-
   /*
    * Two sheets side by side are a spread, not two pages on a desk: the column is half as
    * wide, so the margin follows it. Without this the text in the left pane started 48px in

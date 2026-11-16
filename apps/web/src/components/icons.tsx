@@ -51,6 +51,7 @@ const GLYPHS = {
     </>
   ),
   loading: <path d="M21 12a9 9 0 0 0-9-9" />,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof GLYPHS

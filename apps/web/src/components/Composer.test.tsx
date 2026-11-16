@@ -100,4 +100,16 @@ describe('Composer', () => {
       screen.queryByRole('checkbox', { name: 'Только по выбранным документам' }),
     ).not.toBeInTheDocument()
   })
+
+  it('does not submit on Enter while IME composition is active', () => {
+    const onSubmit = vi.fn()
+    render(<Composer {...idle} value="привет" onSubmit={onSubmit} />)
+    const field = screen.getByRole('textbox', { name: 'Вопрос' })
+
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true })
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: false })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
 })

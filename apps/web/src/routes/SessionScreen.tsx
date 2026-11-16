@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { can, useDocuments, useLiveAsk, useMe, usePipeline, useSession } from '@/api/queries'
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
+import { PanelErrorBoundary } from '@/components/PanelErrorBoundary'
 import { QuestionMap } from '@/components/QuestionMap'
 import { SessionHeader } from '@/components/SessionHeader'
 import { Button, EmptyState, ErrorNotice } from '@/components/ui'
@@ -369,23 +370,29 @@ export function SessionScreen() {
       />
 
       {tabs.openCitations.length > 0 ? (
-        <VerificationDock
-          className="2xl:order-3"
-          open={tabs.openCitations}
-          activeKey={tabs.activeKey}
-          documents={sources.documents}
-          sources={sources.panelMeta}
-          onActivate={(key) =>
-            void navigate({
-              to: '/chat/$sessionId',
-              params: { sessionId },
-              search: (prev) => ({ ...prev, tab: key }),
-              ...KEEP_PLACE,
-            })
-          }
-          onClose={tabs.closeCitation}
-          onCloseAll={tabs.closeDock}
-        />
+        <PanelErrorBoundary
+          title="Не удалось открыть панель источников"
+          resetKey={`${tabs.activeKey ?? ''}:${tabs.openCitations.length}`}
+          fallbackClassName="2xl:order-3"
+        >
+          <VerificationDock
+            className="2xl:order-3"
+            open={tabs.openCitations}
+            activeKey={tabs.activeKey}
+            documents={sources.documents}
+            sources={sources.panelMeta}
+            onActivate={(key) =>
+              void navigate({
+                to: '/chat/$sessionId',
+                params: { sessionId },
+                search: (prev) => ({ ...prev, tab: key }),
+                ...KEEP_PLACE,
+              })
+            }
+            onClose={tabs.closeCitation}
+            onCloseAll={tabs.closeDock}
+          />
+        </PanelErrorBoundary>
       ) : null}
     </div>
   )

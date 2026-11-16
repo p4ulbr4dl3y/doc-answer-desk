@@ -7,6 +7,7 @@ import { optionTone } from '@/lib/listbox'
 import { panelShift } from '@/lib/popover'
 
 import { HOVER_STEP } from './button'
+import { Icon } from './icons'
 
 /**
  * `field` is a control with its own box; `inline` is the value of a labelled line —
@@ -180,20 +181,12 @@ export function Select({
         <span className="truncate" title={options[selected]?.label}>
           {options[selected]?.label ?? ''}
         </span>
-        <svg
-          viewBox="0 0 12 8"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          className={`size-3 shrink-0 text-ink-faint transition-transform duration-150 ease-out-quick ${
+        <Icon
+          name="chevronDown"
+          className={`size-3.5 text-ink-faint transition-transform duration-150 ease-out-quick ${
             open ? 'rotate-180' : ''
           }`}
-        >
-          <path d="M1 1.5 6 6.5l5-5" />
-        </svg>
+        />
       </button>
 
       {open && anchor
@@ -235,20 +228,7 @@ export function Select({
                     <span className="truncate" title={option.label}>
                       {option.label}
                     </span>
-                    {isSelected ? (
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0"
-                      >
-                        <path d="m5 12 4.5 4.5L19 7" />
-                      </svg>
-                    ) : null}
+                    {isSelected ? <Icon name="check" className="size-3.5" /> : null}
                   </div>
                 )
               })}

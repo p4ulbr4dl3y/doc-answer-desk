@@ -105,6 +105,7 @@ async function fixtures(page: Page) {
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
   await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
   await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION_DETAIL }))
+  await page.route('**/ask/stop', (route) => route.fulfill({ json: { cancelled: true } }))
 }
 
 /**
@@ -234,10 +235,12 @@ test('stopping a turn clears the live steps and keeps the question', async ({ pa
   await page.getByRole('button', { name: 'Стоп' }).click()
 
   await expect(looking(page)).toHaveCount(0)
+  await expect(page.getByText('Ответ остановлен')).toBeVisible()
+  await expect(page.getByText('что написано в акте')).toBeVisible()
   await page.waitForTimeout(2_000)
   await expect(page.getByText('Акт подписан сторонами.')).toHaveCount(0)
   await expect(page.getByText('Вопрос не выполнен')).toHaveCount(0)
-  await expect(page.getByRole('textbox', { name: 'Вопрос' })).toHaveValue('что написано в акте')
+  await expect(page.getByRole('textbox', { name: 'Вопрос' })).toHaveValue('')
 })
 
 test('a dialogue is renamed in place and deleted after one confirmation', async ({ page }) => {

@@ -157,9 +157,10 @@ export function Answer({
 }) {
   // `body` is the server's layout; `text` is the log, kept for dialogues recorded before it
   // existed. One compatibility branch, and no marker parsing on the way in.
+  const safeCitations = useMemo(() => citations ?? [], [citations])
   const parsed = useMemo(
-    () => (body.length > 0 ? layoutAnswer(body, citations) : legacyAnswer(text, citations)),
-    [body, text, citations],
+    () => (body.length > 0 ? layoutAnswer(body, safeCitations) : legacyAnswer(text, safeCitations)),
+    [body, text, safeCitations],
   )
   // The marker is written by the prompt builder where it cut a fragment, so it is the
   // fragment that is cut, not the answer; the screen still says so once, above the list.
@@ -169,7 +170,7 @@ export function Answer({
   const pageOf = (citation: Citation) => sourcePage(citation, documents)
   // Two chunks of one page are one source: the list prints one row, and a copied answer
   // prints one line, not the same address twice.
-  const groups = useMemo(() => sourceGroups(citations), [citations])
+  const groups = useMemo(() => sourceGroups(safeCitations), [safeCitations])
   const sources = groups.map((group) => {
     const { citation } = group
     const page = pageOf(citation)
@@ -188,7 +189,7 @@ export function Answer({
   const deeperFailed = deep?.outcome === 'failed'
 
   function open(number: number) {
-    const citation = citations[number - 1]
+    const citation = safeCitations[number - 1]
     if (citation) onSelect(citation)
   }
 
@@ -244,7 +245,7 @@ export function Answer({
           </p>
         ) : null}
 
-        {citations.length > 0 ? (
+        {safeCitations.length > 0 ? (
           <div className="mt-4 border-t border-rule pt-3">
             <h3 className="rule-label">Источники</h3>
             <ol className="mt-1 divide-y divide-rule/70">
@@ -252,7 +253,7 @@ export function Answer({
                 const { citation, numbers } = group
                 // A source the answer named twice is still one place: the row is active
                 // while any citation that landed on it is open in the panel.
-                const active = citations.some(
+                const active = safeCitations.some(
                   (item, index) =>
                     numbers.includes(index + 1) &&
                     (activeKeys?.has(citationKey(item)) ||

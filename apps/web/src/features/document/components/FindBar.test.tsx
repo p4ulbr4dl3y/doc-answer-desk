@@ -106,4 +106,14 @@ describe('FindBar, a dead end gives the field its room back', () => {
     expect(screen.getByRole('button', { name: 'Следующее совпадение' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Предыдущее совпадение' })).toBeEnabled()
   })
+
+  it('ignores Enter while IME composition is active', () => {
+    const { onJump } = bar({ query: 'договор', hits: 3 })
+    const field = screen.getByRole('searchbox', {
+      name: 'Найти в тексте документа, включая таблицы',
+    })
+
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true })
+    expect(onJump).not.toHaveBeenCalled()
+  })
 })

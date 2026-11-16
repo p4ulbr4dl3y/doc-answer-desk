@@ -8,6 +8,7 @@ import { formatTime } from '@/lib/format'
 import { groupByDay } from '@/lib/recent'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 
+import { Icon } from './icons'
 import { Button, ErrorNotice, Skeleton } from './ui'
 
 /**
@@ -96,18 +97,7 @@ export function RecentDialogs() {
             if (searchOpen) setQuery('')
           }}
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            className="size-4"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="6.5" />
-            <path d="m16 16 4.5 4.5" />
-          </svg>
+          <Icon name="search" className="size-4" />
         </Button>
       </div>
       {searchOpen ? (

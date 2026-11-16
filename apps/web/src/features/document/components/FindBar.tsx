@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import { Button, CloseButton } from '@/components/ui'
 import { pagesLabel } from '@/lib/format'
 
@@ -44,17 +45,7 @@ export function FindBar({
       className={`flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 box-border has-[:focus-visible]:border-ink sm:flex-none sm:w-72 md:h-8 lg:w-80 ${className}`}
     >
       <label className="flex min-w-0 flex-1 items-center gap-1.5">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          className="size-4 shrink-0 text-ink-faint"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="m16 16 4.5 4.5" />
-        </svg>
+        <Icon name="search" className="size-4 text-ink-faint" />
         <span className="sr-only">
           Найти в тексте документа, включая таблицы{windowed ? ' на показанных страницах' : ''}
         </span>
@@ -72,7 +63,7 @@ export function FindBar({
             // the reader who typed the word should not have to reach for the pointer.
             if (event.key === 'Enter' && hits > 0) {
               event.preventDefault()
-              if (event.isComposing || event.keyCode === 229) return
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
               onJump(hit + (event.shiftKey ? -1 : 1))
             }
           }}

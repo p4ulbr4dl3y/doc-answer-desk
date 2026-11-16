@@ -11,6 +11,7 @@ import { hasSelection } from '@/lib/selection'
 import { tidyPassage, withoutTableRows } from '@/lib/snippet'
 
 import { CopyButton } from '@/components/CopyButton'
+import { PanelErrorBoundary } from '@/components/PanelErrorBoundary'
 import { TablePreview } from '@/components/TablePreview'
 
 /** The matched words, marked the way the product marks text: a highlighter sweep. */
@@ -93,12 +94,14 @@ export function SearchHitRow({
   const tableBlock =
     hit.table_row && table.length > 0 ? (
       <div className="relative z-[1] mt-2">
-        <TablePreview
-          rows={table}
-          query={marking}
-          index={hit.table_row.index}
-          total={hit.table_row.total}
-        />
+        <PanelErrorBoundary title="Не удалось отобразить таблицу" resetKey={hit.chunk_id}>
+          <TablePreview
+            rows={table}
+            query={marking}
+            index={hit.table_row.index}
+            total={hit.table_row.total}
+          />
+        </PanelErrorBoundary>
       </div>
     ) : null
 

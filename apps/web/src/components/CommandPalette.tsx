@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useDocumentSearch, useDocuments, useSessions } from '@/api/queries'
 import type { DocumentInfo, SessionInfo } from '@/api/types'
@@ -38,6 +38,16 @@ export function CommandPalette() {
   const restoreRef = useRef<HTMLElement | null>(null)
   const navigate = useNavigate()
 
+  const close = useCallback(() => {
+    setOpen(false)
+    // A palette remembers nothing: the next opening starts on the whole corpus, not on the
+    // query that was left in it.
+    setQuery('')
+    const previous = restoreRef.current
+    restoreRef.current = null
+    if (previous?.isConnected) previous.focus()
+  }, [])
+
   useEffect(() => {
     function remember() {
       restoreRef.current =
@@ -48,24 +58,18 @@ export function CommandPalette() {
       // A browser may bind `Ctrl+K` to a search bar; a link-building shortcut belongs to
       // the page, and the hint under the list documents the choice.
       event.preventDefault()
+      if (open) {
+        close()
+        return
+      }
       remember()
-      setOpen((prev) => !prev)
+      setOpen(true)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [])
-
-  function close() {
-    setOpen(false)
-    // A palette remembers nothing: the next opening starts on the whole corpus, not on the
-    // query that was left in it.
-    setQuery('')
-    const previous = restoreRef.current
-    restoreRef.current = null
-    if (previous?.isConnected) previous.focus()
-  }
+  }, [open, close])
 
   function pick(item: PaletteItem) {
     close()
@@ -231,6 +235,7 @@ export function PaletteDialog({
     }
     if (event.key === 'Enter') {
       event.preventDefault()
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return
       if (activeItem) onPick(activeItem)
     }
   }

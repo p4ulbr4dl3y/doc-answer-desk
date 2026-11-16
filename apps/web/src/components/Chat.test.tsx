@@ -375,6 +375,7 @@ describe('LiveAnswer renders the answer the server laid out', () => {
       page_from: 5,
       page_to: 5,
       snippet: 'срок аренды 3 года',
+      snippet_plain: 'срок аренды 3 года',
       source: 'upload:договор.pdf',
       block_ids: [],
     }

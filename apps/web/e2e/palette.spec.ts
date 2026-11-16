@@ -85,6 +85,13 @@ test('the shortcut opens the palette and Esc puts the cursor back in the questio
   await expect(page.getByRole('group', { name: 'Документы' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'Диалоги' })).toBeVisible()
 
+  await page.getByRole('combobox').fill('договор')
+  await page.keyboard.press('Control+k')
+  await expect(dialog).toBeHidden()
+  await expect(composer).toBeFocused()
+
+  await page.keyboard.press('Control+k')
+  await expect(page.getByRole('combobox')).toHaveValue('')
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(composer).toBeFocused()

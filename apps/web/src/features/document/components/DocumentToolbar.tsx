@@ -187,18 +187,10 @@ export function DocumentToolbar({
               className={searchOpen ? 'max-md:hidden' : ''}
             >
               Страницы
-              <svg
-                viewBox="0 0 12 8"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                className={`size-3 transition-transform duration-150 ease-out-quick ${pagesOpen ? 'rotate-180' : ''}`}
-              >
-                <path d="M1 1.5 6 6.5l5-5" />
-              </svg>
+              <Icon
+                name="chevronDown"
+                className={`size-3.5 transition-transform duration-150 ease-out-quick ${pagesOpen ? 'rotate-180' : ''}`}
+              />
             </Button>
           ) : null}
           {allowed && editing && !isEditing ? (

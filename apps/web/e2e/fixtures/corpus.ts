@@ -47,12 +47,17 @@ function cite(
   snippet: string,
   source: string,
 ): Citation {
+  const info = DOCUMENTS.find((item) => item.document_id === document)
   return {
     chunk_id: chunk,
     document_id: document,
+    document_title: info?.title ?? '',
+    page_count: info?.pages ?? 0,
     page_from: page,
     page_to: page,
+    claim: '',
     snippet,
+    snippet_plain: snippet,
     source,
     block_ids: [],
   }
@@ -73,12 +78,14 @@ export const DOCUMENTS: DocumentInfo[] = [
   {
     document_id: 'doc-arhiv',
     added_at: '2026-09-15T10:05:00Z',
+    display_name: 'Порядок передачи документов в архив',
     title: 'Порядок передачи документов в архив',
     source: 'upload:poryadok-arhiv.pdf',
     source_name: 'poryadok-arhiv.pdf',
     heading: 'Порядок передачи документов в архив',
     page_from: 0,
     page_to: 4,
+    pages: 5,
     chunks: 14,
     origin: 'upload',
     title_source: 'ocr',
@@ -88,12 +95,14 @@ export const DOCUMENTS: DocumentInfo[] = [
   {
     document_id: 'doc-dogovor-2026',
     added_at: '2026-11-05T12:30:00Z',
+    display_name: 'Договор аренды помещения № 14/2026',
     title: 'Договор аренды помещения № 14/2026',
     source: ARENDA,
     source_name: 'arendnoe-14-2026.pdf',
     heading: 'ДОГОВОР АРЕНДЫ НЕЖИЛОГО ПОМЕЩЕНИЯ',
     page_from: 0,
     page_to: 5,
+    pages: 6,
     chunks: 28,
     origin: 'upload',
     title_source: 'ocr',
@@ -103,12 +112,14 @@ export const DOCUMENTS: DocumentInfo[] = [
   {
     document_id: 'doc-instrukciya-orgtehnika',
     added_at: '2025-12-02T11:00:00Z',
+    display_name: 'Инструкция по охране труда при работе с оргтехникой',
     title: 'Инструкция по охране труда при работе с оргтехникой',
     source: 'upload:ohrana-truda-orgtehnika.pdf',
     source_name: 'ohrana-truda-orgtehnika.pdf',
     heading: 'ИНСТРУКЦИЯ ПО ОХРАНЕ ТРУДА',
     page_from: 0,
     page_to: 8,
+    pages: 9,
     chunks: 41,
     origin: 'upload',
     title_source: 'ocr',
@@ -118,12 +129,14 @@ export const DOCUMENTS: DocumentInfo[] = [
   {
     document_id: 'doc-otpuska',
     added_at: '2026-10-28T09:15:00Z',
+    display_name: 'Правила предоставления отпусков',
     title: 'Правила предоставления отпусков',
     source: OTPUSKA,
     source_name: 'pravila-otpuskov.pdf',
     heading: 'ПРАВИЛА ПРЕДОСТАВЛЕНИЯ ЕЖЕГОДНЫХ ОТПУСКОВ',
     page_from: 0,
     page_to: 3,
+    pages: 4,
     chunks: 12,
     origin: 'upload',
     title_source: 'ocr',
@@ -133,12 +146,14 @@ export const DOCUMENTS: DocumentInfo[] = [
   {
     document_id: 'doc-rekvizity',
     added_at: '2026-11-06T08:12:00Z',
+    display_name: 'Реквизиты для перечислений',
     title: 'Реквизиты для перечислений',
     source: 'upload:rekvizity-2026.pdf',
     source_name: 'rekvizity-2026.pdf',
     heading: 'Реквизиты',
     page_from: 0,
     page_to: 0,
+    pages: 1,
     chunks: 3,
     origin: 'upload',
     title_source: 'uploader',
@@ -148,12 +163,14 @@ export const DOCUMENTS: DocumentInfo[] = [
   {
     document_id: 'doc-soglashenie',
     added_at: '2026-11-05T12:30:00Z',
+    display_name: 'Соглашение о расторжении № 3',
     title: 'Соглашение о расторжении № 3',
     source: 'upload:soglashenie-3.pdf',
     source_name: 'soglashenie-3.pdf',
     heading: 'СОГЛАШЕНИЕ О РАСТОРЖЕНИИ',
     page_from: 0,
     page_to: 1,
+    pages: 2,
     chunks: 6,
     origin: 'upload',
     title_source: 'ocr',
@@ -163,12 +180,14 @@ export const DOCUMENTS: DocumentInfo[] = [
   {
     document_id: 'doc-spravochnik-zakupki',
     added_at: '2026-09-15T10:05:00Z',
+    display_name: 'Справочник по закупкам и снабжению',
     title: 'Справочник по закупкам и снабжению',
     source: ZAKUPKI,
     source_name: 'spravochnik-zakupki.pdf',
     heading: 'Справочник по закупкам',
     page_from: 0,
     page_to: 11,
+    pages: 12,
     chunks: 57,
     origin: 'upload',
     title_source: 'ocr',
@@ -178,12 +197,14 @@ export const DOCUMENTS: DocumentInfo[] = [
   {
     document_id: 'doc-ustav-2024',
     added_at: '2025-03-11T13:40:00Z',
+    display_name: 'Устав общества с ограниченной ответственностью «Северный двор»',
     title: 'Устав общества с ограниченной ответственностью «Северный двор»',
     source: USTAV,
     source_name: 'ustav-severny-dvor-2024.pdf',
     heading: 'УСТАВ ОБЩЕСТВА С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ',
     page_from: 0,
     page_to: 17,
+    pages: 18,
     chunks: 96,
     origin: 'connector',
     title_source: 'ocr',
@@ -200,19 +221,28 @@ export const DOCUMENT_ID = 'doc-dogovor-2026'
 const BBOX: [number, number, number, number] = [72, 96, 523, 700]
 
 function text(id: string, body: string): PageBlock {
-  return { block_id: id, bbox: BBOX, type: 'text', text: body, tables: [] }
+  return { block_id: id, bbox: BBOX, type: 'text', text: body, text_plain: body, tables: [] }
 }
 
 function title(id: string, body: string): PageBlock {
-  return { block_id: id, bbox: [72, 60, 523, 92], type: 'title', text: body, tables: [] }
+  return {
+    block_id: id,
+    bbox: [72, 60, 523, 92],
+    type: 'title',
+    text: body,
+    text_plain: body,
+    tables: [],
+  }
 }
 
 function table(id: string, rows: string[][], header = true): PageBlock {
+  const plain = rows.map((row) => row.join(' | ')).join('\n')
   return {
     block_id: id,
     bbox: BBOX,
     type: 'table',
-    text: rows.map((row) => row.join(' | ')).join('\n'),
+    text: plain,
+    text_plain: plain,
     tables: [
       {
         rows: rows.map((cells, index) => ({
@@ -334,7 +364,7 @@ const PAGES: Record<string, Page[]> = {
 }
 
 function pagesResponse(documentId: string): PagesResponse {
-  const document = DOCUMENTS.find((item) => item.document_id === documentId) ?? DOCUMENTS[0]
+  const document = DOCUMENTS.find((item) => item.document_id === documentId) ?? DOCUMENTS[0]!
   const pages = PAGES[documentId] ?? [
     {
       index: 0,
@@ -350,12 +380,14 @@ function pagesResponse(documentId: string): PagesResponse {
     source_name: document.source_name,
     content_hash: document.content_hash,
     media_type: 'application/pdf',
+    display_name: document.display_name,
     title: document.title,
     title_source: document.title_source,
     heading: document.heading,
     origin: document.origin,
     page_count: document.page_to - document.page_from + 1,
     pages,
+    readings: [],
   }
 }
 
@@ -404,38 +436,43 @@ const otpusk1 = cite(
   OTPUSKA,
 )
 
-function question(seq: number, when: string, body: string): SessionMessage {
+function question(seq: number, when: string, textBody: string): SessionMessage {
   return {
     seq,
     role: 'user',
-    text: body,
+    text: textBody,
+    body: [],
     ts: when,
     citations: [],
     steps: [],
     grounding: 'answerer',
     refused: null,
     escalation: null,
+    truncated: false,
   }
 }
 
 function answer(
   seq: number,
   when: string,
-  body: string,
+  textBody: string,
   citations: Citation[],
   extra: Partial<SessionMessage> = {},
 ): SessionMessage {
+  const { body = [], truncated = false, ...rest } = extra
   return {
     seq,
     role: 'assistant',
-    text: body,
+    text: textBody,
+    body,
     ts: when,
     citations,
     steps: [],
     grounding: 'answerer',
     refused: null,
     escalation: null,
-    ...extra,
+    truncated,
+    ...rest,
   }
 }
 
@@ -559,6 +596,11 @@ export const JOBS: JobStatus[] = [
     failures: [],
     documents: [],
     retry_of: '',
+    batch_action: '',
+    batch_ids: [],
+    reread_id: '',
+    reread_thorough: false,
+    units: [],
   },
   {
     job_id: 'j-2026-1106-02',
@@ -576,6 +618,11 @@ export const JOBS: JobStatus[] = [
     failures: [{ error: 'Файл защищён паролем — не удалось открыть', target: 'protokol-12.pdf' }],
     documents: [],
     retry_of: '',
+    batch_action: '',
+    batch_ids: [],
+    reread_id: '',
+    reread_thorough: false,
+    units: [],
   },
   {
     job_id: 'j-2026-1105-04',
@@ -593,6 +640,11 @@ export const JOBS: JobStatus[] = [
     failures: [],
     documents: [],
     retry_of: '',
+    batch_action: '',
+    batch_ids: [],
+    reread_id: '',
+    reread_thorough: false,
+    units: [],
   },
   {
     job_id: 'j-2026-1104-02',
@@ -610,6 +662,11 @@ export const JOBS: JobStatus[] = [
     failures: [],
     documents: [],
     retry_of: '',
+    batch_action: '',
+    batch_ids: [],
+    reread_id: '',
+    reread_thorough: false,
+    units: [],
   },
 ]
 
@@ -668,9 +725,16 @@ export const SEARCH_HITS: SearchHit[] = [
     page_to: 1,
     score: 0.87,
     score_kind: 'cosine',
+    matched: true,
+    block_ids: [],
+    table: false,
     source: ARENDA,
     text: 'Арендная плата вносится не позднее 5-го числа каждого месяца, следующего за расчётным, на расчётный счёт Арендодателя.',
+    text_plain:
+      'Арендная плата вносится не позднее 5-го числа каждого месяца, следующего за расчётным, на расчётный счёт Арендодателя.',
     snippet:
+      '2.2. Арендная плата вносится не позднее 5-го числа каждого месяца, следующего за расчётным, на расчётный счёт Арендодателя. 2.3. При просрочке оплаты Арендатор уплачивает пеню в размере 0,1 % от суммы задолженности.',
+    snippet_plain:
       '2.2. Арендная плата вносится не позднее 5-го числа каждого месяца, следующего за расчётным, на расчётный счёт Арендодателя. 2.3. При просрочке оплаты Арендатор уплачивает пеню в размере 0,1 % от суммы задолженности.',
   },
   {
@@ -680,9 +744,16 @@ export const SEARCH_HITS: SearchHit[] = [
     page_to: 0,
     score: 0.74,
     score_kind: 'cosine',
+    matched: true,
+    block_ids: [],
+    table: false,
     source: OTPUSKA,
     text: 'График отпусков утверждается не позднее чем за две недели до начала календарного года и обязателен для обеих сторон.',
+    text_plain:
+      'График отпусков утверждается не позднее чем за две недели до начала календарного года и обязателен для обеих сторон.',
     snippet:
+      '1.3. График отпусков утверждается не позднее чем за две недели до начала календарного года и обязателен для обеих сторон.',
+    snippet_plain:
       '1.3. График отпусков утверждается не позднее чем за две недели до начала календарного года и обязателен для обеих сторон.',
   },
   {
@@ -692,9 +763,16 @@ export const SEARCH_HITS: SearchHit[] = [
     page_to: 4,
     score: 0.69,
     score_kind: 'bm25',
+    matched: true,
+    block_ids: [],
+    table: false,
     source: ZAKUPKI,
     text: 'Закупка на сумму до 600 000 рублей проводится без проведения тендера, по трём коммерческим предложениям.',
+    text_plain:
+      'Закупка на сумму до 600 000 рублей проводится без проведения тендера, по трём коммерческим предложениям.',
     snippet:
+      '4.2. Закупка на сумму до 600 000 рублей проводится без проведения тендера, по трём коммерческим предложениям, полученным от разных поставщиков.',
+    snippet_plain:
       '4.2. Закупка на сумму до 600 000 рублей проводится без проведения тендера, по трём коммерческим предложениям, полученным от разных поставщиков.',
   },
 ]
@@ -779,6 +857,7 @@ export const INFO: PipelineInfo = {
   index_hash: 'i9a3',
   pipeline_hash: 'p7f3c1',
   escalation: 'auto',
+  ocr_thorough: false,
   stages: [
     { port: 'ocr', plugin: 'docling' },
     { port: 'embed', plugin: 'bge-m3' },

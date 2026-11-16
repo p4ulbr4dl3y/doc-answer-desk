@@ -193,4 +193,11 @@ describe('PaletteDialog', () => {
     expect(screen.getByText('Ничего не нашлось.')).toBeInTheDocument()
     expect(screen.queryByRole('option')).not.toBeInTheDocument()
   })
+
+  it('ignores Enter while IME composition is active', () => {
+    const { onPick } = dialog()
+    const input = screen.getByRole('combobox')
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(onPick).not.toHaveBeenCalled()
+  })
 })

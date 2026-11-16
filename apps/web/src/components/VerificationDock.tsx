@@ -135,6 +135,7 @@ export function VerificationDock({
       if (!panelRef.current?.contains(document.activeElement)) return
       if (isTypingTarget(event.target)) return
       if (event.key === 'Enter') {
+        if (gone) return
         event.preventDefault()
         if (event.isComposing || event.keyCode === 229) return
         void navigate({
@@ -151,7 +152,7 @@ export function VerificationDock({
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [active, open.length, navigate])
+  }, [active, gone, open.length, navigate])
 
   // J/K and the arrows walk the open sources, so a citation can be read without aiming.
   // The letters use the physical key (`event.code`) and answer only while the panel holds

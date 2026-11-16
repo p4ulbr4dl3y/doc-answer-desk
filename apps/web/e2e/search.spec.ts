@@ -190,5 +190,7 @@ test('the server match flag decides the result group', async ({ page }) => {
   await page.goto('/search?q=оплата')
   await expect(page.getByText('В найденных местах нет слов запроса').last()).toBeVisible()
   await page.getByRole('button', { name: 'Показать ближайшее по смыслу (1)' }).click()
-  await expect(page.locator('mark').filter({ hasText: 'Оплата' })).toBeVisible()
+  await expect(page.getByText('Оплата', { exact: true })).toBeVisible()
+  // A near-miss lacks exact word matches, so SearchHitRow deliberately omits <mark>.
+  await expect(page.locator('mark')).toHaveCount(0)
 })

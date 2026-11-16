@@ -5,6 +5,7 @@ import { can, useDocuments, useLiveAsk, useMe } from '@/api/queries'
 import type { Citation } from '@/api/types'
 import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
+import { PanelErrorBoundary } from '@/components/PanelErrorBoundary'
 import { RecentDialogs } from '@/components/RecentDialogs'
 import { EmptyState, ErrorNotice } from '@/components/ui'
 import { VerificationDock } from '@/components/VerificationDock'
@@ -262,22 +263,28 @@ export function NewChatScreen() {
       </div>
 
       {openCitations.length > 0 ? (
-        <VerificationDock
-          className="2xl:order-3"
-          open={openCitations}
-          activeKey={activeKey}
-          documents={sources.documents}
-          sources={sources.panelMeta}
-          onActivate={(key) => narrow({ tab: key })}
-          onClose={(key) => {
-            const next = openKeys.filter((value) => value !== key)
-            narrow({
-              open: next.length > 0 ? next : undefined,
-              tab: next.length > 0 ? next[next.length - 1] : undefined,
-            })
-          }}
-          onCloseAll={() => narrow({ open: undefined, tab: undefined })}
-        />
+        <PanelErrorBoundary
+          title="Не удалось открыть панель источников"
+          resetKey={`${activeKey ?? ''}:${openCitations.length}`}
+          fallbackClassName="2xl:order-3"
+        >
+          <VerificationDock
+            className="2xl:order-3"
+            open={openCitations}
+            activeKey={activeKey}
+            documents={sources.documents}
+            sources={sources.panelMeta}
+            onActivate={(key) => narrow({ tab: key })}
+            onClose={(key) => {
+              const next = openKeys.filter((value) => value !== key)
+              narrow({
+                open: next.length > 0 ? next : undefined,
+                tab: next.length > 0 ? next[next.length - 1] : undefined,
+              })
+            }}
+            onCloseAll={() => narrow({ open: undefined, tab: undefined })}
+          />
+        </PanelErrorBoundary>
       ) : (
         <aside className="min-w-0 lg:sticky lg:top-20 2xl:order-3">
           <RecentDialogs />

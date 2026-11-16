@@ -144,7 +144,7 @@ test('a citation links to its document page and the page can be read as a scan',
   await expect(page.getByRole('heading', { name: 'Договор аренды' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Скан', exact: true }).click()
-  await expect(page).toHaveURL(/\/corpus\/doc-1\?page_from=0&page_to=0&view=scan/)
+  await expect(page).toHaveURL(/\/corpus\/doc-1\?page_from=0&page_to=0&blocks=b1&view=scan/)
   await expect(page.getByAltText('Скан, стр. 1')).toBeVisible()
   await expect(page.locator('.reading-list > .page-sheet-scan')).toHaveCSS('padding-left', '0px')
   await expect(page.locator('rect[data-block-id="b1"]')).toHaveCount(1)
@@ -221,7 +221,8 @@ test('the split keeps the text and the scan on the same block', async ({ page })
   // No iOS rubber-band: a bounce would open a gap between the sheet and the pane edge.
   await expect(text).toHaveCSS('overscroll-behavior-y', 'none')
   await expect(scan).toHaveCSS('overscroll-behavior-y', 'none')
-  await expect(scan.locator('.page-sheet-scan').first()).toHaveCSS('padding-left', '24px')
+  await expect(scan.locator('.page-sheet-scan').first()).toHaveCSS('padding-left', '0px')
+  await expect(scan.locator('.page-mark').first()).toHaveCSS('padding-left', '20px')
 
   /** The block under the reading line, and the box the scan highlights for it. */
   const atLine = () =>
@@ -261,7 +262,9 @@ test('the split keeps the text and the scan on the same block', async ({ page })
   // And the scan moves the text: both directions share one coordinate.
   const textBeforeScan = fromText.textScroll
   await scan.evaluate((el) => {
-    el.scrollTop = 150
+    const box = el.querySelector('[data-block-id="b0-2"]')?.getBoundingClientRect()
+    const paneTop = el.getBoundingClientRect().top
+    if (box) el.scrollTop += box.top - paneTop - 14 + box.height / 2
   })
   await expect.poll(async () => (await atLine()).textScroll).not.toBe(textBeforeScan)
   const fromScan = await atLine()

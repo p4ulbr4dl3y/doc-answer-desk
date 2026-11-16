@@ -273,6 +273,7 @@ export async function routeApi(page: Page, options: ApiOptions = {}): Promise<vo
         })
       },
     },
+    { path: /^\/ask\/stop$/, method: 'POST', handler: json({ cancelled: true }) },
 
     // --- dialogues --------------------------------------------------------
     {

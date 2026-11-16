@@ -46,7 +46,8 @@ export function useSessionSources({
         pages: citation.page_count,
       })
     }
-    for (const message of shown) for (const citation of message.citations) add(citation, false)
+    for (const message of shown)
+      for (const citation of message.citations ?? []) add(citation, false)
     for (const citation of fromLive) add(citation, true)
     return refs
   }, [shown, fromLive])
@@ -60,7 +61,7 @@ export function useSessionSources({
       if (!map.has(legacyKey)) map.set(legacyKey, citation)
     }
     for (const message of shown) {
-      for (const citation of message.citations) register(citation)
+      for (const citation of message.citations ?? []) register(citation)
     }
     for (const citation of fromLive) register(citation)
     return map
@@ -92,7 +93,7 @@ export function useSessionSources({
         question = message.text
         continue
       }
-      number(message.citations, question)
+      number(message.citations ?? [], question)
     }
     // Hits a live turn showed but its answer did not cite have no number in the answer:
     // they are still readable, and the panel says only what it knows.

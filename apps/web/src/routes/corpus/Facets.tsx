@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 
+import { Icon } from '@/components/icons'
 import { Button } from '@/components/ui'
 import { chipClass } from '@/lib/chip'
 import { hasTag, originLabel, tagLabel } from '@/lib/corpus'
@@ -69,20 +70,12 @@ export function FacetBar({
           onClick={() => setOpen((prev) => !prev)}
         >
           Фильтры{active > 0 ? ` · ${active}` : ''}
-          <svg
-            viewBox="0 0 12 8"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className={`size-2.5 transition-transform duration-150 ease-out-quick ${
+          <Icon
+            name="chevronDown"
+            className={`size-3 transition-transform duration-150 ease-out-quick ${
               open ? 'rotate-180' : ''
             }`}
-          >
-            <path d="M1 1.5 6 6.5l5-5" />
-          </svg>
+          />
         </Button>
         {filtering ? (
           <Button variant="ghost" size="sm" className="ml-auto" onClick={onClear}>

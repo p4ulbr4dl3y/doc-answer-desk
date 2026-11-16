@@ -86,7 +86,9 @@ for (const width of [320, 390, 1440]) {
 
     await stop.click()
     await expect(send).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Вопрос' })).toHaveValue('Проверка остановки')
+    await expect(page.getByText('Проверка остановки')).toBeVisible()
+    await expect(page.getByText('Ответ остановлен')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Вопрос' })).toHaveValue('')
     // Count the fetch itself: an aborted request may never reach Playwright's network event.
     expect(await page.evaluate(() => (window as Window & { __askCalls?: number }).__askCalls)).toBe(
       1,
