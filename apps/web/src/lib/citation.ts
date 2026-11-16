@@ -20,7 +20,7 @@ export function citationPath(citation: Citation): string {
     page_from: String(citation.page_from),
     page_to: String(citation.page_to),
   })
-  if (citation.block_ids.length > 0) query.set('blocks', citation.block_ids.join(','))
+  if ((citation.block_ids ?? []).length > 0) query.set('blocks', citation.block_ids.join(','))
   return `/corpus/${encodeURIComponent(citation.document_id)}?${query.toString()}`
 }
 

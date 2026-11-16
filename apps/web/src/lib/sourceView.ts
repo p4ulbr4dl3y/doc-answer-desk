@@ -50,7 +50,7 @@ export function sourcePlace(citation: Citation): string {
  * becoming an address the document screen cannot use.
  */
 export function citedBlocks(citation: Citation): string[] {
-  return citation.block_ids.filter((id) => /^[A-Za-z0-9_.:-]{1,120}$/.test(id))
+  return (citation.block_ids ?? []).filter((id) => /^[A-Za-z0-9_.:-]{1,120}$/.test(id))
 }
 
 /**

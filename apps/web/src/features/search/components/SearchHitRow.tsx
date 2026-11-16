@@ -125,7 +125,7 @@ export function SearchHitRow({
               page_to: hit.page_to,
               // A hit from a server that sent no blocks opens the page alone, which is
               // what every row did before this field existed.
-              ...(hit.block_ids.length > 0 ? { blocks: hit.block_ids } : {}),
+              ...((hit.block_ids ?? []).length > 0 ? { blocks: hit.block_ids } : {}),
             }}
             title={name}
             // A click that ends a selection belongs to the selection: the reader has just
