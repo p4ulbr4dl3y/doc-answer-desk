@@ -53,6 +53,13 @@ def domain_clause(domain: JobDomain | None) -> LiteralString:
     return ""
 
 
+def pending_count_sql(domain: JobDomain | None) -> LiteralString:
+    """Count unfinished jobs cluster-wide, within one domain or (for reporting) both."""
+    query = f"SELECT count(*) AS n FROM jobs WHERE {_PENDING}"
+    clause = domain_clause(domain)
+    return f"{query} AND {clause}" if clause else query
+
+
 # Every asked turn whose ending was never written. Not "the newest `MAX_JOBS` rows": a
 # dialogue turn is old news the moment the next document is queued, so one answer that
 # never arrived must be found under a hundred newer jobs (I11, ADR-0120).

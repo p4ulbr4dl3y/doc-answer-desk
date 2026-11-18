@@ -14,7 +14,7 @@ the owner on its next heartbeat (at most five seconds). Requests about one unit
 (`skip_requested`, `title_requested`, ADR-0092) travel the same way, and the owner's
 fenced write keeps all three as the row has them: its copy of the job is older than
 the request, so writing it back would erase what a peer just asked for. Admission is
-the insert itself: the queue budget is counted under a per-database lock, and a second
+the insert itself: the job's domain budget is counted under a per-database lock, and a second
 turn for a dialogue that is still waiting for an answer is refused by a partial unique
 index, not by a lock a sibling replica never sees (ADR-0117 §5).
 """
@@ -52,6 +52,7 @@ from .pg_sql import (
     default_node,
     domain_clause,
     lane_domain,
+    pending_count_sql,
 )
 from .store import reset_interrupted
 
@@ -236,7 +237,7 @@ class PgJobsLedger:
         pool = await self._ready_pool()
         async with pool.connection() as conn, conn.transaction():
             await conn.execute(_ADMIT_LOCK)
-            cur = await conn.execute(f"SELECT count(*) AS n FROM jobs WHERE {_PENDING}")
+            cur = await conn.execute(pending_count_sql(job.domain))
             pending = (await cur.fetchone() or {"n": 0})["n"]
             if pending >= limit:
                 raise JobQueueFull(f"{limit} jobs are already unfinished; retry later")
@@ -272,12 +273,8 @@ class PgJobsLedger:
 
     async def pending_count(self, local_pending: int, *, domain: JobDomain | None = None) -> int:
         pool = await self._ready_pool()
-        clause = domain_clause(domain)
-        query = f"SELECT count(*) AS n FROM jobs WHERE {_PENDING}"
-        if clause:
-            query += f" AND {clause}"
         async with pool.connection() as conn:
-            cur = await conn.execute(query)
+            cur = await conn.execute(pending_count_sql(domain))
             return int((await cur.fetchone() or {"n": 0})["n"])
 
     async def has_active_retry(self, parent_id: str, local_active: bool) -> bool:

@@ -5,9 +5,8 @@ asked for one; `CI=true` or an explicit DSN turns the integration job into a req
 one. Every job the tests create is tagged with one per-run `ACTOR` prefix, and cleanup
 deletes exactly those ids — never a developer's rows.
 
-Admission, `pending_count` and the queue-full refusal are global by design (one queue
-for the cluster), so the exact-limit test measures the current count first and refuses
-at count+1 instead of assuming an empty table. The claim test inserts a job with
+Admission limits are cluster-wide within each domain, so the exact-limit test measures
+each domain's depth instead of assuming an empty table. The claim test inserts a job with
 `created_at` far in the past so it is the oldest queued row on any database; the fenced
 writer and the sweep predicates only ever touch rows this run created.
 """
@@ -256,13 +255,29 @@ async def test_an_orphan_turn_is_found_under_a_hundred_newer_jobs(
     assert not any(job_id.startswith(f"{ACTOR}-newer-") for job_id in owed)
 
 
-async def test_an_exact_global_limit_refuses_the_next_submission(
-    ledger: PgJobsLedger,
-) -> None:
-    pending = await ledger.pending_count(0)
-    await ledger.admit(_job("admit-a"), pending + 1, 0)  # fills the cluster's last slot
-    with pytest.raises(JobQueueFull, match="already unfinished"):
-        await ledger.admit(_job("admit-b"), pending + 1, 0)
+async def test_admission_limits_unfinished_jobs_per_domain(ledger: PgJobsLedger) -> None:
+    # Leave one slot in each domain, regardless of other rows in the database.
+    ingest_limit = 1 + await ledger.pending_count(0, domain=JobDomain.ingest)
+    turn_limit = 1 + await ledger.pending_count(0, domain=JobDomain.turn)
+    running = _job("admit-running", state=JobState.running)
+    scan = _job("admit-scan")
+    first = _turn("admit-first", session="first")
+    second = _turn("admit-second", session="second")
+    try:
+        await ledger.save(running)
+        # All ingest slots are taken, but a question still fits.
+        await ledger.admit(first, turn_limit, 0)
+        with pytest.raises(JobQueueFull, match="already unfinished"):
+            await ledger.admit(second, turn_limit, 0)
+        with pytest.raises(JobQueueFull, match="already unfinished"):
+            await ledger.admit(scan, ingest_limit, 0)
+
+        # Completing the ingest frees its slot even though the turn queue stays full.
+        running.state = JobState.done
+        await ledger.save(running)
+        await ledger.admit(scan, ingest_limit, 0)
+    finally:
+        await ledger.remove([running.id, scan.id, first.id, second.id])
 
 
 async def test_heartbeat_reports_the_cancel_flag(ledger: PgJobsLedger) -> None:
