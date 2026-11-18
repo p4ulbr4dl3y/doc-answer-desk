@@ -63,6 +63,7 @@
 - [2026-11-10-qwen3-thinking-comparison](experiments/2026-11-10-qwen3-thinking-comparison.md) — Сравнение режимов мышления на Qwen3-1.7B: JSON-поле (GBNF) против нативного `<think>`
 - [2026-11-10-qwen3-thinking-json](experiments/2026-11-10-qwen3-thinking-json.md) — Валидация Thinking-режима (Вариант 1: JSON field reasoning) на Qwen3-1.7B
 - [2026-11-10-rewrite-answerer](experiments/2026-11-10-rewrite-answerer.md) — fallback rewriter: замена агентного ReAct loop на single-pass query reformulation
+- [2026-11-18-answerer-gemma4-vs-qwen3-base](experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md) — Gemma 4 E2B it против базовой Qwen3-1.7B на прод-спеке: цитаты, отказы, таблицы, бюджет 400 против 1200
 
 ## Обучение и подготовка данных
 
