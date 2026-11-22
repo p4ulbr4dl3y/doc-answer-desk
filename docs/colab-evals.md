@@ -426,7 +426,7 @@ OpenAI-совместимый gateway на одной T4 - ровно схема
 С 2026-11-22 в инструменте есть второй пресет, `rag-stack-gemma4`: тот же расклад, но на
 `:8081` стоит `gemma-4-E2B-it` (тег llama.cpp `b12433`, `--jinja`, `--reasoning off`, `-fa on`,
 сэмплинг карточки 1.0 / 0.95 / 64). Пайплайн-спека прод-паритета -
-[`configs/pipeline/colab-gemma4.yaml`](../configs/pipeline/colab-gemma4.yaml); отличие таблицы
+[`configs/pipeline/production-colab.yaml`](../configs/pipeline/production-colab.yaml); отличие таблицы
 ниже только в строке `:8081`.
 
 | порт | кто | окно | слоты | что важно для ocrrag |

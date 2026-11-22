@@ -69,8 +69,9 @@
 `pyproject.toml` и `uv.lock` описывают Python workspace и зависимости, `Makefile` —
 общие команды. Базовый `docker-compose.yml` применяется явно для production;
 `docker-compose.override.yml` автоматически добавляется к обычному локальному вызову
-Compose, а `compose.multi.yaml` описывает многоузловой вариант. Секреты и локальная
-`configs/pipeline/production.yaml` не коммитятся; шаблоны — `.env.example` и
+Compose, а `compose.multi.yaml` описывает многоузловой вариант. Развёрнутая прод-топология
+(Colab T4 + локальные Postgres/OCR) — `configs/pipeline/production-colab.yaml`; секреты и
+локальная `configs/pipeline/production.yaml` не коммитятся, шаблоны — `.env.example` и
 `configs/pipeline/production.yaml.example`.
 
 ## План улучшений

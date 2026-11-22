@@ -4,18 +4,16 @@
 Основание: финальная валидация на корпусе V2 (`dev` 336 вопросов, `heldout` 128 вопросов) и DPO-выравнивание калибровки.
 
 
-> Это фиксация экспериментального выбора и стенда, а не инструкция для копирования в
-> production. Проверка 2026-11-10: экспериментальный spec использует replay OCR,
-> локальные пути и адреса и `rv2_chunks`; Compose-шаблон использует hybrid OCR и те же
-> hybrid retrieval (RRF-60) и `top_n=15`, но другие store/path/endpoints. Compose по
-> умолчанию указывает вес LFM3, хотя шаблон называет Qwen3-DPO. Не считайте их
-> взаимозаменяемыми или результаты ниже гарантией качества развёрнутого стека. Для
-> эксплуатации — [multi-node.md](multi-node.md),
-> [статическая сверка](audits/2026-11-10-deployment-static.md) и [SECURITY.md](SECURITY.md).
->
-> 2026-11-13: retrieval в шаблоне приведён к победителю эвалов — hybrid (BM25 + Giga,
-> RRF-60) + реранкер `top_n=15`. Сквозной прод-прогон при этом остаётся
-> [not production-ready](experiments/2026-11-13-reliability/REPORT.md).
+> Это фиксация выбора и стенда, а не гарантия качества развёрнутого стека. Текущая
+> топология (2026-11-22): три модели RAG-стека на Colab T4, Postgres + Paddle +
+> Unlimited-OCR-2 на Mac — она целиком описана в
+> [`configs/pipeline/production-colab.yaml`](../configs/pipeline/production-colab.yaml)
+> и в §4.1. Compose-шаблон [`production.yaml.example`](../configs/pipeline/production.yaml.example)
+> — альтернатива для контейнерного контура: те же hybrid retrieval (RRF-60), `top_n=15`
+> и ответчик Gemma 4. Сквозной прод-прогон при этом остаётся
+> [not production-ready](experiments/2026-11-13-reliability/REPORT.md). Для эксплуатации —
+> [multi-node.md](multi-node.md), [статическая сверка](audits/2026-11-10-deployment-static.md)
+> и [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -23,6 +21,8 @@
 
 ### Текущий выбор (2026-11-22): **`gemma-4-E2B-it-Q4_K_M.gguf` + Auto Thinking + Rewrite Escalation**
 
+Развёрнутая спека: [`configs/pipeline/production-colab.yaml`](../configs/pipeline/production-colab.yaml)
+(Colab T4 + локальные Postgres/Paddle/Unlimited-OCR-2, §4.1).
 Шаблон для Docker Compose: [`configs/pipeline/production.yaml.example`](../configs/pipeline/production.yaml.example)
 (модель, `max_tokens: 1200` и сэмплинг зафиксированы там же).
 Замер и разбор: [`docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md`](experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md).
@@ -106,7 +106,9 @@
    - Модель: `giga-embeddings-480m-0826-q8_0.gguf` (497 MB).
    - Размерность: `dim: 1024`, mean pooling + L2 нормализация.
 4. **Векторное хранилище (`pgvector`)**:
-   - Таблица: `rv2_chunks`, HNSW индекс с метрикой `cosine` (дистанция $1 - \cos$).
+   - Прод-спека: таблица `chunks` (namespace `docs_v1…`), HNSW индекс с метрикой
+     `cosine` (дистанция $1 - \cos$). Эвал-стенд живёт в `rv2_chunks`, Mac-dev — в
+     `mac_chunks`; это разные namespace, а не одна таблица.
 5. **Реранкер (`llamacpp`)**:
    - Модель: `ru-reranker-edge-150m-Q8_0.gguf` (155 MB), CLS logit (`score_kind="rerank"`).
    - Пул: Top 40 $\to$ Top 15 (отсечение нерелевантного шума перед окном генерации;
@@ -175,55 +177,63 @@
 
 ## 3. Где лежат артефакты и веса
 
+Прод-набор — три GGUF: ответчик, эмбеддер и реранкер. Модели едут на T4 из пресета
+`rag-stack-gemma4`; на Mac остаются только OCR-веса (Paddle в процессе, Unlimited-OCR-2
+через MLX).
+
 | Артефакт | Расположение | Назначение |
 |---|---|---|
-| **GGUF Веса** | [`p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF`](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF) | Готовый квант `Qwen3-1.7B-DPO-Q4_K_M.gguf` для `llama-server` |
-| **Локальный GGUF** | `models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf` | Локальная копия на Mac (1 056 MB) |
-| **LoRA Адаптер** | [`p4ulbr4dl3y/Qwen3-1.7B-DPO-LoRA`](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-LoRA) | Чистые веса адаптера PEFT safetensors (rank 16, alpha 32, 69.8 MB) |
-| **Мерж-скрипт** | [`labs/orpo/merge_lora.py`](../labs/orpo/merge_lora.py) | Воспроизводимый чистый мерж LoRA в базу FP16 |
-| **Датасет выравнивания** | [`labs/orpo/data/orpo_pairs.jsonl`](../labs/orpo/data/orpo_pairs.jsonl) | 500 сбалансированных пар предпочтений |
-| **Отчёт валидации** | [`docs/experiments/2026-11-10-dpo-evaluation.md`](../docs/experiments/2026-11-10-dpo-evaluation.md) | Полные метрики Held-out и Dev сплитов |
-| **Спецификация задачи** | [`docs/tasks/s2-qwen3-dpo-alignment.md`](../docs/tasks/s2-qwen3-dpo-alignment.md) | Scope, DoD и архитектурные решения |
+| **Ответчик** | [`unsloth/gemma-4-E2B-it-GGUF`](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF) | `gemma-4-E2B-it-Q4_K_M.gguf`, нужен `llama.cpp` новее `b12433` (`--jinja`) |
+| **Эмбеддер** | `giga-embeddings-480m-0826-q8_0.gguf` | 497 MB, `dim: 1024`, mean pooling |
+| **Реранкер** | `ru-reranker-edge-150m-Q8_0.gguf` | 155 MB, CLS logit (`score_kind="rerank"`) |
+| **Токенизатор чанкера** | `~/models/gguf/tokenizer-giga.json` | Бюджет чанка в словаре эмбеддера; без файла чанкер не стартует |
+| **OCR-VLM** | MLX `mlx-community/Unlimited-OCR-2-4bit` | `:8099` локально, в RAG-стек не входит |
+| **Прошлый ответчик (2026-11-10)** | [`p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF`](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF) + [LoRA](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-LoRA) | DPO-выравнивание; кандидат на повторный замер, не текущий прод |
+| **Мерж-скрипт и датасет** | [`labs/orpo/merge_lora.py`](../labs/orpo/merge_lora.py), [`labs/orpo/data/orpo_pairs.jsonl`](../labs/orpo/data/orpo_pairs.jsonl) | Воспроизводимый мерж LoRA и 500 пар предпочтений |
+| **Отчёт DPO** | [`docs/experiments/2026-11-10-dpo-evaluation.md`](../docs/experiments/2026-11-10-dpo-evaluation.md) | Исторические метрики Held-out и Dev |
 
 ---
 
 ## 4. Запуск и деплой
 
-### 4.1. Пример экспериментального сервера моделей (`llama-server`, GPU Host / Colab T4)
+### 4.1. Прод-топология: Colab T4 + локальный Mac
 
-Пример не содержит аутентификацию и TLS; запускайте только на доверенном изолированном
-локальном стенде, не выставляйте порты в публичную сеть. Для удалённого доступа требуется
-отдельная защищённая конфигурация. Ниже исторический замер: все три модели и единый FastAPI-шлюз укладываются в **~2.8 GB VRAM** (из 15 GB на T4):
+Три модели RAG-стека — на арендованной T4, Postgres и OCR — на Mac. Спека:
+[`configs/pipeline/production-colab.yaml`](../configs/pipeline/production-colab.yaml);
+порты `18xxx` в ней — это `colab forward`, потому что `8081/8090/8098` на Mac заняты
+MLX-стендом.
 
 ```bash
-# 1. LLM (Qwen3-1.7B-DPO)
-llama-server \
-  -m /path/to/Qwen3-1.7B-DPO-Q4_K_M.gguf \
-  --host 127.0.0.1 --port 8081 \
-  -c 24576 -np 1 -b 2048 -ub 512 \
-  -ngl 99 -fa on --reasoning on \
-  --alias "Qwen3-1.7B"
-
-# 2. Эмбеддер (Giga-Embeddings)
-llama-server \
-  -m /path/to/giga-embeddings-480m-0826-q8_0.gguf \
-  --embedding --pooling mean \
-  --host 127.0.0.1 --port 8098 \
-  -c 8192 -np 2 -b 4096 -ub 2048 \
-  -ngl 99 -fa on \
-  --alias "giga-embeddings-480m"
-
-# 3. Реранкер (Ru-Reranker-Edge-150M)
-llama-server \
-  -m /path/to/edge150m-Q8_0.gguf \
-  --reranking --pooling rank \
-  --host 127.0.0.1 --port 8090 \
-  -c 16384 -np 2 -b 2048 -ub 2048 \
-  -ngl 99 -fa on \
-  --alias "ru-reranker-edge-150m"
+colab claim -s rag --gpu T4 -p rag-stack-gemma4   # Gemma :8081, Giga :8098, реранкер :8090
+colab forward -s rag -i ~/.ssh/id_ed25519_colab 18081:8081 18090:8090 18098:8098
+bash labs/mlx_rig.sh ocr                         # только OCR-VLM :8099 (нужен для ingest)
+uv run ocrrag-api --spec configs/pipeline/production-colab.yaml --port 8021
+npm run dev --prefix apps/web
+colab stop -s rag                                # закончил — гаси T4, она тратит юниты
 ```
 
-### 4.2. Локальный запуск на Apple Silicon Mac (Metal/MLX)
+Пресет пиннит `llama.cpp` тегом `b12433` (в более старых сборках нет Gemma 4), поднимает
+`gemma-4-E2B-it` с `--jinja --reasoning off` и сэмплингом карточки; клиент передаёт свои
+0.7 / 0.8 / 20 и `enable_thinking: false`. Соединение идёт по SSH-туннелю на loopback,
+поэтому `api_key` в спеке нет: если пресет применён с `RAG_STACK_API_KEY`, тот же ключ
+нужно добавить в три модельные стадии. Store — локальный Postgres
+`postgresql://localhost:5432/ocrrag` (peer auth, таблица `chunks`); `OCRAG_STORE_DSN`
+переопределяет спеку для БД на другом хосте. Три модели и шлюз укладываются
+в ~4.2 ГБ из 15.4 ГБ T4 (замер пресета `rag-stack`), так что рядом остаётся место
+OCR-VLM при желании перенести и его.
+
+Ручной запуск серверов без пресета остаётся возможным — флаги и ручки в
+[`docs/colab-evals.md`](colab-evals.md) §9, — но рецепт прода — пресет: он проверяет
+health всех трёх бэкендов и падает на OOM, а не отдаёт пустые ответы.
+
+Paddle ставится extra-зависимостью: `uv sync --package ocrrag-plugin-ocr-paddle --extra paddle`.
+Без неё гибридный OCR не падает, а уходит на VLM (в `ocrrag doctor` это видно как
+«falling back to VLM»), то есть меняет качество распознавания — ставьте extra до ingest.
+
+### 4.2. Dev-стенд на Apple Silicon Mac (Metal/MLX)
+
+Это локальный стенд для чтения фрагментов, не прод: ответчик здесь Qwen3-1.7B на MLX,
+а не Gemma. Прод-спека — §4.1.
 
 ```bash
 # Запуск локального модельного стенда

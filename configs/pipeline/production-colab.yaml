@@ -1,0 +1,140 @@
+# Production ocrrag: три модели на Colab T4, Postgres и OCR на Mac.
+#
+# Топология (2026-11-22):
+#   Colab T4   :8081 gemma-4-E2B-it, :8098 Giga-Embeddings-480m, :8090 ru-reranker-edge-150m
+#   Mac        :5432 Postgres+pgvector, Paddle OCR (CPU), Unlimited-OCR-2 :8099
+#
+# Colab-сторона поднимается одной командой:
+#   colab claim -s rag --gpu T4 -p rag-stack-gemma4
+# Порты приезжают через `colab forward`, отсюда адреса 18xxx: 8081/8090/8098 на Mac заняты
+# MLX-стендом (`configs/pipeline/mac-mlx.yaml`), и туннель не должен с ними пересекаться.
+#
+# Туннель слушает только loopback, поэтому серверы на Colab работают без `api_key`. Если
+# пресет применён с `RAG_STACK_API_KEY`, добавьте тот же ключ в три модельные стадии.
+#
+# Store — локальный Postgres по loopback без пароля (peer auth). Для БД на другом хосте
+# задайте `OCRAG_STORE_DSN`: переменная переопределяет `dsn` из спеки. `corpus`,
+# `corpus_version` и модель+dim эмбеддера задают namespace индекса — смена любого из них
+# требует переиндексации (ADR-0020, docs/ARCHITECTURE.md); таблица — дефолтная `chunks`.
+#
+# Параметры ответчика — замер 2026-11-18: `thinking: auto`, `max_tokens: 1200` (на 400
+# обрезается JSON thinking-прохода у ~7% ответов), сэмплинг 0.7 / 0.8 / 20.
+# Разбор: docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md.
+#
+# Запуск на Mac:
+#   bash labs/mlx_rig.sh ocr    # только OCR-VLM :8099 (нужен для ingest)
+#   uv run ocrrag-api --spec configs/pipeline/production-colab.yaml --port 8021
+#   npm run dev --prefix apps/web
+version: "2"
+corpus: docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120, escalation_s: 30.0}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: hybrid, rrf_k: 60}
+  rerank: {top_n: 15}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - port: connector
+    plugin: files
+    config:
+      root: data/corpus
+
+  # Локальный гибридный OCR: цифровой слой PDF -> Paddle на CPU -> Unlimited-OCR-2 на MLX.
+  # Paddle идёт in-process, VLM — отдельный сервер на :8099 (без ключа, только loopback).
+  - port: ocr
+    plugin: hybrid
+    config:
+      digital_extraction: true
+      min_digital_chars: 50
+      vlm_for_tables: true
+      fast_engine_name: paddle
+      vlm_engine_name: unlimited
+      vlm_settings:
+        base_url: "http://127.0.0.1:8099"
+        dpi: 200
+        max_side: 2600
+        no_repeat_ngram_size: 24
+        no_repeat_ngram_window: 1024
+
+  # Бюджет чанка — контракт с эмбеддером, поэтому считается его словарём. Файл —
+  # deploy-артефакт `tokenizer-giga.json`; без него чанкер отказывается стартовать.
+  - port: chunker
+    plugin: layout
+    config:
+      tokenizer_path: "~/models/gguf/tokenizer-giga.json"
+      reading_order: geometry
+      drop_once_only: true
+      cut_without_boilerplate: true
+
+  # Giga на T4: та же модель q8_0 и dim 1024, что в проде. `index_hash` считается по
+  # модели и размерности, а не по адресу, поэтому переезд на Colab индекс не меняет.
+  - port: embedder
+    plugin: giga
+    config:
+      base_url: "http://127.0.0.1:18098"
+      dim: 1024
+
+  # Локальный Postgres, peer auth; OCRAG_STORE_DSN переопределяет dsn. Таблица: `chunks`.
+  - port: store
+    plugin: pgvector
+    config:
+      dsn: "postgresql://localhost:5432/ocrrag"
+      dim: 1024
+      hnsw_ef_search: 40
+      bm25_k1: 1.2
+      bm25_b: 0.75
+
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:18090"
+      model: ru-reranker-edge-150m
+      batch: 8
+
+  - port: answerer
+    id: plain
+    plugin: plain
+    escalate_to: rewrite
+    config:
+      base_url: "http://127.0.0.1:18081"
+      model: gemma-4-E2B-it
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
+      json_verdict: true
+      json_schema: true
+      thinking: auto
+      temperature: 0.7
+      max_tokens: 1200
+      max_hits: 8
+      max_hit_chars: 3200
+      max_context_chars: 24000
+      max_history_tokens: 0
+      timeout_s: 120
+      retry_attempts: 2
+
+  - port: answerer
+    id: rewrite
+    plugin: rewrite
+    config:
+      base_url: "http://127.0.0.1:18081"
+      model: gemma-4-E2B-it
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
+      json_verdict: true
+      json_schema: true
+      num_queries: 2
+      temperature: 0.7
+      max_tokens: 1200
+      max_hits: 8
+      max_hit_chars: 3200
+      max_context_chars: 24000
+      max_history_tokens: 0
+      timeout_s: 120
+      retry_attempts: 2

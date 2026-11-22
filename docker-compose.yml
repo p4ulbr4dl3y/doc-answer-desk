@@ -241,7 +241,8 @@ services:
       - /tmp
     networks: [model-backend]
     # Gemma 4 has no built-in C++ template in llama.cpp, so `--jinja` is mandatory and the
-    # image must know Gemma 4 (b12433 or newer); on a GPU host add `-fa on`. Sampling is the
+    # image must know Gemma 4 (b12433 or newer): the digest pinned above predates it, so
+    # bump the tag/digest for this service before `--profile models`. Sampling is the
     # model card's default, so a client that sends no body params still matches it.
     command: ["-m", "/models/gemma-4-E2B-it-Q4_K_M.gguf", "--host", "0.0.0.0", "--port", "8081", "--jinja", "--reasoning", "off", "--alias", "gemma-4-E2B-it", "--temp", "1.0", "--top-p", "0.95", "--top-k", "64", "--min-p", "0.0", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
     volumes:

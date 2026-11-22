@@ -2,6 +2,7 @@
 # The MLX stand: the same three ports the GGUF rig uses, served by Metal.
 #
 #   bash labs/mlx_rig.sh up      # start what is down, wait for every /health
+#   bash labs/mlx_rig.sh ocr     # only the OCR-VLM on :8099 (production needs just this)
 #   bash labs/mlx_rig.sh check   # report only, start nothing
 #   bash labs/mlx_rig.sh down    # stop the three processes this script started
 #
@@ -148,7 +149,9 @@ check() {
 
 case "$mode" in
     up) up ;;
+    ocr) start ocr "$OCR_PORT" "$MLX_PY" labs/mlx_servers.py ocr \
+            --model "$OCR_MODEL" --port "$OCR_PORT" ;;
     down) stop ocr "$OCR_PORT"; stop answerer "$CHAT_PORT"; stop rerank "$RERANK_PORT"; stop embed "$EMBED_PORT" ;;
     check) check ;;
-    *) echo "usage: $0 {up|down|check}" >&2; exit 2 ;;
+    *) echo "usage: $0 {up|ocr|down|check}" >&2; exit 2 ;;
 esac

@@ -13,7 +13,8 @@ Pipeline spec — данные для сборки пайплайна, а не �
 | `paddle.yaml` | вариант базового pipeline с Paddle OCR |
 | `hybrid.yaml` | вариант с гибридным OCR |
 | `plain.yaml`, `production.yaml` | варианты ответчика для сравнения режимов |
-| `mac-mlx.yaml` | локальный стек для Apple Silicon; см. [labs](../labs/README.md) |
+| `mac-mlx.yaml` | локальный стенд Apple Silicon на Qwen3; см. [labs](../labs/README.md) |
+| `production-colab.yaml` | развёрнутая прод-топология: Gemma/Giga/реранкер на Colab T4, Postgres + Paddle + Unlimited на Mac; DSN из `OCRAG_STORE_DSN` |
 | `production.yaml.example` | шаблон оператора для Compose; нужно создать локальный `production.yaml` и настроить endpoints |
 
 Комментарии в отдельных спеках могут фиксировать историю выбора на момент создания;
