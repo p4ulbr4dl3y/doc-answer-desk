@@ -1,21 +1,26 @@
-# Colab-стенд с Gemma 4 E2B it Q4_K_M вместо Qwen3-1.7B-DPO.
+# Colab-стенд ocrrag: все три модели RAG-стека на T4 — Gemma 4 E2B it, Giga-Emb и реранкер.
 #
-# Тот же расклад, что в `colab-qwen3.yaml`: эмбеддер остаётся локальным (он входит в
-# `index_hash`), ответчик и реранкер живут на T4 (`colab preset apply rag-stack-gemma4 -s rag`).
+# Пресет `rag-stack-gemma4` поднимает их одной командой:
+# `colab claim -s rag --gpu T4 -p rag-stack-gemma4`.
+# Локальным остаётся только OCR-VLM (:8099): он не входит в RAG-стек и гоняется на Mac.
 #
-# Отличия от qwen3 и почему:
-#   - alias `gemma-4-E2B-it`, `--reasoning off` на сервере: Gemma 4 думает только когда
-#     шаблон получает `enable_thinking=true` и вставляет `<|think|>` в system-тёрн.
-#     Клиент дублирует `enable_thinking: false`, как в примере карточки (Transformers
-#     передаёт тот же kwarg в apply_chat_template).
-#   - sampling по карточке модели: temp 1.0 / top_p 0.95 / top_k 64.
-#   - `json_verdict`: llama.cpp накладывает GBNF-грамматику, форма вердикта держится.
+# Блоки `answerer` повторяют `production.yaml.example` один в один: `thinking: auto`,
+# `max_tokens: 1200`, `max_hits: 8`, сэмплинг 0.7 / 0.8 / 20. Бюджета 400 Gemma не хватает:
+# ~7% ответов приходят пустыми или с обрезанным JSON (разбор —
+# docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md).
 #
-# Порты проброса (`colab forward -s rag -i ~/.ssh/id_ed25519_colab 18081:8081 18090:8090`):
+# `--reasoning off` на сервере и `enable_thinking: false` в теле запроса: Gemma 4 думает
+# только когда шаблон получает `enable_thinking=true` и вставляет `<|think|>` в system-тёрн.
+# `thinking: auto` здесь — не нативное рассуждение, а второй проход с полем `thinking`
+# в JSON (ADR-0058); сэмплинг при этом остаётся клиентским, как в проде.
+#
+# Порты проброса (`colab forward -s rag -i ~/.ssh/id_ed25519_colab 18081:8081 18090:8090 18098:8098`):
 #   18081 -> llama-server gemma-4-E2B-it
 #   18090 -> llama-server ru-reranker-edge-150m
+#   18098 -> llama-server giga-embeddings-480m-0826-q8_0 (dim 1024, тот же, что в проде)
 #
-# Запуск: uv run ocrrag-api --spec configs/pipeline/colab-gemma4.yaml --port 8021
+# Запуск: bash labs/mlx_rig.sh up   # локальный OCR-VLM :8099 (нужен только для ingest)
+#         uv run ocrrag-api --spec configs/pipeline/colab-gemma4.yaml --port 8021
 version: "2"
 corpus: mac_docs
 corpus_version: v1
@@ -62,11 +67,13 @@ stages:
       drop_once_only: true
       cut_without_boilerplate: true
 
-  # Локальный MLX Giga: остаётся на месте, иначе поедет namespace индекса.
+  # Giga на T4: та же модель q8_0 и dim 1024, что в проде. `index_hash` считается по
+  # модели и размерности, а не по адресу, поэтому namespace индекса не меняется — так же,
+  # как в эвал-спеках, которые ходят на Colab через `127.0.0.1:8085`.
   - port: embedder
     plugin: giga
     config:
-      base_url: "http://127.0.0.1:8098"
+      base_url: "http://127.0.0.1:18098"
       dim: 1024
 
   - port: store
@@ -93,13 +100,13 @@ stages:
     config:
       base_url: "http://127.0.0.1:18081"
       model: gemma-4-E2B-it
-      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.95, top_k: 64, min_p: 0.0}
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
       json_verdict: true
       json_schema: true
-      thinking: "off"
-      temperature: 1.0
-      max_tokens: 400
-      max_hits: 5
+      thinking: auto
+      temperature: 0.7
+      max_tokens: 1200
+      max_hits: 8
       max_hit_chars: 3200
       max_context_chars: 24000
       max_history_tokens: 0
@@ -112,12 +119,13 @@ stages:
     config:
       base_url: "http://127.0.0.1:18081"
       model: gemma-4-E2B-it
-      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.95, top_k: 64, min_p: 0.0}
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
       json_verdict: true
       json_schema: true
-      temperature: 1.0
-      max_tokens: 400
-      max_hits: 5
+      num_queries: 2
+      temperature: 0.7
+      max_tokens: 1200
+      max_hits: 8
       max_hit_chars: 3200
       max_context_chars: 24000
       max_history_tokens: 0

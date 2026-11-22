@@ -423,6 +423,12 @@ rag-stack -s <сессия>` (`/Users/yegor/google-colab-cli/src/colab_cli/prese
 llama.cpp пиннится тегом `LLAMA_TAG`, по умолчанию `b12211`). Поднимает три модели и
 OpenAI-совместимый gateway на одной T4 - ровно схема A из §4, только без ручной сборки.
 
+С 2026-11-22 в инструменте есть второй пресет, `rag-stack-gemma4`: тот же расклад, но на
+`:8081` стоит `gemma-4-E2B-it` (тег llama.cpp `b12433`, `--jinja`, `--reasoning off`, `-fa on`,
+сэмплинг карточки 1.0 / 0.95 / 64). Пайплайн-спека прод-паритета -
+[`configs/pipeline/colab-gemma4.yaml`](../configs/pipeline/colab-gemma4.yaml); отличие таблицы
+ниже только в строке `:8081`.
+
 | порт | кто | окно | слоты | что важно для ocrrag |
 |---|---|---|---|---|
 | 8081 | `LFM3-1.7B-Q4_K_M` | 16384/слот | 4 | `--reasoning on`: без `chat_template_kwargs.enable_thinking=false` модель уходит в `reasoning_content` и отдаёт пустой `content` |

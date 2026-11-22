@@ -70,19 +70,22 @@ stages:
     config:
       base_url: "http://answerer:8081"
       api_key: "replace-this-with-a-random-key"
-      model: Qwen3-1.7B-DPO
+      # Gemma 4 E2B it. Замер 2026-11-18: на 400 токенах 7% ответов приходят пустыми
+      # или с обрезанным JSON (схема `{thinking, refusal, answer}`), на 1200 таких нет.
+      # Метрики и разбор: docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md.
+      model: gemma-4-E2B-it
       extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
       json_verdict: true
       json_schema: true
       thinking: auto
       temperature: 0.7
-      max_tokens: 400
+      max_tokens: 1200
       max_hits: 8
       max_hit_chars: 3200
       max_context_chars: 24000
       max_history_tokens: 0
       # Время и повторы транспорта: не по умолчанию плагина, а явно. 120 с - потолок
-      # одного прохода (префилл + 400 токенов генерации на T4), два повтора только на
+      # одного прохода (префилл + 1200 токенов генерации на T4), два повтора только на
       # обрыве связи; 4xx не повторяется.
       timeout_s: 120
       retry_attempts: 2
@@ -92,19 +95,22 @@ stages:
     config:
       base_url: "http://answerer:8081"
       api_key: "replace-this-with-a-random-key"
-      model: Qwen3-1.7B-DPO
+      # Gemma 4 E2B it. Замер 2026-11-18: на 400 токенах 7% ответов приходят пустыми
+      # или с обрезанным JSON (схема `{thinking, refusal, answer}`), на 1200 таких нет.
+      # Метрики и разбор: docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md.
+      model: gemma-4-E2B-it
       extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
       json_verdict: true
       json_schema: true
       num_queries: 2
       temperature: 0.7
-      max_tokens: 400
+      max_tokens: 1200
       max_hits: 8
       max_hit_chars: 3200
       max_context_chars: 24000
       max_history_tokens: 0
       # Время и повторы транспорта: не по умолчанию плагина, а явно. 120 с - потолок
-      # одного прохода (префилл + 400 токенов генерации на T4), два повтора только на
+      # одного прохода (префилл + 1200 токенов генерации на T4), два повтора только на
       # обрыве связи; 4xx не повторяется.
       timeout_s: 120
       retry_attempts: 2

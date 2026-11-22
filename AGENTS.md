@@ -64,3 +64,23 @@ uv run ocrrag ask "<вопрос>" --spec configs/pipeline/mac-mlx.yaml    # CLI
 `mac-mlx.yaml` повторяет прод-выбор: hybrid retrieval (BM25 + Giga, RRF-60) + реранкер
 `top_n=15`; store — локальный pgvector (`mac_chunks`), DSN по умолчанию `localhost:5432/ocrrag`.
 `/readyz` проверяет store, но не модельные endpoints — их состояние смотри `mlx_rig.sh check`.
+
+## Colab GPU стенд (три модели RAG-стека)
+Прод-ответчик с 2026-11-22 — `gemma-4-E2B-it` на `max_tokens: 1200` (обоснование —
+`docs/PRODUCTION_STACK.md`). `configs/pipeline/colab-gemma4.yaml` держит на одной T4 весь
+RAG-стек: Gemma, Giga-Embeddings и реранкер; локальным остаётся только OCR-VLM.
+
+```bash
+colab claim -s rag --gpu T4 -p rag-stack-gemma4   # T4 + :8081 gemma, :8098 Giga, :8090 rerank, :8000 gateway
+colab forward -s rag -i ~/.ssh/id_ed25519_colab 18081:8081 18090:8090 18098:8098
+bash labs/mlx_rig.sh up                          # локальный OCR-VLM :8099, нужен только для ingest
+uv run ocrrag-api --spec configs/pipeline/colab-gemma4.yaml --port 8021
+colab stop -s rag                                # закончил — гаси T4, она тратит юниты
+```
+
+Спека — прод-паритет: ответчик `thinking: auto`, `max_tokens: 1200`, `max_hits: 8`, сэмплинг
+0.7 / 0.8 / 20; retrieval hybrid (BM25 + Giga, RRF-60) + реранкер `top_n=15`; store `mac_chunks`.
+Отличаются только адреса (туннель вместо docker-имён). Уже занятую сессию поднимает
+`colab preset apply rag-stack-gemma4 -s <сессия>`; туннель без `-i` падает с
+`Permission denied (publickey)`. Ручки пресета и проброс портов — `docs/colab-evals.md` §9.
+
