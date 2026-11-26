@@ -49,10 +49,12 @@ def build_parity_app(
     state_dir.mkdir(parents=True, exist_ok=True)
     rulings_dir = state_dir / "quality_kb"
     rulings_dir.mkdir(parents=True, exist_ok=True)
-    tickets_dir = state_dir / "quality_tickets"
-    tickets_dir.mkdir(parents=True, exist_ok=True)
-
-    os.environ["OCRAG_QUALITY_TICKETS_DIR"] = str(tickets_dir)
+    # `ChatService` keeps its tickets under `<sessions_root>/_quality_tickets` and publishes a
+    # ruling as `kb_rulings/<ticket>.md` there. Mount that directory too: the in-process store
+    # indexes the ruling at publish time, but a restart rebuilds the store from the corpus and
+    # the published answers must survive it.
+    published_dir = state_dir / "sessions" / "_quality_tickets" / "kb_rulings"
+    published_dir.mkdir(parents=True, exist_ok=True)
     os.environ["OCRAG_QUALITY_EMAIL"] = "quality-desk@softline.example"
 
     registry = Registry()
@@ -105,6 +107,11 @@ def build_parity_app(
                             "name": "rulings",
                             "plugin": "files",
                             "config": {"root": str(rulings_dir), "patterns": ["*.md"]},
+                        },
+                        {
+                            "name": "published",
+                            "plugin": "files",
+                            "config": {"root": str(published_dir), "patterns": ["*.md"]},
                         },
                     ]
                 },
