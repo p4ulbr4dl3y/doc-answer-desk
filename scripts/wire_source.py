@@ -280,5 +280,3 @@ def number(path: Path, name: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         raise Unreadable(f"{path.name}: {name} is not an integer: {value!r}")
     return value
-
-
