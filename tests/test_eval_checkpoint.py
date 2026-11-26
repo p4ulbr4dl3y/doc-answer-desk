@@ -36,6 +36,7 @@ def test_checkpoint_round_trip_keeps_every_kind(tmp_path: Path) -> None:
     first.put("kuznitsa_v2", "direct", "dir-tech-01", {"ok": True, "doc_hit": True})
     first.put("kuznitsa_v2", "clarify", "clar-01", {"t1_clarify": True, "t2_ok": False})
     first.put("kuznitsa_v2", "oot", "esc-01", {"decision": "escalate", "refused": True})
+    first.put("kuznitsa_v2", "hitl", "hitl-01", {"before_answered": False, "after_ok": True})
     first.put("kuznitsa_v2", "sft", "export", {"lines": 6})
 
     resumed = harness._Checkpoint(path, resume=True)
@@ -49,9 +50,29 @@ def test_checkpoint_round_trip_keeps_every_kind(tmp_path: Path) -> None:
     }
     assert resumed.get("kuznitsa_v2", "clarify", "clar-01")["t2_ok"] is False
     assert resumed.get("kuznitsa_v2", "oot", "esc-01")["decision"] == "escalate"
-    assert resumed.get("kuznitsa_v2", "sft", "export")["lines"] == 6
+    # Stateful phases must be re-executed against the fresh application on resume.
+    assert resumed.get("kuznitsa_v2", "sft", "export") is None
+    assert resumed.get("kuznitsa_v2", "hitl", "hitl-01") is None
+    assert '"kind": "hitl"' not in path.read_text()
+    assert '"kind": "sft"' not in path.read_text()
     # Unknown scenarios stay unknown, so they are asked again.
     assert resumed.get("kuznitsa_v2", "direct", "dir-tech-02") is None
+
+
+def test_followup_requires_an_answer_not_just_matching_words_and_citation() -> None:
+    harness = load_harness()
+    item = {"expected_doc_id": "doc", "must_contain_any": ["координатор"]}
+    answer = {
+        "decision": "answer",
+        "refused": False,
+        "text": "Координатор назначает РП.",
+        "citations": [{"document_id": "doc"}],
+    }
+    assert harness._followup_correct(answer, item)
+    assert not harness._followup_correct({**answer, "decision": "clarify"}, item)
+    assert not harness._followup_correct({**answer, "refused": True}, item)
+    assert not harness._followup_correct({**answer, "citations": []}, item)
+    assert not harness._followup_correct({**answer, "text": "Неизвестно"}, item)
 
 
 def test_a_fresh_run_starts_from_an_empty_checkpoint(tmp_path: Path) -> None:

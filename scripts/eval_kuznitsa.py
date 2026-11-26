@@ -84,12 +84,22 @@ def _cited_docs(answer: dict[str, Any]) -> set[str]:
     return {c["document_id"] for c in answer.get("citations", [])}
 
 
+def _followup_correct(answer: dict[str, Any], item: dict[str, Any]) -> bool:
+    """A second clarification is not an answer, even if it mentions the expected terms."""
+    return (
+        answer.get("decision") == "answer"
+        and not bool(answer.get("refused"))
+        and item["expected_doc_id"] in _cited_docs(answer)
+        and _matches_any(answer["text"], item["must_contain_any"])
+    )
+
+
 class _Checkpoint:
     """Append-only per-scenario records, so a dropped tunnel costs one scenario, not a run.
 
-    Every finished scenario is flushed to a JSONL file immediately. `--resume` reloads it and
-    skips what is already measured; the aggregates are rebuilt from the same records, so a
-    resumed run is arithmetically identical to an uninterrupted one (only `elapsed_s` differs).
+    Stateless scenarios are reused on resume. The stateful HITL phase and export are rerun
+    from scratch, because each invocation creates a fresh application and knowledge base.
+    Model sampling and interruptions can therefore change the resulting measurements.
     """
 
     def __init__(self, path: Path, *, resume: bool) -> None:
@@ -104,6 +114,20 @@ class _Checkpoint:
         elif path.exists():
             path.unlink()
         path.parent.mkdir(parents=True, exist_ok=True)
+        if resume:
+            # Every run builds a fresh application and knowledge base. Reusing HITL rows
+            # without recreating their published rulings changes later scenarios and makes
+            # the SFT export incomplete. Re-run the whole stateful phase in order instead.
+            self.records = {
+                key: rec for key, rec in self.records.items() if rec["kind"] not in {"hitl", "sft"}
+            }
+            if path.exists():
+                path.write_text(
+                    "".join(
+                        json.dumps(rec, ensure_ascii=False) + "\n" for rec in self.records.values()
+                    ),
+                    encoding="utf-8",
+                )
 
     def get(self, variant: str, kind: str, item_id: str) -> dict[str, Any] | None:
         return self.records.get((variant, kind, item_id))
@@ -196,9 +220,7 @@ def run_variant(
                     t2_ok = False
                     if t1_is_clarify:
                         a2 = _ask(client, {"query": item["followup_user"], "session": sess})
-                        t2_doc = item["expected_doc_id"] in _cited_docs(a2)
-                        t2_term = _matches_any(a2["text"], item["must_contain_any"])
-                        t2_ok = not bool(a2.get("refused")) and t2_doc and t2_term
+                        t2_ok = _followup_correct(a2, item)
                     row = {"t1_clarify": t1_is_clarify, "t2_ok": t2_ok}
                     if checkpoint:
                         row = checkpoint.put(variant, "clarify", item["id"], row)
@@ -314,8 +336,8 @@ def run_variant(
                     )
 
             if variant == "kuznitsa_v2":
-                # A resumed run never creates the tickets the SFT export is built from, so the
-                # count is a checkpoint value, not a fresh measurement.
+                # The stateful HITL phase is replayed on resume, so this export is measured
+                # from the same freshly reconstructed knowledge base as the HITL scenarios.
                 cached_sft = checkpoint.get(variant, "sft", "export") if checkpoint else None
                 if cached_sft is not None:
                     sft_lines = int(cached_sft["lines"])
