@@ -77,7 +77,8 @@ stages:
   - {{port: ocr, plugin: fake}}
   - {{port: chunker, plugin: fake}}
   - {{port: embedder, plugin: fake}}
-  - {{port: store, plugin: pgvector, config: {{dsn: "{DSN}", dim: 8, table: "{table}"}}}}
+  - {{port: store, plugin: pgvector, config: {{dsn: "{DSN}", dim: 8, table: "{table}",
+    hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}}}
   - {{port: answerer, plugin: fake}}
 """,
         encoding="utf-8",

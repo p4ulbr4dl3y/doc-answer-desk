@@ -17,6 +17,7 @@ from typing import Protocol
 
 import psycopg
 import pytest
+import yaml
 from litestar.testing import TestClient
 from ocrrag_api.app import create_app
 from psycopg import sql
@@ -77,16 +78,13 @@ def _drop_tables() -> None:
 def _spec(tmp_path: Path) -> Path:
     corpus = tmp_path / "corpus"
     corpus.mkdir()
-    source = (ROOT / "configs/pipeline/default.yaml").read_text(encoding="utf-8")
-    source = source.replace("config: {root: data/corpus}", f'config: {{root: "{corpus}"}}', 1)
-    store = (
-        f'{{port: store, plugin: pgvector, config: {{dim: 1024, dsn: "{DSN}", table: "{TABLE}"}}}}'
-    )
-    source = source.replace("{port: store, plugin: pgvector, config: {dim: 1024}}", store, 1)
-    assert str(corpus) in source, "the default spec changed shape"
-    assert DSN in source, "the store replacement did not apply"
+    spec = yaml.safe_load((ROOT / "configs/pipeline/default.yaml").read_text(encoding="utf-8"))
+    store = next(stage for stage in spec["stages"] if stage.get("port") == "store")
+    store["config"].update({"dsn": DSN, "table": TABLE})
+    connector = next(stage for stage in spec["stages"] if stage.get("port") == "connector")
+    connector["config"]["root"] = str(corpus)
     path = tmp_path / "pipeline.yaml"
-    path.write_text(source, encoding="utf-8")
+    path.write_text(yaml.safe_dump(spec, allow_unicode=True), encoding="utf-8")
     return path
 
 
