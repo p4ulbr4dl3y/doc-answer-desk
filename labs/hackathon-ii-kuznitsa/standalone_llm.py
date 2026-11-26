@@ -294,6 +294,22 @@ GENERIC_DOMAIN_STEMS: frozenset[str] = frozenset(
 )
 
 
+_RULING_ANSWER_RE = re.compile(
+    r"Официальное правило и ответ Службы качества:\s*(.+?)(?:\n\s*\n|$)", re.S
+)
+
+
+def _ruling_answer_body(block: _EvidenceBlock) -> str:
+    """The ruling's actual answer, without the ticket metadata around it.
+
+    `quality_tickets._format_ruling_markdown` puts the linked document, the ticket topic and
+    the employee's question before the answer. Quoting the whole chunk makes the stand read
+    like a ticket; the demo and the SFT export need the rule itself.
+    """
+    match = _RULING_ANSWER_RE.search(block.body)
+    return match.group(1).strip() if match else block.body
+
+
 def _extract_best_excerpt(block: _EvidenceBlock, query_stems: list[str]) -> str:
     q_set = set(query_stems)
     raw_lines = [
@@ -380,7 +396,17 @@ def _synthesize_3way(messages: list[dict[str, str]], *, allow_3way: bool) -> str
                 else cov
             )
             if cov >= 0.45 or spec_cov >= 0.50:
-                excerpt = _extract_best_excerpt(b, unique_q)
+                excerpt = _extract_best_excerpt(
+                    _EvidenceBlock(
+                        chunk_id=b.chunk_id,
+                        document_id=b.document_id,
+                        doc_title=b.doc_title,
+                        section=b.section,
+                        body=_ruling_answer_body(b),
+                        is_ruling=True,
+                    ),
+                    unique_q,
+                )
                 prose = (
                     f"По официальному разъяснению Службы качества ({b.doc_title}): "
                     f"{excerpt} [{b.chunk_id}]."
