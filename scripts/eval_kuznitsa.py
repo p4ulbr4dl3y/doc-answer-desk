@@ -86,12 +86,20 @@ def run_variant(
     dataset: list[dict[str, Any]],
     *,
     llm_url: str | None = None,
+    llm_model: str = "Qwen/Qwen3-8B",
+    llm_api_key: str = "EMPTY",
 ) -> tuple[VariantMetrics, list[dict[str, Any]]]:
     t0 = time.monotonic()
     details: list[dict[str, Any]] = []
 
     with tempfile.TemporaryDirectory(prefix=f"kuz-eval-{variant}-") as tmp:
-        app = _APP_FACTORY.build_kuznitsa_app(Path(tmp), variant=variant, llm_url=llm_url)
+        app = _APP_FACTORY.build_kuznitsa_app(
+            Path(tmp),
+            variant=variant,
+            llm_url=llm_url,
+            llm_model=llm_model,
+            llm_api_key=llm_api_key,
+        )
         with TestClient(app) as client:
             _wait_ingest(client)
             docs_resp = client.get("/v1/documents?limit=100").json()
@@ -370,6 +378,13 @@ def main() -> int:
     )
     parser.add_argument("--llm-url", type=str, default=None)
     parser.add_argument(
+        "--llm-model",
+        type=str,
+        default="Qwen/Qwen3-8B",
+        help="Model id for the OpenAI-compatible endpoint (llama.cpp ignores it, vLLM does not).",
+    )
+    parser.add_argument("--llm-api-key", type=str, default="EMPTY")
+    parser.add_argument(
         "--report-out",
         type=Path,
         default=LAB_DIR / "EVAL_REPORT.md",
@@ -389,7 +404,13 @@ def main() -> int:
     all_details: list[dict[str, Any]] = []
 
     for v in variants:
-        m, det = run_variant(v, dataset, llm_url=args.llm_url)
+        m, det = run_variant(
+            v,
+            dataset,
+            llm_url=args.llm_url,
+            llm_model=args.llm_model,
+            llm_api_key=args.llm_api_key,
+        )
         metrics_list.append(m)
         all_details.extend(det)
         print(json.dumps(asdict(m), ensure_ascii=False))
