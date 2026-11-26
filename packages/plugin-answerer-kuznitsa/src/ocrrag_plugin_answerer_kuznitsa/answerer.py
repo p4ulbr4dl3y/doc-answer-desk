@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from collections.abc import Mapping, Sequence
@@ -40,7 +39,8 @@ from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
 from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted
-from .junction import clarify_options, clarify_question
+from .junction import clarify_options, clarify_question, focus_documents
+from .records import answer_attrs, trace_record
 from .repair import repair_citations
 from .settings import KuznitsaSettings
 from .verdict import (
@@ -165,6 +165,12 @@ class KuznitsaAnswerer:
                 seen_ids = {h.chunk.id for h in found}
                 effective_hits = list(found) + [h for h in hits if h.chunk.id not in seen_ids]
 
+        focus: frozenset[str] | None = None
+        if self._settings.document_focus and effective_hits:
+            focus = focus_documents(f"{query} {effective_query}", effective_hits)
+            if focus:
+                effective_hits = [h for h in effective_hits if h.chunk.document_id in focus]
+
         return await self._synthesize(
             query=query,
             effective_query=effective_query,
@@ -173,6 +179,7 @@ class KuznitsaAnswerer:
             steps=tuple(steps),
             rewritten_queries=rewritten_queries,
             stats=stats,
+            focus=focus,
         )
 
     def _condense_messages(self, query: str, opts: AnswerOptions) -> list[dict[str, Any]]:
@@ -274,6 +281,7 @@ class KuznitsaAnswerer:
         steps: tuple[AgentStep, ...],
         rewritten_queries: Sequence[str],
         stats: _Stats,
+        focus: frozenset[str] | None = None,
     ) -> Answer:
         selection = select_hits(
             hits,
@@ -366,6 +374,7 @@ class KuznitsaAnswerer:
                 f"{query} {effective_query}",
                 selection.hits,
                 prefixes=self._settings.junction_unit_prefixes,
+                exempt_markers=self._settings.junction_exempt_markers,
             )
             if junction:
                 decision = "clarify"
@@ -443,49 +452,37 @@ class KuznitsaAnswerer:
         elif reply.finish_reason == "length" and decision == "answer":
             text += TRUNCATED_MARKER
 
-        attrs: dict[str, str] = {
-            "llm_calls": str(stats.llm_calls),
-            **selection_attrs(selection),
-            "history_citations": str(len(history_cits)),
-            "citations": "model" if citations else "none",
-            "tool_markup": "stripped" if stripped_markup else "none",
-            "context_overflow": "true" if stats.context_overflow else "false",
-            "verdict": "json" if self._settings.json_verdict else "plain",
-            "decision": decision,
-            "clarify_rounds": str(prior_clarifies),
-            "prompt_tokens": str(stats.prompt_tokens),
-            "completion_tokens": str(stats.completion_tokens),
-            "cached_tokens": str(stats.cached_tokens),
-            "reasoning_tokens": str(stats.reasoning_tokens),
-            "reasoning_chars": str(stats.reasoning_chars),
-            "cost_usd": f"{stats.cost_usd:.8f}" if stats.priced else "",
-            "list_cost_usd": f"{stats.list_cost_usd:.8f}" if stats.priced else "",
-            "model": self._settings.model,
-            "rewritten_queries": str(len(rewritten_queries)),
-        }
-        if options:
-            attrs["clarify_options"] = json.dumps(list(options), ensure_ascii=False)
-        if missing_topic:
-            attrs["missing_topic"] = missing_topic
-        if guard_tripped:
-            attrs["guard_tripped"] = guard_tripped
-        if verdict.citations:
-            attrs["verdict_citations"] = str(len(verdict.citations))
-        if repair_used:
-            attrs["citation_repair"] = "used"
+        attrs = answer_attrs(
+            stats=stats,
+            selection=selection,
+            history_citations=len(history_cits),
+            citations=citations,
+            stripped_markup=stripped_markup,
+            json_verdict=self._settings.json_verdict,
+            decision=decision,
+            clarify_rounds=prior_clarifies,
+            model=self._settings.model,
+            rewritten_queries=len(rewritten_queries),
+            focus_documents=len(focus or ()),
+            options=options,
+            missing_topic=missing_topic,
+            guard_tripped=guard_tripped,
+            verdict_citations=len(verdict.citations),
+            repair_used=repair_used,
+        )
 
         await append_private_trace(
             self._settings.trace_dir,
-            {
-                **self._settings.trace_meta,
-                "query": query,
-                "effective_query": effective_query,
-                "decision": decision,
-                "clarify_options": list(options),
-                "missing_topic": missing_topic,
-                "guard_tripped": guard_tripped,
-                "cited_chunks": [c.chunk_id for c in citations],
-            },
+            trace_record(
+                trace_meta=self._settings.trace_meta,
+                query=query,
+                effective_query=effective_query,
+                decision=decision,
+                options=options,
+                missing_topic=missing_topic,
+                guard_tripped=guard_tripped,
+                citations=citations,
+            ),
         )
 
         return Answer(

@@ -15,6 +15,7 @@ from ocrrag_plugin_answerer_kuznitsa import (
     KuznitsaSettings,
     clarify_options,
     count_prior_clarifications,
+    focus_documents,
     parse_condense_queries,
     parse_kuznitsa_verdict,
 )
@@ -448,5 +449,91 @@ async def test_junction_guard_turns_a_confident_answer_into_a_clarifying_questio
         ans = await plugin.answer("Кто назначает РП в Дирекции ИБ?", hits, AnswerOptions())
         assert ans.attrs["decision"] == "answer"
         assert "junction_guard" not in ans.attrs
+    finally:
+        await plugin.aclose()
+
+
+def test_junction_options_skip_a_published_ruling() -> None:
+    hits = [
+        _document_hit(
+            "r1",
+            "ruling",
+            "Организация проектной деятельности — Разъяснение №СК-0001",
+            "Срок согласования — 5 рабочих дней.",
+        ),
+        _document_hit(
+            "t1", "d1", "Скоринг сделки в технических дирекциях", "1.1. Скоринг ведёт АМ."
+        ),
+        _document_hit("i1", "d2", "Проектная деятельность Дирекции ИБ", "2.1. РП назначает ОУП."),
+    ]
+    assert clarify_options("За сколько дней согласуется нестандартный SLA?", hits) is None
+
+
+def test_focus_documents_narrows_to_a_title_the_question_names() -> None:
+    hits = [
+        _document_hit("t1", "d1", "Организация проектной деятельности", "1.1. Скоринг ведёт АМ."),
+        _document_hit("p1", "d2", "Проектная деятельность Дирекции ИБ", "2.1. РП назначает ОУП."),
+        _document_hit("s1", "d3", "Пресейловая деятельность Дирекции ИБ", "3.1. Заявка."),
+    ]
+    assert focus_documents(
+        "Как инициируется анкетирование заказчика в проектной деятельности Дирекции ИБ?", hits
+    ) == frozenset({"d2"})
+    # «Дирекции ИБ» alone leaves two ИБ documents tied: no filtering.
+    assert focus_documents("Кто назначает РП в Дирекции ИБ?", hits) is None
+    # A topic that no title carries is not a document choice.
+    assert focus_documents("Сколько стоит лицензия Microsoft 365?", hits) is None
+
+
+async def test_followup_is_searched_within_the_named_document() -> None:
+    calls: list[list[str]] = []
+
+    async def search_many(queries, k=None, flt=None, *, anchor=None, exclude=()):
+        calls.append(list(queries))
+        assert anchor is not None
+        return [
+            _document_hit("t1", "d1", "Организация проектной деятельности", "1.1. АМ."),
+            _document_hit("p1", "d2", "Проектная деятельность Дирекции ИБ", "2.1. ОУП."),
+        ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        text = json.dumps(body.get("messages", []), ensure_ascii=False)
+        if "standalone_query" in text:
+            payload = {
+                "standalone_query": (
+                    "Как инициируется анкетирование заказчика в проектной деятельности Дирекции ИБ?"
+                ),
+                "focus": "анкетирование",
+                "hyde": "",
+            }
+        else:
+            payload = {
+                "decision": "answer",
+                "text": "Анкетирование инициирует РП [p1].",
+                "clarify_options": [],
+                "missing_topic": "",
+                "citations": ["p1"],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(
+        KuznitsaSettings(base_url="http://test", model="m"), PluginDeps(search_many=search_many)
+    )
+    try:
+        ans = await plugin.answer(
+            "Проектная деятельность Дирекции ИБ",
+            [make_hit("x", "нет крошки")],
+            AnswerOptions(history=(Turn(role="user", text="Как инициируется анкетирование?"),)),
+        )
+        assert calls, "condense+search must run for a follow-up"
+        assert ans.attrs["focus_documents"] == "1"
+        assert ans.attrs["decision"] == "answer"
+        assert [c.chunk_id for c in ans.citations] == ["p1"]
     finally:
         await plugin.aclose()

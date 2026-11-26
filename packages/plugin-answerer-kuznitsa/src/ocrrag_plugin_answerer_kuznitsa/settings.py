@@ -130,6 +130,10 @@ class KuznitsaSettings(Spec):
     # and the question names none of the units that separate them (see `junction.py`).
     junction_check: bool = True
     junction_unit_prefixes: tuple[str, ...] = ("дирекц", "дбрцт")
+    junction_exempt_markers: tuple[str, ...] = ("разъяснен",)
+    # When the question names one document by its title stems, keep only that document's
+    # fragments: a follow-up often carries the topic in history and retrieval wanders.
+    document_focus: bool = True
     max_clarify_rounds: int = Field(default=2, ge=1, le=5)
 
     condense_base_url: str | None = None

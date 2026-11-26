@@ -22,6 +22,10 @@ from typing import Final
 from ocrrag_core import Hit
 
 DEFAULT_UNIT_PREFIXES: Final[tuple[str, ...]] = ("дирекц", "дбрцт")
+# A published Quality Service ruling is an authoritative supplement to the regulation it
+# names; second-guessing an answer that rests on it would send the employee back to square
+# one, so its presence in the fragments disables the gate.
+DEFAULT_EXEMPT_MARKERS: Final[tuple[str, ...]] = ("разъяснен",)
 
 _TITLE_RE: Final[re.Pattern[str]] = re.compile(r"\[Документ:\s*([^|\]\n]+)")
 _MAX_OPTION_CHARS: Final[int] = 120
@@ -63,15 +67,18 @@ def clarify_options(
     hits: Sequence[Hit],
     *,
     prefixes: Sequence[str] = DEFAULT_UNIT_PREFIXES,
+    exempt_markers: Sequence[str] = DEFAULT_EXEMPT_MARKERS,
     limit: int = 8,
 ) -> tuple[str, ...] | None:
     """Documents to offer as choices when the question is an unresolved junction.
 
-    `None` means "not a junction": either the fragments come from one document, or the
-    question already names the unit that separates them.
+    `None` means "not a junction": the fragments come from one document, the question
+    already names the unit that separates them, or one fragment is a published ruling.
     """
     titles = _titles(hits, limit)
     if len(titles) < 2 or named_units(query, prefixes):
+        return None
+    if any(marker in _norm(title) for title in titles for marker in exempt_markers):
         return None
     options: list[str] = []
     for title in titles:
@@ -89,3 +96,112 @@ def clarify_question(options: Sequence[str]) -> str:
         "Вопрос затрагивает несколько регламентов. Уточните, пожалуйста, о каком "
         f"подразделении или процессе идёт речь: {'; '.join(options)}?"
     )
+
+
+_STOP_STEMS: Final[frozenset[str]] = frozenset(
+    {"кто", "что", "как", "какой", "какая", "каков", "когда", "где", "чем", "это", "для", "при"}
+)
+_MIN_SHARED_PREFIX: Final[int] = 6
+# Words that name a directorate or a business unit. A question that mentions one of them
+# cannot be answered from a document that belongs to another.
+_FOCUS_UNITS: Final[tuple[str, ...]] = ("технич", "дбрцт", "дирекц")
+
+
+def _shares_word(left: str, right: str) -> bool:
+    """Russian inflection changes the tail, not the stem: compare a long prefix."""
+    size = min(len(left), len(right))
+    if size < _MIN_SHARED_PREFIX:
+        return left == right
+    return left[:_MIN_SHARED_PREFIX] == right[:_MIN_SHARED_PREFIX]
+
+
+def _words(text: str) -> list[str]:
+    return [
+        token
+        for token in re.findall(r"[а-яёa-z0-9]+", _norm(text))
+        if len(token) >= 4 and token not in _STOP_STEMS
+    ]
+
+
+def _units(text: str) -> frozenset[str]:
+    words = re.findall(r"[а-яёa-z0-9]+", _norm(text))
+    return frozenset(unit for unit in _FOCUS_UNITS if any(word.startswith(unit) for word in words))
+
+
+def focus_documents(
+    query: str,
+    hits: Iterable[Hit],
+    *,
+    limit: int = 12,
+) -> frozenset[str] | None:
+    """The one document whose *distinctive* title words the question actually names.
+
+    A follow-up like «Проектная деятельность Дирекции ИБ» carries the topic only in the
+    dialogue history; retrieval returns chunks from every regulation and the model quotes
+    the wrong one. Titles share their unit words (`деятельность`, `дирекции`), so only the
+    words unique to one title can pin an answer: a question naming «проектная» belongs to
+    the project regulation, while «в технических дирекциях» must not be captured by any
+    single title at all. A unit named in the question and absent from a title vetoes that
+    title. `None` means no document is singled out.
+    """
+    titles: dict[str, str] = {}
+    for hit in hits:
+        if hit.chunk.document_id in titles:
+            continue
+        title = document_title(hit.chunk.text)
+        if title:
+            titles[hit.chunk.document_id] = title
+        if len(titles) >= limit:
+            break
+    if len(titles) < 2:
+        return None
+
+    query_words = _words(query)
+    query_units = _units(query)
+    # Without a named unit the question is a junction, not a document lookup: narrowing it
+    # here would hide the very alternatives the gate must offer. Only a follow-up that
+    # names the directorate or stage can pin one document.
+    if not query_words or not query_units:
+        return None
+
+    # A document of another directorate is not a candidate at all, and only the remaining
+    # titles compete for the "distinctive" word: `проектная` is shared with ДБРЦТ's title,
+    # yet it separates the two Дирекция ИБ regulations.
+    candidates = {
+        doc: words
+        for doc, words in ((doc, _words(title)) for doc, title in titles.items())
+        if query_units <= _units(titles[doc])
+    }
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return frozenset(candidates)
+    shared = {
+        word
+        for word in {w for words in candidates.values() for w in words}
+        if sum(any(_shares_word(word, other) for other in words) for words in candidates.values())
+        > 1
+    }
+
+    scores: dict[str, int] = {}
+    for doc, words in candidates.items():
+        distinctive = [
+            word
+            for word in words
+            if word not in shared and any(_shares_word(word, q) for q in query_words)
+        ]
+        generic = [
+            word
+            for word in words
+            if word in shared and any(_shares_word(word, q) for q in query_words)
+        ]
+        if distinctive:
+            scores[doc] = 2 * len(distinctive) + len(generic)
+
+    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    if not ranked:
+        return None
+    best_doc, best = ranked[0]
+    if len(ranked) > 1 and ranked[1][1] == best:
+        return None
+    return frozenset({best_doc})

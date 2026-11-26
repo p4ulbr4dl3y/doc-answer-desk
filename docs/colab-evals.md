@@ -498,3 +498,38 @@ OpenAI-совместимый gateway на одной T4 - ровно схема
 падает `Permission denied (publickey)`, потому что в `~/.ssh` обычно лежит только
 `id_ed25519.pub`. Gateway слушает loopback и пробрасывается нормально; локальные
 8081/8098/8090 часто уже заняты своими серверами, поэтому клиенту хватает `:8000`.
+
+## 10. Прод-паритет: тот же golden-set через Giga + pgvector + реранкер
+
+Лабораторный прогон (`app_factory.py`) считает метрики на in-process n-граммном эмбеддере
+и in-memory сторе: он честно показывает вклад чанкинга и ответчика, но ничего не говорит о
+прод-контуре. Мост между ними - `labs/hackathon-ii-kuznitsa/parity_app.py`: те же четыре
+`.docx`, тот же чанкер и тот же `KuznitsaAnswerer`, а retrieval-стадии заменены на боевые
+(`giga` на `:18098`, `pgvector`, `llamacpp`-реранкер на `:18090`). Чанкинг остаётся на
+лабораторном бюджете (500 токенов, 2 символа/токен), потому что прод-чанкеру нужен
+deploy-артефакт `tokenizer-giga.json`, которого нет в репозитории; паритет заявляется про
+retrieval, реранк и ответчик, а не про OCR.
+
+```bash
+cd packages/plugin-store-pgvector && docker compose up -d      # pgvector на :55432
+
+colab claim -s rag --gpu T4 -p rag-stack-gemma4
+setsid nohup colab forward -s rag 18081:8081 18090:8090 18098:8098 </dev/null \
+  >/tmp/opencode/kuz/forward.log 2>&1 & disown
+
+uv run python scripts/eval_kuznitsa.py \
+  --retrieval prod --variants kuznitsa_v2 \
+  --llm-url http://127.0.0.1:18081/v1 --llm-model gemma-4-E2B-it \
+  --json-out labs/hackathon-ii-kuznitsa/eval_results_prod_parity.json \
+  --report-out /tmp/opencode/kuz/parity_report.md
+```
+
+DSN по умолчанию - `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag` (compose-контур
+плагина), переопределяется `OCRAG_STORE_DSN`. Ingest идёт тем же `office_local`-экстрактором,
+поэтому OCR-VLM на Mac для этого прогона не нужен.
+
+Грабли: `colab forward` умирает от любой другой команды `colab`, поэтому сначала туннель,
+потом проверка `curl http://127.0.0.1:18098/v1/models`, и только затем ingest. Ингest
+на живой Giga занимает минуты, а не секунды: у харнесса для `--retrieval prod` таймаут
+поднят до 600 с. Повторный прогон в ту же БД переиндексирует тот же namespace; чтобы
+начать с чистого листа, `docker compose down -v`.

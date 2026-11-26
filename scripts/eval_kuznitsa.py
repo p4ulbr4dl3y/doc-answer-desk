@@ -17,10 +17,11 @@ import json
 import sys
 import tempfile
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from eval_report import VariantMetrics, render_markdown_report
 from litestar.testing import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -29,41 +30,23 @@ if str(LAB_DIR) not in sys.path:
     sys.path.insert(0, str(LAB_DIR))
 
 
-def _load_app_factory() -> Any:
-    spec = importlib.util.spec_from_file_location("app_factory", LAB_DIR / "app_factory.py")
+def _load_module(name: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, LAB_DIR / f"{name}.py")
     if spec is None or spec.loader is None:
-        raise RuntimeError("Failed to load app_factory.py")
+        raise RuntimeError(f"Failed to load {name}.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-_APP_FACTORY = _load_app_factory()
+_APP_FACTORY = _load_module("app_factory")
 
 
-@dataclass
-class VariantMetrics:
-    variant: str
-    chunks_indexed: int
-    documents_indexed: int
-    direct_accuracy: float
-    direct_doc_hit_rate: float
-    clarify_turn1_precision: float
-    clarify_turn2_accuracy: float
-    oot_escalation_recall: float
-    oot_clarify_rate: float
-    hallucination_rate: float
-    hitl_before_accuracy: float
-    hitl_after_accuracy: float
-    sft_exported_records: int
-    elapsed_s: float
-
-
-def _wait_ingest(client: TestClient[Any]) -> dict[str, Any]:
+def _wait_ingest(client: TestClient[Any], timeout_s: float = 45.0) -> dict[str, Any]:
     resp = client.post("/v1/ingest")
     assert resp.status_code == 202, resp.text
     job_id = resp.json()["job_id"]
-    deadline = time.monotonic() + 45.0
+    deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         job = client.get(f"/v1/jobs/{job_id}").json()
         if job["state"] in {"done", "failed"}:
@@ -89,12 +72,15 @@ def run_variant(
     llm_url: str | None = None,
     llm_model: str = "Qwen/Qwen3-8B",
     llm_api_key: str = "EMPTY",
+    app_builder: Any = None,
+    ingest_timeout_s: float = 45.0,
 ) -> tuple[VariantMetrics, list[dict[str, Any]]]:
     t0 = time.monotonic()
     details: list[dict[str, Any]] = []
+    builder = app_builder or _APP_FACTORY.build_kuznitsa_app
 
     with tempfile.TemporaryDirectory(prefix=f"kuz-eval-{variant}-") as tmp:
-        app = _APP_FACTORY.build_kuznitsa_app(
+        app = builder(
             Path(tmp),
             variant=variant,
             llm_url=llm_url,
@@ -102,7 +88,7 @@ def run_variant(
             llm_api_key=llm_api_key,
         )
         with TestClient(app) as client:
-            _wait_ingest(client)
+            _wait_ingest(client, timeout_s=ingest_timeout_s)
             docs_resp = client.get("/v1/documents?limit=100").json()
             docs = docs_resp["documents"]
             total_chunks = sum(d["chunks"] for d in docs)
@@ -264,144 +250,6 @@ def run_variant(
     return metrics, details
 
 
-def render_markdown_report(results: list[VariantMetrics], *, model: str | None = None) -> str:
-    by_v = {m.variant: m for m in results}
-    naive = by_v["naive_rag"]
-    kuz1 = by_v["kuz1_only"]
-    full = by_v["kuznitsa_v2"]
-
-    def pct(val: float) -> str:
-        return f"{val * 100:.1f}%"
-
-    def row(label: str, c1: str, c2: str, c3: str) -> str:
-        return f"| {label} | {c1} | {c2} | **{c3}** |"
-
-    banner = (
-        [
-            f"> **Важно про модель.** Цифры ниже сняты на живой `{model}`:",
-            "> то есть на настоящей LLM, но поверх стендового retrieval",
-            "> (`standalone_retrieval.py`). Разбор отказов и сравнение с прогоном до фиксов —",
-            "> `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`.",
-        ]
-        if model
-        else [
-            "> **Важно про модель.** Цифры ниже сняты на детерминированном транспорте",
-            "> `standalone_llm.py` (вердикты прописаны в коде), это абляция архитектуры,",
-            "> а не замер LLM. Прогон на живой `gemma-4-E2B-it` (T4) и разбор отказов —",
-            "> `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`.",
-        ]
-    )
-
-    lines = [
-        "# Отчёт валидации и абляций — Служба качества ГК Софтлайн (`kuznitsa-v1`)",
-        "",
-        *banner,
-        "",
-        f"- **Корпус**: 4 реальных регламента `.docx` ГК Софтлайн ({full.documents_indexed} док., "
-        f"{full.chunks_indexed} структурных фрагментов с хлебными крошками `[Документ | Раздел]`).",
-        "- **Эталонный бенчмарк**: `data/golden/kuznitsa-v1.jsonl` (**56 сценариев**: 24 прямых "
-        "вопроса по 4 регламентам, 14 двухходовых диалогов с межрегламентной вариативностью, "
-        "12 провокаций вне базы знаний + тест защиты от зацикливания, 6 полных циклов живого "
-        "пополнения БЗ специалистом Службы качества).",
-        "",
-        "## Сводная таблица абляций",
-        "",
-        "| Метрика / Срез (56 сценариев) | `naive_rag` | `kuz1_only` | `kuznitsa_v2` |",
-        "| --- | ---: | ---: | ---: |",
-        f"| Индексировано структурных чанков | {naive.chunks_indexed} "
-        f"| {kuz1.chunks_indexed} | {full.chunks_indexed} |",
-        row(
-            "**Критерий 1**: Прямые ответы с верной ссылкой (`direct`, n=24)",
-            pct(naive.direct_accuracy),
-            pct(kuz1.direct_accuracy),
-            pct(full.direct_accuracy),
-        ),
-        row(
-            "**Критерий 1**: Попадание в целевой регламент (`doc_hit`, n=24)",
-            pct(naive.direct_doc_hit_rate),
-            pct(kuz1.direct_doc_hit_rate),
-            pct(full.direct_doc_hit_rate),
-        ),
-        row(
-            "**Критерий 1**: Галлюцинации на вопросах вне БЗ (`oot`, n=12)",
-            pct(naive.hallucination_rate),
-            pct(kuz1.hallucination_rate),
-            pct(full.hallucination_rate),
-        ),
-        row(
-            "**Критерий 1**: Уточнение вместо эскалации (`oot`, n=12)",
-            pct(naive.oot_clarify_rate),
-            pct(kuz1.oot_clarify_rate),
-            pct(full.oot_clarify_rate),
-        ),
-        row(
-            "**Критерий 1**: Авто-эскалация с тикетом `№СК-…` (`oot`, n=12)",
-            pct(naive.oot_escalation_recall),
-            pct(kuz1.oot_escalation_recall),
-            pct(full.oot_escalation_recall),
-        ),
-        row(
-            "**Критерий 2**: Точность уточняющего вопроса (Ход 1, n=14)",
-            pct(naive.clarify_turn1_precision),
-            pct(kuz1.clarify_turn1_precision),
-            pct(full.clarify_turn1_precision),
-        ),
-        row(
-            "**Критерий 2**: Точность после уточнения сотрудника (Ход 2, n=14)",
-            pct(naive.clarify_turn2_accuracy),
-            pct(kuz1.clarify_turn2_accuracy),
-            pct(full.clarify_turn2_accuracy),
-        ),
-        row(
-            "**Критерий 3**: Новые темы **ДО** ответа Службы качества (`hitl`, n=6)",
-            pct(naive.hitl_before_accuracy),
-            pct(kuz1.hitl_before_accuracy),
-            pct(full.hitl_before_accuracy),
-        ),
-        row(
-            "**Критерий 3**: Новые темы **СРАЗУ ПОСЛЕ** публикации в БЗ (`hitl`, n=6)",
-            pct(naive.hitl_after_accuracy),
-            pct(kuz1.hitl_after_accuracy),
-            pct(full.hitl_after_accuracy),
-        ),
-        row(
-            "Экспортировано эталонных SFT-траекторий (`export-sft`)",
-            str(naive.sft_exported_records),
-            str(kuz1.sft_exported_records),
-            str(full.sft_exported_records),
-        ),
-        row(
-            "Время полного прогона стенда (CPU, без GPU)",
-            f"{naive.elapsed_s:.2f} с",
-            f"{kuz1.elapsed_s:.2f} с",
-            f"{full.elapsed_s:.2f} с",
-        ),
-        "",
-        "## Ключевые инженерные выводы для защиты перед жюри",
-        "",
-        f"1. **Прирост от структурного `.docx`-чанкинга (`kuz1`)**: извлечение заголовков "
-        f"`Heading 1–9`, логическое деление по разделам и префикс `[Документ: … | Раздел: …]` "
-        f"поднимают точность прямых ответов с **{pct(naive.direct_accuracy)}** до "
-        f"**{pct(kuz1.direct_accuracy)}**, устраняя коллизии одноимённых разделов между "
-        "4 регламентами.",
-        f"2. **Устранение галлюцинаций и угадываний (`kuz2` + `kuz3`)**: базовый одноходовой "
-        f"RAG угадывает случайный регламент (`0%` уточнений) и фабрикует ответы на вопросах вне "
-        f"базы знаний (**{pct(naive.hallucination_rate)}** ложных ответов). Трёхрежимный "
-        f"`KuznitsaAnswerer` (`answer | clarify | escalate`) снижает галлюцинации до "
-        f"**{pct(full.hallucination_rate)}**, задаёт точные уточняющие вопросы "
-        f"(**{pct(full.clarify_turn1_precision)}**) и регистрирует обращения `№СК-…` с письмом "
-        f"в Службу качества (**{pct(full.oot_escalation_recall)}**).",
-        f"3. **Замкнутый контур живого пополнения базы знаний (`kuz3` + `kuz4`)**: после "
-        f"публикации специалистом Службы качества официального разъяснения с привязкой к "
-        f"регламенту и разделу точность по ранее отсутствовавшим темам мгновенно вырастает с "
-        f"**{pct(full.hitl_before_accuracy)}** до **{pct(full.hitl_after_accuracy)}** без "
-        "перезапуска сервиса и переобучения модели, а накопленные пары выгружаются в JSONL "
-        "(`/v1/quality-tickets/export-sft`) для SFT-дообучения Qwen3.",
-        "",
-    ]
-    return "\n".join(lines)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate Softline Quality Service RAG ablations.")
     parser.add_argument(
@@ -418,6 +266,18 @@ def main() -> int:
     )
     parser.add_argument("--llm-api-key", type=str, default="EMPTY")
     parser.add_argument(
+        "--retrieval",
+        choices=("lab", "prod"),
+        default="lab",
+        help="lab = in-process CPU stand; prod = Giga + pgvector + reranker through the tunnel.",
+    )
+    parser.add_argument(
+        "--variants",
+        type=str,
+        default="naive_rag,kuz1_only,kuznitsa_v2",
+        help="Comma-separated variants to run (prod parity only supports kuznitsa_v2).",
+    )
+    parser.add_argument(
         "--report-out",
         type=Path,
         default=LAB_DIR / "EVAL_REPORT.md",
@@ -432,7 +292,12 @@ def main() -> int:
     dataset = [
         json.loads(ln) for ln in args.golden.read_text(encoding="utf-8").splitlines() if ln.strip()
     ]
-    variants: tuple[str, ...] = ("naive_rag", "kuz1_only", "kuznitsa_v2")
+    variants: tuple[str, ...] = tuple(v.strip() for v in args.variants.split(",") if v.strip())
+    app_builder = None
+    ingest_timeout_s = 45.0
+    if args.retrieval == "prod":
+        app_builder = _load_module("parity_app").build_parity_app
+        ingest_timeout_s = 600.0
     metrics_list: list[VariantMetrics] = []
     all_details: list[dict[str, Any]] = []
 
@@ -443,6 +308,8 @@ def main() -> int:
             llm_url=args.llm_url,
             llm_model=args.llm_model,
             llm_api_key=args.llm_api_key,
+            app_builder=app_builder,
+            ingest_timeout_s=ingest_timeout_s,
         )
         metrics_list.append(m)
         all_details.extend(det)
@@ -455,7 +322,11 @@ def main() -> int:
             "run_date": time.strftime("%Y-%m-%d"),
             "model": args.llm_model,
             "harness": "scripts/eval_kuznitsa.py --llm-url",
-            "stand": "standalone_retrieval.py (in-process, CPU)",
+            "stand": (
+                "parity_app.py (Giga + pgvector + ru-reranker via tunnel)"
+                if args.retrieval == "prod"
+                else "standalone_retrieval.py (in-process, CPU)"
+            ),
         }
         if args.llm_url
         else {}
