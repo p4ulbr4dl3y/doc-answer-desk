@@ -134,6 +134,7 @@ class KuznitsaSettings(Spec):
     # When the question names one document by its title stems, keep only that document's
     # fragments: a follow-up often carries the topic in history and retrieval wanders.
     document_focus: bool = True
+    focus_unit_prefixes: tuple[str, ...] = ("технич", "дбрцт", "дирекц")
     max_clarify_rounds: int = Field(default=2, ge=1, le=5)
 
     condense_base_url: str | None = None

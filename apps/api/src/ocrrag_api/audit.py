@@ -32,6 +32,10 @@ from ocrrag_services.audit import (
     KEY_UPDATE,
     LOGIN,
     LOGOUT,
+    QUALITY_TICKET_CREATE,
+    QUALITY_TICKET_EXPORT,
+    QUALITY_TICKET_READ,
+    QUALITY_TICKET_RESOLVE,
     READ_DOCUMENT,
     READ_PAGES,
     READ_RAW,
@@ -101,6 +105,11 @@ _RULES: Final[tuple[tuple[str, str, str, str], ...]] = (
     ("PUT", "/feedback/*/*", "ask", FEEDBACK),
     ("POST", "/error-reports", "ask", ERROR_REPORT),
     ("DELETE", "/error-reports/*", "feedback:read", ERROR_REPORT_DELETE),
+    ("GET", "/quality-tickets", "feedback:read", QUALITY_TICKET_READ),
+    ("POST", "/quality-tickets", "ask", QUALITY_TICKET_CREATE),
+    ("GET", "/quality-tickets/export-sft", "feedback:read", QUALITY_TICKET_EXPORT),
+    ("GET", "/quality-tickets/*", "ask", QUALITY_TICKET_READ),
+    ("POST", "/quality-tickets/*/resolve", "ingest", QUALITY_TICKET_RESOLVE),
     ("POST", "/auth/refresh", "auth", LOGIN),
     ("POST", "/auth/logout", "auth", LOGOUT),
 )
@@ -117,6 +126,7 @@ _RESOURCE_DEPTH: Final[dict[str, int]] = {
     "sessions": 1,
     "feedback": 2,
     "error-reports": 1,
+    "quality-tickets": 1,
 }
 
 

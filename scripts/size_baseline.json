@@ -2,6 +2,5 @@
   "packages/core/src/ocrrag_core/testing/__init__.py": 724,
   "packages/core/src/ocrrag_core/types.py": 663,
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
-  "scripts/arch_check.py": 1889,
-  "services/src/ocrrag_services/service.py": 512
+  "scripts/arch_check.py": 1889
 }

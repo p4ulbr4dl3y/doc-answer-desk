@@ -236,13 +236,16 @@ export function Answer({
             {formatTime(ts)}
           </span>
         ) : null}
-        {/* The action sits with the answer it copies, not under its sources. */}
-        <CopyButton
-          text={copyText}
-          idle="Скопировать ответ"
-          done="Ответ скопирован"
-          failed="Не удалось скопировать"
-        />
+        {/* The action sits with the answer it copies, not under its sources; clarifying
+            questions and escalated Quality Service tickets are prompts, not answers. */}
+        {decision !== 'clarify' && !ticketNumber ? (
+          <CopyButton
+            text={copyText}
+            idle="Скопировать ответ"
+            done="Ответ скопирован"
+            failed="Не удалось скопировать"
+          />
+        ) : null}
       </div>
 
       <div className="mt-2 border-t border-rule pt-3">
@@ -250,10 +253,11 @@ export function Answer({
           <Refusal
             pieces={parsed.body}
             deeperFailed={deeperFailed}
-            // The door appears where no deeper pass has run yet; once one has, the only
-            // action left is the same question again, and the two never share a box.
-            canEscalate={deep === null && canEscalate}
-            onEscalate={deep === null ? onEscalate : undefined}
+            // The door appears where no deeper pass has run yet and no Quality Service
+            // ticket was already opened; once one has, the only action left is the same
+            // question again, and the two never share a box.
+            canEscalate={deep === null && canEscalate && !ticketNumber}
+            onEscalate={deep === null && !ticketNumber ? onEscalate : undefined}
             onRetry={deep !== null ? onRetry : undefined}
             onCite={open}
           />

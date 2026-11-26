@@ -104,7 +104,7 @@ _STOP_STEMS: Final[frozenset[str]] = frozenset(
 _MIN_SHARED_PREFIX: Final[int] = 6
 # Words that name a directorate or a business unit. A question that mentions one of them
 # cannot be answered from a document that belongs to another.
-_FOCUS_UNITS: Final[tuple[str, ...]] = ("технич", "дбрцт", "дирекц")
+DEFAULT_FOCUS_UNITS: Final[tuple[str, ...]] = ("технич", "дбрцт", "дирекц")
 
 
 def _shares_word(left: str, right: str) -> bool:
@@ -123,15 +123,16 @@ def _words(text: str) -> list[str]:
     ]
 
 
-def _units(text: str) -> frozenset[str]:
+def _units(text: str, prefixes: Sequence[str] = DEFAULT_FOCUS_UNITS) -> frozenset[str]:
     words = re.findall(r"[а-яёa-z0-9]+", _norm(text))
-    return frozenset(unit for unit in _FOCUS_UNITS if any(word.startswith(unit) for word in words))
+    return frozenset(unit for unit in prefixes if any(word.startswith(unit) for word in words))
 
 
 def focus_documents(
     query: str,
     hits: Iterable[Hit],
     *,
+    prefixes: Sequence[str] = DEFAULT_FOCUS_UNITS,
     limit: int = 12,
 ) -> frozenset[str] | None:
     """The one document whose *distinctive* title words the question actually names.
@@ -157,7 +158,7 @@ def focus_documents(
         return None
 
     query_words = _words(query)
-    query_units = _units(query)
+    query_units = _units(query, prefixes)
     # Without a named unit the question is a junction, not a document lookup: narrowing it
     # here would hide the very alternatives the gate must offer. Only a follow-up that
     # names the directorate or stage can pin one document.
@@ -170,7 +171,7 @@ def focus_documents(
     candidates = {
         doc: words
         for doc, words in ((doc, _words(title)) for doc, title in titles.items())
-        if query_units <= _units(titles[doc])
+        if query_units <= _units(titles[doc], prefixes)
     }
     if not candidates:
         return None

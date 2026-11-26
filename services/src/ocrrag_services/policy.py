@@ -210,16 +210,26 @@ def merge_owner_filter(principal: Principal, flt: StoreFilter | None) -> StoreFi
     )
 
 
-def stamp_owner_attrs(principal: Principal, previous: Mapping[str, str] | None) -> dict[str, str]:
+def stamp_owner_attrs(
+    principal: Principal,
+    previous: Mapping[str, str] | None,
+    *,
+    public: bool = False,
+) -> dict[str, str]:
     """The attrs a write stores: the old tags kept, the owner set by the server.
 
     A fresh document belongs to its writer. A re-read keeps the previous owner —
     re-OCRing a public document must not fence it, and re-reading someone else's
-    (only `corpus:admin` reaches this) must not steal it."""
+    (only `corpus:admin` reaches this) must not steal it. System-authored public
+    documents (e.g. Quality Service rulings) pass `public=True` so they receive
+    `PUBLIC_OWNER` (`*`) and are readable across tenants.
+    """
     tenant_scope_owner(principal)
     attrs = dict(previous) if previous else {}
     if not tenancy_enabled():
         return attrs
-    if not attrs.get(OWNER_ATTR):
+    if public:
+        attrs[OWNER_ATTR] = PUBLIC_OWNER
+    elif not attrs.get(OWNER_ATTR):
         attrs[OWNER_ATTR] = principal.subject
     return attrs

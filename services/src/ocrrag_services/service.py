@@ -185,31 +185,10 @@ class PipelineService:
 
     # Getting bytes in: each of these is one call into `ingest_reads`, whose docstrings say
     # what the difference between the paths is. The facade states the surface, not the work.
-    async def ingest_paths(
-        self, principal: Principal, paths: Sequence[Path]
-    ) -> tuple[IngestReport, ...]:
-        return await ingest_reads.ingest_paths(self, principal, paths)
-
-    async def ingest_file(
-        self, principal: Principal, path: Path, *, progress: IngestProgress | None = None
-    ) -> IngestReport:
-        return await ingest_reads.ingest_file(self, principal, path, progress=progress)
-
-    async def stage_upload(self, principal: Principal, *, name: str, data: bytes) -> StagedUpload:
-        return await ingest_reads.stage_upload(self, principal, name=name, data=data)
-
-    async def ingest_upload(
-        self,
-        principal: Principal,
-        upload_id: str,
-        *,
-        title: str = "",
-        name: str = "",
-        progress: IngestProgress | None = None,
-    ) -> IngestReport:
-        return await ingest_reads.ingest_upload(
-            self, principal, upload_id, title=title, name=name, progress=progress
-        )
+    ingest_paths = ingest_reads.ingest_paths
+    ingest_file = ingest_reads.ingest_file
+    stage_upload = ingest_reads.stage_upload
+    ingest_upload = ingest_reads.ingest_upload
 
     async def ingest_sources(
         self, principal: Principal, uris: Sequence[str]

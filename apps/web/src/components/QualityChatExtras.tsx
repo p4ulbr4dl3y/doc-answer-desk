@@ -3,7 +3,6 @@ import { useState } from 'react'
 
 import { can, useMe } from '@/api/queries'
 import { useQualityTicket, useQualityTickets } from '@/api/qualityTickets'
-import type { QualityTicket } from '@/api/types'
 import { Icon } from '@/components/icons'
 import { chipClass } from '@/lib/chip'
 import { regulationName, ticketNumberLabel, ticketStatusLabel } from '@/lib/quality'
@@ -185,32 +184,5 @@ export function EscalationBlock({
         </div>
       ) : null}
     </section>
-  )
-}
-
-/**
- * One published ruling, named and dated: the row a reader follows when the knowledge base
- * grew while they were reading.
- *
- * The status is the sentence, not a badge: a resolved ticket is the one state a reader
- * comes back for, and a chip that repeats the word already in the line is furniture.
- */
-export function RulingLine({ ticket }: { ticket: QualityTicket }) {
-  const answer = ticket.specialist_answer.trim()
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <span className="truncate text-small text-ink" title={ticket.topic || ticket.question}>
-        {ticket.topic || ticket.question}
-      </span>
-      {answer ? (
-        <span className="line-clamp-2 text-caption leading-5 text-ink-soft" title={answer}>
-          {answer}
-        </span>
-      ) : null}
-      <span className="numeric font-mono text-caption text-ink-faint">
-        {ticketNumberLabel(ticket.number)}
-        {ticket.regulation_title ? ` · ${regulationName(ticket.regulation_title)}` : ''}
-      </span>
-    </div>
   )
 }

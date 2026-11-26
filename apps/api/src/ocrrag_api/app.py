@@ -289,7 +289,7 @@ def _stamp_headers(message: Message, scope: Scope) -> None:
     headers.insert(0, (b"x-request-id", _ensure_request_id(scope).encode()))
     state = scope.get("state") or {}
     path = scope.get("path", "")
-    if unversioned_path(path).startswith(("/feedback", "/error-reports")):
+    if unversioned_path(path).startswith(("/feedback", "/error-reports", "/quality-tickets")):
         headers = [(name, value) for name, value in headers if name.lower() != b"cache-control"]
         headers.append((b"cache-control", b"no-store"))
     if state.get("legacy_alias") and not is_versioned(path):

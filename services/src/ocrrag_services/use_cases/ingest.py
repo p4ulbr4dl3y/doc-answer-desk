@@ -7,7 +7,7 @@ facade stays a facade and no use case reaches another through a method table.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,7 +19,7 @@ from ..documents import expand_paths, read_raw
 from ..policy import OWNER_ATTR, can_see, stamp_owner_attrs, tenant_scope_owner
 from ..principal import Principal
 from ..views import DocumentNotFound, IngestReport, SourceInfo, SourcesView, StagedUpload
-from .checks import _check_ingest_items
+from .checks import _check_document_attrs, _check_ingest_items, _check_owner_write
 
 if TYPE_CHECKING:
     from ..service import PipelineService
@@ -98,6 +98,8 @@ async def ingest_upload(
     *,
     title: str = "",
     name: str = "",
+    attrs: Mapping[str, str] | None = None,
+    public: bool = False,
     progress: Callable[[IngestEvent], None] | None = None,
 ) -> IngestReport:
     """OCR bytes that were staged earlier; identical bytes are indexed once.
@@ -108,6 +110,9 @@ async def ingest_upload(
     wins because changing a display name is not a reason to re-run OCR (ADR-0033).
     """
     principal.require("ingest")
+    if attrs is not None:
+        _check_document_attrs(attrs)
+        _check_owner_write(principal, attrs)
     tenant_scope_owner(principal)
     existing = await service._pipeline.document_by_hash(upload_id)
     if existing is not None and not can_see(principal, existing.attrs.get(OWNER_ATTR)):
@@ -124,10 +129,16 @@ async def ingest_upload(
         media_type=sniff_media_type(data, hint=name),
         content_hash=upload_id,
     )
+    owner_attrs = stamp_owner_attrs(
+        principal,
+        existing.attrs if existing is not None else None,
+        public=public,
+    )
+    merged_attrs = {**attrs, **owner_attrs} if attrs is not None else owner_attrs
     result = await service._pipeline.ingest_document(
         raw,
         title=title,
-        attrs=stamp_owner_attrs(principal, existing.attrs if existing is not None else None),
+        attrs=merged_attrs,
         source_name=safe_name(name) if name else "",
         origin="upload",
         progress=progress,

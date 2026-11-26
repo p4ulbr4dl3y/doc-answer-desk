@@ -55,7 +55,7 @@ def build_parity_app(
     # the published answers must survive it.
     published_dir = state_dir / "sessions" / "_quality_tickets" / "kb_rulings"
     published_dir.mkdir(parents=True, exist_ok=True)
-    os.environ["OCRAG_QUALITY_EMAIL"] = "quality-desk@softline.example"
+    os.environ["OCRAG_QUALITY_EMAIL_TO"] = "quality-desk@softline.example"
 
     registry = Registry()
     registry.load()

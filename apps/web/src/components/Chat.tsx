@@ -91,6 +91,7 @@ export function ChatMessages({
   activeKeys,
   canEscalate = false,
   onAsk,
+  onClarify,
   feedback,
 }: {
   messages: SessionMessage[]
@@ -101,6 +102,8 @@ export function ChatMessages({
   /** The pipeline holds a second answerer, so a refused turn can offer it. */
   canEscalate?: boolean
   onAsk?: AskAgain
+  /** Follow-up click on a clarifying choice chip (runs as a regular turn, not forced escalation). */
+  onClarify?: (option: string) => void
 }) {
   if (messages.length === 0) {
     return <EmptyState title="Диалог пуст">Задайте первый вопрос в поле ниже.</EmptyState>
@@ -165,7 +168,9 @@ export function ChatMessages({
                     onRetry={onAsk && question ? () => onAsk(question) : undefined}
                     decision={message.decision ?? ''}
                     clarifyOptions={message.clarify_options ?? []}
-                    onSelectOption={onAsk && index === messages.length - 1 ? onAsk : undefined}
+                    onSelectOption={
+                      index === messages.length - 1 ? (onClarify ?? onAsk) : undefined
+                    }
                     ticketId={message.ticket_id ?? ''}
                     ticketNumber={message.ticket_number ?? ''}
                     ticketEmailTo={message.ticket_email_to ?? ''}
@@ -199,6 +204,7 @@ export function LiveAnswer({
   activeKeys,
   canEscalate = false,
   onAsk,
+  onClarify,
   onRetry,
   feedback,
 }: {
@@ -209,6 +215,7 @@ export function LiveAnswer({
   activeKeys?: ReadonlySet<string>
   canEscalate?: boolean
   onAsk?: AskAgain
+  onClarify?: (option: string) => void
   /** The same request once more, after a turn that stopped talking. */
   onRetry?: () => void
 }) {
@@ -268,7 +275,7 @@ export function LiveAnswer({
               onRetry={retry}
               decision={answer?.decision ?? ''}
               clarifyOptions={answer?.clarify_options ?? []}
-              onSelectOption={onAsk}
+              onSelectOption={onClarify ?? onAsk}
               ticketId={answer?.ticket_id ?? ''}
               ticketNumber={answer?.ticket_number ?? ''}
               ticketEmailTo={answer?.ticket_email_to ?? ''}

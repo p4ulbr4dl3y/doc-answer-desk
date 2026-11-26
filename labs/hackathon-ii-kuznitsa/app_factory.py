@@ -41,7 +41,7 @@ def build_kuznitsa_app(
     # the published answers must survive it.
     published_dir = state_dir / "sessions" / "_quality_tickets" / "kb_rulings"
     published_dir.mkdir(parents=True, exist_ok=True)
-    os.environ["OCRAG_QUALITY_EMAIL"] = "quality-desk@softline.example"
+    os.environ["OCRAG_QUALITY_EMAIL_TO"] = "quality-desk@softline.example"
 
     prepend_context = variant in {"kuz1_only", "kuznitsa_v2"}
     use_kuznitsa_answerer = variant == "kuznitsa_v2"

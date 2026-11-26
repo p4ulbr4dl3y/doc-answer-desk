@@ -228,3 +228,77 @@ async def test_resolving_twice_does_not_publish_a_second_ruling(tmp_path: Path) 
         page = await tickets.list_tickets(LOCAL_PRINCIPAL)
         assert page.resolved_count == 1
         assert page.items[0].ruling_document_id == resolved.ruling_document_id
+
+
+async def test_ruling_is_public_across_tenants_when_tenancy_is_multi(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Quality Service ruling must be visible to every employee under `OCRAG_TENANCY=multi`."""
+    from ocrrag_services import Principal
+
+    monkeypatch.setenv("OCRAG_TENANCY", "multi")
+    monkeypatch.setenv("OCRAG_TENANCY_RLS", "off")
+
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    registry = Registry()
+    registry.register_instance(
+        "connector", FakeConnector({"reg.txt": "1.1. Первичный скоринг ведёт АМ.".encode()})
+    )
+    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", FakeStore())
+    registry.register_instance("answerer", FakeAnswerer())
+
+    specialist = Principal(
+        subject="specialist:quality",
+        kind="token",
+        scopes=frozenset({"feedback:read", "ingest"}),
+    )
+    employee = Principal(
+        subject="employee:alice",
+        kind="token",
+        scopes=frozenset({"ask", "search"}),
+    )
+    tickets = QualityTicketService(tmp_path / "tickets")
+    async with await PipelineService.open(
+        spec,
+        registry=registry,
+        uploads_root=tmp_path / "uploads",
+        page_cache_root=tmp_path / "pages",
+        layouts_path=tmp_path / "layouts.json",
+    ) as service:
+        created = await tickets.create(
+            employee, QualityTicketCreateRequest(question="Каков срок согласования SLA?")
+        )
+        resolved = await tickets.resolve(
+            specialist,
+            service,
+            created.id,
+            QualityTicketResolveRequest(
+                specialist_answer="Нестандартный SLA согласуется в течение трёх рабочих дней.",
+                section_ref="п. 6.8",
+            ),
+        )
+        assert resolved.ruling_document_id
+
+        # Another employee (not the specialist and not corpus:admin) finds and reads the ruling.
+        hits = await service.search(employee, "трёх рабочих дней", k=5)
+        assert any(h.document_id == resolved.ruling_document_id for h in hits)
+        chunks = await service.document_chunks(employee, resolved.ruling_document_id)
+        assert any("трёх рабочих дней" in ch.text for ch in chunks.chunks)
+
+
+async def test_quality_kb_dir_env_and_email_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kb_dir = tmp_path / "custom_kb"
+    monkeypatch.setenv("OCRAG_QUALITY_KB_DIR", str(kb_dir))
+    monkeypatch.setenv("OCRAG_QUALITY_EMAIL_TO", "desk-to@softline.example")
+    tickets = QualityTicketService(tmp_path / "tickets")
+    created = await tickets.create(
+        LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="Где найти шаблон?")
+    )
+    assert created.email_to == "desk-to@softline.example"
+    assert tickets._kb_dir == kb_dir

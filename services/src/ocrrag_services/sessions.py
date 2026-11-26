@@ -113,10 +113,14 @@ class ChatService:
         quality_tickets: QualityTicketService | None = None,
     ) -> Self:
         pipeline = await PipelineService.open(spec_path, registry=registry)
-        tickets = quality_tickets or QualityTicketService(Path(sessions_root) / "_quality_tickets")
+        effective_log = log or default_journal(sessions_root)
+        tickets = quality_tickets or QualityTicketService(
+            Path(sessions_root) / "_quality_tickets",
+            log=effective_log,
+        )
         return cls(
             pipeline,
-            log or default_journal(sessions_root),
+            effective_log,
             history_limit=history_limit,
             quality_tickets=tickets,
         )
@@ -140,10 +144,14 @@ class ChatService:
 
         `log` replaces the filesystem default: an app that keeps sessions elsewhere injects it.
         """
-        tickets = quality_tickets or QualityTicketService(Path(sessions_root) / "_quality_tickets")
+        effective_log = log or default_journal(sessions_root)
+        tickets = quality_tickets or QualityTicketService(
+            Path(sessions_root) / "_quality_tickets",
+            log=effective_log,
+        )
         return cls(
             pipeline,
-            log or default_journal(sessions_root),
+            effective_log,
             history_limit=history_limit,
             quality_tickets=tickets,
         )

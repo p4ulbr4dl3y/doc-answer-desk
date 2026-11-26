@@ -57,10 +57,19 @@ async def ingest_upload(
     *,
     title: str = "",
     name: str = "",
+    attrs: Mapping[str, str] | None = None,
+    public: bool = False,
     progress: IngestProgress | None = None,
 ) -> IngestReport:
     return await ingest_use_case.ingest_upload(
-        service, principal, upload_id, title=title, name=name, progress=progress
+        service,
+        principal,
+        upload_id,
+        title=title,
+        name=name,
+        attrs=attrs,
+        public=public,
+        progress=progress,
     )
 
 

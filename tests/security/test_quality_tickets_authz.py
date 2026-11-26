@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -168,3 +169,27 @@ def test_quality_tickets_enforce_authentication_and_scopes(
         sft = client.get("/v1/quality-tickets/export-sft", headers=_bearer(SPECIALIST_FULL))
         assert sft.status_code == 200
         assert "700 руб." in sft.text
+
+        # Cache-Control: no-store protects internal tickets, emails, and rulings from caches.
+        assert created.headers.get("cache-control") == "no-store"
+        assert res.headers.get("cache-control") == "no-store"
+        assert sft.headers.get("cache-control") == "no-store"
+
+        # Every ticket operation lands in the operations audit journal without leaking content.
+        audit_text = (tmp_path / "operations.jsonl").read_text(encoding="utf-8")
+        actions = {json.loads(line)["action"] for line in audit_text.splitlines()}
+        assert {
+            "quality_ticket_create",
+            "quality_ticket_read",
+            "quality_ticket_resolve",
+            "quality_ticket_export",
+        }.issubset(actions)
+        assert "700 руб." not in audit_text
+
+
+def test_quality_ticket_create_and_resolve_are_rate_limited_as_writes() -> None:
+    from ocrrag_api.ratelimit import RouteClass, route_class
+
+    assert route_class("POST", "/quality-tickets") is RouteClass.ingest
+    assert route_class("POST", "/quality-tickets/sk-0001/resolve") is RouteClass.ingest
+    assert route_class("GET", "/quality-tickets") is RouteClass.read

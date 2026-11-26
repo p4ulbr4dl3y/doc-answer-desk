@@ -537,3 +537,55 @@ async def test_followup_is_searched_within_the_named_document() -> None:
         assert [c.chunk_id for c in ans.citations] == ["p1"]
     finally:
         await plugin.aclose()
+
+
+async def test_focus_unit_prefixes_is_configurable_via_settings() -> None:
+    hits = [
+        _document_hit("f1", "d1", "Регламент Филиала Сибирь", "1.1. Согласование."),
+        _document_hit("f2", "d2", "Регламент Филиала Урал", "2.1. Эскалация."),
+    ]
+    assert focus_documents("Порядок согласования в Филиале Сибирь?", hits) is None
+    assert focus_documents(
+        "Порядок согласования в Филиале Сибирь?", hits, prefixes=("филиал",)
+    ) == frozenset({"d1"})
+
+    seen_chunks: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        seen_chunks.append(json.dumps(body.get("messages", []), ensure_ascii=False))
+        payload = {
+            "decision": "answer",
+            "text": "Согласование по регламенту Филиала Сибирь [f1].",
+            "clarify_options": [],
+            "missing_topic": "",
+            "citations": ["f1"],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(
+        KuznitsaSettings(
+            base_url="http://test",
+            model="m",
+            focus_unit_prefixes=("филиал",),
+        ),
+        PluginDeps(),
+    )
+    try:
+        ans = await plugin.answer(
+            "Порядок согласования в Филиале Сибирь?",
+            hits,
+            AnswerOptions(),
+        )
+        assert ans.attrs["focus_documents"] == "1"
+        assert [c.chunk_id for c in ans.citations] == ["f1"]
+        assert "Регламент Филиала Сибирь" in seen_chunks[-1]
+        assert "Регламент Филиала Урал" not in seen_chunks[-1]
+    finally:
+        await plugin.aclose()

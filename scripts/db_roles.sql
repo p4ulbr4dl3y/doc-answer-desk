@@ -88,6 +88,7 @@ BEGIN
       ('state', 'ocrrag_state', 'session_events'),
       ('state', 'ocrrag_state', 'session_feedback'),
       ('state', 'ocrrag_state', 'error_reports'),
+      ('state', 'ocrrag_state', 'quality_tickets'),
       ('state', 'ocrrag_state', 'jobs'),
       ('state', 'ocrrag_state', 'blobs'),
       ('keys', 'ocrrag_keys', 'keys'),

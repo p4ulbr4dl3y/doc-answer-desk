@@ -219,8 +219,13 @@ async def ask_stream(
         flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
 
         async def inline(sink: ProgressSink) -> None:
+            def forward(event: ProgressEvent) -> None:
+                if isinstance(event, AnswerCompleted):
+                    return
+                sink(event)
+
             try:
-                await state.service.ask(
+                answer = await state.service.ask(
                     principal,
                     question,
                     k=data.k,
@@ -228,8 +233,12 @@ async def ask_stream(
                     max_per_document=data.max_per_document,
                     flt=flt,
                     escalate=escalate,
-                    progress=sink,
+                    progress=forward,
                 )
+                answer = await maybe_escalate_ticket(
+                    state.chat.quality_tickets, principal, None, question, (), answer
+                )
+                sink(AnswerCompleted(answer=answer))
             except OcrRagError:
                 _log_failure(request)
                 raise

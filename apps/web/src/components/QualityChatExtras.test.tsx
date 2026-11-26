@@ -85,8 +85,29 @@ describe('Answer quality-loop capabilities', () => {
 
     // The heading names what the reader has to do, not the object they are looking at.
     expect(screen.getByRole('heading', { name: 'Нужно уточнение' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Скопировать ответ' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Дирекции ИБ' }))
     expect(onSelectOption).toHaveBeenCalledWith('Дирекции ИБ')
+  })
+
+  it('does not offer a deep-search button or copy action once a ticket is escalated', () => {
+    render(
+      <Answer
+        text="В действующих регламентах нет ответа на этот вопрос."
+        citations={[]}
+        documents={new Map()}
+        onSelect={() => {}}
+        refused
+        canEscalate
+        onEscalate={() => {}}
+        decision="escalate"
+        ticketId="sk-0003"
+        ticketNumber="СК-0003"
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Спросить глубже' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Скопировать ответ' })).toBeNull()
   })
 
   it('names the ticket once and points at the desk, not at a second copy of the number', () => {

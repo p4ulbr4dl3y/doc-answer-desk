@@ -131,7 +131,7 @@ def is_docs_path(path: str) -> bool:
 def _is_write(method: str, path: str) -> bool:
     if method not in {"POST", "PUT", "PATCH", "DELETE"}:
         return False
-    if path in {"/ingest", "/sources/scan", "/documents"}:
+    if path in {"/ingest", "/sources/scan", "/documents", "/quality-tickets"}:
         return True
     if path.startswith("/documents/"):
         return True

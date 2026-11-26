@@ -6,51 +6,40 @@ import json
 import logging
 import os
 import smtplib
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any
 
 import anyio
 from ocrrag_core import Answer, ConfigError, StoreUnavailable, Turn
 from ocrrag_lib_fsutil import ensure_private_dir, write_private_text
-from pydantic import Field
 
-from .models import ServiceModel
-from .policy import MAX_REGULATION_REF_CHARS, MAX_SECTION_REF_CHARS, MAX_SPECIALIST_ANSWER_CHARS
 from .principal import Principal
 from .quality_letters import format_email_body, format_ruling_markdown
+from .quality_tickets_models import (
+    DEFAULT_QUALITY_EMAIL_FROM,
+    DEFAULT_QUALITY_EMAIL_TO,
+    DEFAULT_QUALITY_KB_ROOT,
+    SFT_SYSTEM_PROMPT,
+    EmailDelivery,
+    QualityTicket,
+    QualityTicketCreateRequest,
+    QualityTicketNotFound,
+    QualityTicketPage,
+    QualityTicketResolveRequest,
+    TicketAlreadyResolved,
+    TicketStatus,
+    TicketTurnView,
+    sequence_of,
+)
 
 if TYPE_CHECKING:
+    from .quality_tickets_pg import PgQualityTicketStore
     from .service import PipelineService
 
 log = logging.getLogger(__name__)
-
-TicketStatus = Literal["open", "resolved"]
-EmailDelivery = Literal["outbox", "smtp"]
-
-DEFAULT_QUALITY_EMAIL_TO: Final[str] = "quality@softline.example"
-DEFAULT_QUALITY_EMAIL_FROM: Final[str] = "ai-assistant@softline.example"
-DEFAULT_QUALITY_KB_ROOT: Final[Path] = Path("data/quality_kb")
-SFT_SYSTEM_PROMPT: Final[str] = (
-    "Ты — официальный ИИ-консультант Службы качества Компании по корпоративным регламентам. "
-    "Отвечай строго по нормативным документам и официальным разъяснениям Службы качества."
-)
-
-
-class QualityTicketNotFound(Exception):
-    """Ticket id does not exist or is not visible to the caller."""
-
-
-class TicketAlreadyResolved(Exception):
-    """The ticket already published a ruling; a second one would answer the same question twice."""
-
-
-def _sequence_of(ticket_id: str) -> int:
-    """The number a stored ticket carries, read back from its own id (`sk-0004` → `4`)."""
-    tail = ticket_id.rsplit("-", 1)[-1]
-    return int(tail) if tail.isdigit() else 0
 
 
 def _next_sequence(rows: Sequence[dict[str, Any]]) -> int:
@@ -60,76 +49,15 @@ def _next_sequence(rows: Sequence[dict[str, Any]]) -> int:
     dropped from the store: two different questions ended up as `№СК-0003`, and the number is
     what a person quotes on the phone.
     """
-    return max((_sequence_of(str(row.get("id", ""))) for row in rows), default=0) + 1
+    return max((sequence_of(str(row.get("id", ""))) for row in rows), default=0) + 1
 
 
-class TicketTurnView(ServiceModel):
-    role: Literal["user", "assistant"]
-    text: str
+class _JsonTicketStore:
+    """Owner-only (`0600`/`0700`) single-node JSON archive for Quality Service tickets."""
 
-
-class QualityTicket(ServiceModel):
-    id: str
-    number: str
-    status: TicketStatus
-    topic: str
-    question: str
-    assistant_note: str = ""
-    session_id: str | None = None
-    dialogue: tuple[TicketTurnView, ...] = ()
-    created_by: str
-    created_at: str
-    email_to: str
-    email_subject: str
-    email_body: str
-    email_delivery: EmailDelivery = "outbox"
-    specialist_answer: str = ""
-    regulation_document_id: str = ""
-    regulation_title: str = ""
-    section_ref: str = ""
-    ruling_document_id: str = ""
-    resolved_by: str = ""
-    resolved_at: str = ""
-
-
-class QualityTicketPage(ServiceModel):
-    items: tuple[QualityTicket, ...]
-    open_count: int = 0
-    resolved_count: int = 0
-
-
-class QualityTicketCreateRequest(ServiceModel):
-    question: str = Field(min_length=1, max_length=4000)
-    topic: str = Field(default="", max_length=200)
-    assistant_note: str = Field(default="", max_length=4000)
-    session_id: str | None = Field(default=None, max_length=120)
-    dialogue: tuple[TicketTurnView, ...] = ()
-
-
-class QualityTicketResolveRequest(ServiceModel):
-    specialist_answer: str = Field(min_length=3, max_length=MAX_SPECIALIST_ANSWER_CHARS)
-    regulation_document_id: str = Field(default="", max_length=120)
-    regulation_title: str = Field(default="", max_length=MAX_REGULATION_REF_CHARS)
-    section_ref: str = Field(default="", max_length=MAX_SECTION_REF_CHARS)
-
-
-class QualityTicketService:
-    """Owner-only (`0600`) ticket store + outbox/SMTP notifier + live KB ruling publisher."""
-
-    def __init__(
-        self,
-        root: str | Path,
-        *,
-        kb_dir: str | Path | None = None,
-        email_to: str | None = None,
-    ) -> None:
-        self._root = Path(root)
-        self._store_path = self._root / "tickets.json"
-        self._outbox_dir = self._root / "outbox"
-        self._kb_dir = Path(kb_dir) if kb_dir is not None else (self._root / "kb_rulings")
-        self._email_to = (
-            email_to or os.environ.get("OCRAG_QUALITY_EMAIL_TO") or DEFAULT_QUALITY_EMAIL_TO
-        )
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        self._store_path = root / "tickets.json"
         self._lock = anyio.Lock()
 
     def _load_sync(self) -> list[dict[str, Any]]:
@@ -155,6 +83,134 @@ class QualityTicketService:
             self._store_path,
             json.dumps(rows, ensure_ascii=False, indent=2) + "\n",
         )
+
+    async def create_ticket(
+        self,
+        build_ticket: Callable[[int], QualityTicket],
+        deliver: Callable[[QualityTicket], Awaitable[EmailDelivery]],
+    ) -> QualityTicket:
+        async with self._lock:
+            rows = await anyio.to_thread.run_sync(self._load_sync)
+            seq = _next_sequence(rows)
+            ticket = build_ticket(seq)
+            delivery = await deliver(ticket)
+            if delivery != ticket.email_delivery:
+                ticket = ticket.model_copy(update={"email_delivery": delivery})
+            rows.append(ticket.model_dump(mode="json"))
+            await anyio.to_thread.run_sync(self._save_sync, rows)
+            return ticket
+
+    async def list_tickets(
+        self,
+        *,
+        status: TicketStatus | None,
+        limit: int,
+    ) -> QualityTicketPage:
+        rows = await anyio.to_thread.run_sync(self._load_sync)
+        parsed = [QualityTicket.model_validate(r) for r in reversed(rows)]
+        open_count = sum(1 for t in parsed if t.status == "open")
+        resolved_count = sum(1 for t in parsed if t.status == "resolved")
+        filtered = [t for t in parsed if status is None or t.status == status][:limit]
+        return QualityTicketPage(
+            items=tuple(filtered),
+            open_count=open_count,
+            resolved_count=resolved_count,
+        )
+
+    async def get_ticket(self, ticket_id: str) -> QualityTicket:
+        rows = await anyio.to_thread.run_sync(self._load_sync)
+        norm = ticket_id.strip().lower()
+        for raw in rows:
+            ticket = QualityTicket.model_validate(raw)
+            if ticket.id.lower() == norm or ticket.number.lower() == norm:
+                return ticket
+        raise QualityTicketNotFound(ticket_id)
+
+    async def check_open_for_resolve(self, ticket_id: str) -> QualityTicket:
+        norm = ticket_id.strip().lower()
+        async with self._lock:
+            rows = await anyio.to_thread.run_sync(self._load_sync)
+            current: QualityTicket | None = None
+            for raw in rows:
+                cand = QualityTicket.model_validate(raw)
+                if cand.id.lower() == norm or cand.number.lower() == norm:
+                    current = cand
+                    break
+            if current is None:
+                raise QualityTicketNotFound(ticket_id)
+            if current.status == "resolved" and current.ruling_document_id:
+                raise TicketAlreadyResolved(current.number)
+            return current
+
+    async def commit_resolved(self, updated: QualityTicket) -> QualityTicket:
+        norm = updated.id.strip().lower()
+        row = updated.model_dump(mode="json")
+        async with self._lock:
+            fresh = await anyio.to_thread.run_sync(self._load_sync)
+            replaced = False
+            for idx, raw in enumerate(fresh):
+                cand = QualityTicket.model_validate(raw)
+                if cand.id.lower() == norm or cand.number.lower() == norm:
+                    if cand.status == "resolved" and cand.ruling_document_id:
+                        raise TicketAlreadyResolved(cand.number)
+                    fresh[idx] = row
+                    replaced = True
+                    break
+            if not replaced:
+                fresh.append(row)
+            await anyio.to_thread.run_sync(self._save_sync, fresh)
+        return updated
+
+    async def list_resolved(self) -> list[QualityTicket]:
+        rows = await anyio.to_thread.run_sync(self._load_sync)
+        return [
+            ticket
+            for raw in rows
+            if (ticket := QualityTicket.model_validate(raw)).status == "resolved"
+        ]
+
+
+def _pg_store_for(log_store: object | None) -> PgQualityTicketStore | None:
+    if log_store is None:
+        return None
+    from ocrrag_session_pg import PgSessionLog
+
+    if isinstance(log_store, PgSessionLog):
+        from .quality_tickets_pg import PgQualityTicketStore
+
+        return PgQualityTicketStore(log_store)
+    return None
+
+
+class QualityTicketService:
+    """Ticket store (JSON or Postgres) + outbox/SMTP notifier + live KB ruling publisher."""
+
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        kb_dir: str | Path | None = None,
+        email_to: str | None = None,
+        log: object | None = None,
+    ) -> None:
+        self._root = Path(root)
+        self._outbox_dir = self._root / "outbox"
+        env_kb = os.environ.get("OCRAG_QUALITY_KB_DIR", "").strip()
+        if kb_dir is not None:
+            self._kb_dir = Path(kb_dir)
+        elif env_kb:
+            self._kb_dir = Path(env_kb)
+        else:
+            self._kb_dir = self._root / "kb_rulings"
+        self._email_to = (
+            email_to
+            or os.environ.get("OCRAG_QUALITY_EMAIL_TO")
+            or os.environ.get("OCRAG_QUALITY_EMAIL")
+            or DEFAULT_QUALITY_EMAIL_TO
+        )
+        self._store: _JsonTicketStore | PgQualityTicketStore = _pg_store_for(
+            log
+        ) or _JsonTicketStore(self._root)
 
     def _deliver_email_sync(self, ticket: QualityTicket) -> EmailDelivery:
         ensure_private_dir(self._outbox_dir)
@@ -199,17 +255,12 @@ class QualityTicketService:
 
     async def create(self, principal: Principal, data: QualityTicketCreateRequest) -> QualityTicket:
         principal.require("ask")
-        async with self._lock:
-            rows = await anyio.to_thread.run_sync(self._load_sync)
-            # The next number is one past the highest ever issued, not the length of the
-            # list: `len(rows) + 1` re-issued an existing `№СК-…` the first time a record was
-            # dropped from the store, and a number is the one thing on this wire a person
-            # quotes on the phone.
-            seq = _next_sequence(rows)
+        now_iso = datetime.now(UTC).isoformat()
+        topic = (data.topic.strip() or " ".join(data.question.split())[:100]).strip()
+
+        def build(seq: int) -> QualityTicket:
             ticket_id = f"sk-{seq:04d}"
             number = f"СК-{seq:04d}"
-            now_iso = datetime.now(UTC).isoformat()
-            topic = (data.topic.strip() or " ".join(data.question.split())[:100]).strip()
             subject = f"[Служба качества №{number}] {topic}"
             body = format_email_body(
                 number=number,
@@ -221,7 +272,7 @@ class QualityTicketService:
                 created_by=principal.subject,
                 created_at=now_iso,
             )
-            ticket = QualityTicket(
+            return QualityTicket(
                 id=ticket_id,
                 number=number,
                 status="open",
@@ -236,12 +287,11 @@ class QualityTicketService:
                 email_subject=subject,
                 email_body=body,
             )
-            delivery = await anyio.to_thread.run_sync(self._deliver_email_sync, ticket)
-            if delivery != ticket.email_delivery:
-                ticket = ticket.model_copy(update={"email_delivery": delivery})
-            rows.append(ticket.model_dump(mode="json"))
-            await anyio.to_thread.run_sync(self._save_sync, rows)
-            return ticket
+
+        async def deliver(ticket: QualityTicket) -> EmailDelivery:
+            return await anyio.to_thread.run_sync(self._deliver_email_sync, ticket)
+
+        return await self._store.create_ticket(build, deliver)
 
     async def list_tickets(
         self,
@@ -253,28 +303,14 @@ class QualityTicketService:
         principal.require("feedback:read")
         if not 1 <= limit <= 200:
             raise ConfigError("limit must be between 1 and 200")
-        rows = await anyio.to_thread.run_sync(self._load_sync)
-        parsed = [QualityTicket.model_validate(r) for r in reversed(rows)]
-        open_count = sum(1 for t in parsed if t.status == "open")
-        resolved_count = sum(1 for t in parsed if t.status == "resolved")
-        filtered = [t for t in parsed if status is None or t.status == status][:limit]
-        return QualityTicketPage(
-            items=tuple(filtered),
-            open_count=open_count,
-            resolved_count=resolved_count,
-        )
+        return await self._store.list_tickets(status=status, limit=limit)
 
     async def get_ticket(self, principal: Principal, ticket_id: str) -> QualityTicket:
         if not principal.allows("feedback:read"):
             principal.require("ask")
-        rows = await anyio.to_thread.run_sync(self._load_sync)
-        norm = ticket_id.strip().lower()
-        for raw in rows:
-            ticket = QualityTicket.model_validate(raw)
-            if ticket.id.lower() == norm or ticket.number.lower() == norm:
-                if principal.allows("feedback:read") or ticket.created_by == principal.subject:
-                    return ticket
-                raise QualityTicketNotFound(ticket_id)
+        ticket = await self._store.get_ticket(ticket_id)
+        if principal.allows("feedback:read") or ticket.created_by == principal.subject:
+            return ticket
         raise QualityTicketNotFound(ticket_id)
 
     async def resolve(
@@ -295,26 +331,7 @@ class QualityTicketService:
             except Exception:
                 reg_title = ""
 
-        norm = ticket_id.strip().lower()
-        # The mutex covers the check and nothing else: the publish below runs OCR and
-        # embedding, and holding it for that would stall every create and every read of the
-        # store for the length of a document.
-        async with self._lock:
-            rows = await anyio.to_thread.run_sync(self._load_sync)
-            current: QualityTicket | None = None
-            for raw in rows:
-                cand = QualityTicket.model_validate(raw)
-                if cand.id.lower() == norm or cand.number.lower() == norm:
-                    current = cand
-                    break
-            if current is None:
-                raise QualityTicketNotFound(ticket_id)
-            if current.status == "resolved" and current.ruling_document_id:
-                # The ruling is already in the corpus. Publishing a second one for the same
-                # question would leave two documents answering it, and the assistant cites
-                # whichever the search likes — so a resolved ticket is read, not re-resolved.
-                raise TicketAlreadyResolved(current.number)
-
+        current = await self._store.check_open_for_resolve(ticket_id)
         updated = current.model_copy(
             update={
                 "status": "resolved",
@@ -340,51 +357,39 @@ class QualityTicketService:
             if reg_title
             else f"Разъяснение Службы качества №{updated.number}: {updated.topic}"
         )
+        meta_attrs: dict[str, str] = {
+            "kind": "quality_ruling",
+            "ticket_number": updated.number[:64],
+        }
+        if reg_id:
+            meta_attrs["linked_document_id"] = reg_id[:64]
+        if reg_title:
+            meta_attrs["linked_regulation"] = reg_title[:64]
+
         staged = await service.stage_upload(
             principal, name=ruling_name, data=md_text.encode("utf-8")
         )
+        # Rulings are corporate-wide knowledge base entries: mark them public (`owner=*`
+        # under multi-tenancy) at ingest time so every employee can retrieve them.
         report = await service.ingest_upload(
-            principal, staged.upload_id, title=ruling_title, name=ruling_name
+            principal,
+            staged.upload_id,
+            title=ruling_title[:200],
+            name=ruling_name,
+            attrs=meta_attrs,
+            public=True,
         )
         if report.document_id:
-            meta_attrs: dict[str, str] = {
-                "kind": "quality_ruling",
-                "ticket_number": updated.number[:64],
-            }
-            if reg_id:
-                meta_attrs["linked_document_id"] = reg_id[:64]
-            if reg_title:
-                meta_attrs["linked_regulation"] = reg_title[:64]
-            await service.update_document_meta(
-                principal, report.document_id, title=ruling_title[:200], attrs=meta_attrs
-            )
             updated = updated.model_copy(update={"ruling_document_id": report.document_id})
 
-        # The store is written from a fresh read under the same short lock: a save built on
-        # the copy loaded before the ingest would resurrect rows another caller changed (or
-        # dropped) in the meantime.
-        row = updated.model_dump(mode="json")
-        async with self._lock:
-            fresh = await anyio.to_thread.run_sync(self._load_sync)
-            replaced = False
-            for idx, raw in enumerate(fresh):
-                cand = QualityTicket.model_validate(raw)
-                if cand.id.lower() == norm or cand.number.lower() == norm:
-                    fresh[idx] = row
-                    replaced = True
-                    break
-            if not replaced:
-                fresh.append(row)
-            await anyio.to_thread.run_sync(self._save_sync, fresh)
-        return updated
+        return await self._store.commit_resolved(updated)
 
     async def export_sft_jsonl(self, principal: Principal) -> str:
         principal.require("feedback:read")
-        rows = await anyio.to_thread.run_sync(self._load_sync)
+        resolved = await self._store.list_resolved()
         lines: list[str] = []
-        for raw in rows:
-            ticket = QualityTicket.model_validate(raw)
-            if ticket.status != "resolved" or not ticket.specialist_answer.strip():
+        for ticket in resolved:
+            if not ticket.specialist_answer.strip():
                 continue
             messages: list[dict[str, str]] = [{"role": "system", "content": SFT_SYSTEM_PROMPT}]
             for turn in ticket.dialogue:
@@ -442,11 +447,6 @@ async def maybe_escalate_ticket(
             dialogue=dialogue,
         ),
     )
-    # The ticket is a fact about the turn, not a sentence of the answer: the UI draws it
-    # from these attrs as a numbered block under the refusal. Glueing «Создан запрос
-    # №СК-0004 …» onto the prose printed the number twice and put a machine's notice inside
-    # the answerer's own words (it also broke the copy action, which is meant to carry the
-    # answer and its sources, not the bookkeeping).
     enriched_attrs = {
         **answer.attrs,
         "ticket_id": ticket.id,

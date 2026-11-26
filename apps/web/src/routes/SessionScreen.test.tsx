@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   attached: [] as [string, string, number | undefined][],
   /** The bodies this screen sent as questions or retries. */
   asked: [] as unknown[],
+  /** Whether the pipeline holds a deeper second answerer. */
+  escalation: '' as string,
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -52,7 +54,7 @@ vi.mock('@/api/queries', () => ({
     refetch: () => undefined,
     isFetchingNextPage: false,
   }),
-  usePipeline: () => ({ data: undefined }),
+  usePipeline: () => ({ data: state.escalation ? { escalation: state.escalation } : undefined }),
   useDocuments: () => ({
     data: { documents: [], total: 0 },
     isError: false,
@@ -168,6 +170,7 @@ beforeEach(() => {
   state.openCitations = []
   state.attached = []
   state.asked = []
+  state.escalation = ''
 })
 
 afterEach(() => {
@@ -355,5 +358,41 @@ describe('SessionScreen', () => {
 
     const settledContainer = container.querySelector('.\\[overflow-anchor\\:none\\]')
     expect(settledContainer?.className).toBe(liveClass)
+  })
+
+  it('sends clarify chip clicks without forcing deep-pass escalation', async () => {
+    state.live = null
+    state.escalation = 'deep'
+    state.shown = [
+      message(1, 'user', 'Кто назначает РП?'),
+      {
+        seq: 2,
+        question_seq: 1,
+        role: 'assistant',
+        text: 'Уточните дирекцию.',
+        ts: '2026-11-14T09:00:02Z',
+        citations: [],
+        attrs: {},
+        decision: 'clarify',
+        clarify_options: ['Дирекция ИБ', 'Техническая дирекция'],
+      },
+    ]
+    render(<SessionScreen />)
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Дирекция ИБ' }).click()
+    })
+
+    expect(state.asked).toEqual([
+      {
+        query: 'Дирекция ИБ',
+        session: 'session-1',
+        documentIds: [],
+        k: undefined,
+        candidates: undefined,
+        maxPerDocument: undefined,
+        escalation: 'off',
+      },
+    ])
   })
 })

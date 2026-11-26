@@ -173,17 +173,17 @@ export function SessionScreen() {
   }
 
   /**
-   * The same question, answered deeper: a refusal's door and a retry after a deep pass that
-   * did not finish both come here.
+   * Sending a follow-up from a turn action: a refusal's deeper pass sets `'auto'`, whereas a
+   * clarifying choice chip keeps `'off'` so it runs as a regular dialogue turn.
    */
-  async function again(question: string) {
-    const query = question.trim()
+  async function sendTurn(raw: string, escalation?: 'off' | 'auto') {
+    const query = raw.trim()
     if (!query || ask.pending || !allowed) return
     follow()
     try {
-      await ask.ask(asked(query, 'auto'))
+      await ask.ask(asked(query, escalation))
     } catch {
-      // Nothing to restore: the question is already in the dialogue, above the refusal.
+      // The turn or chip stays available above if the request did not go through.
     }
   }
 
@@ -281,7 +281,8 @@ export function SessionScreen() {
                   onSelect={tabs.openCitation}
                   activeKeys={tabs.openKeySet}
                   canEscalate={canEscalate}
-                  onAsk={(question) => void again(question)}
+                  onAsk={(question) => void sendTurn(question, 'auto')}
+                  onClarify={(option) => void sendTurn(option, 'off')}
                 />
               ) : null}
               {turns.live ? (
@@ -292,7 +293,8 @@ export function SessionScreen() {
                   onSelect={tabs.openCitation}
                   activeKeys={tabs.openKeySet}
                   canEscalate={canEscalate}
-                  onAsk={(question) => void again(question)}
+                  onAsk={(question) => void sendTurn(question, 'auto')}
+                  onClarify={(option) => void sendTurn(option, 'off')}
                   onRetry={() => {
                     const turn = turns.live
                     // The same request, not a rebuilt one. A joined turn carries no request

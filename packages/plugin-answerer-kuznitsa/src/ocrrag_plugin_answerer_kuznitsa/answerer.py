@@ -167,7 +167,11 @@ class KuznitsaAnswerer:
 
         focus: frozenset[str] | None = None
         if self._settings.document_focus and effective_hits:
-            focus = focus_documents(f"{query} {effective_query}", effective_hits)
+            focus = focus_documents(
+                f"{query} {effective_query}",
+                effective_hits,
+                prefixes=self._settings.focus_unit_prefixes,
+            )
             if focus:
                 effective_hits = [h for h in effective_hits if h.chunk.document_id in focus]
 

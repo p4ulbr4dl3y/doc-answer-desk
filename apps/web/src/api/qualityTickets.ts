@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { client, send } from './client'
 import type {
   QualityTicket,
-  QualityTicketCreateRequest,
   QualityTicketPage,
   QualityTicketResolveRequest,
   TicketStatus,
@@ -23,10 +22,6 @@ export function getQualityTicket(ticketId: string): Promise<QualityTicket> {
       params: { path: { ticket_id: ticketId } },
     }),
   )
-}
-
-export function createQualityTicket(body: QualityTicketCreateRequest): Promise<QualityTicket> {
-  return send(client.POST('/v1/quality-tickets', { body }))
 }
 
 export function resolveQualityTicket(
@@ -70,6 +65,9 @@ export function useQualityTicket(ticketId: string | undefined, enabled = true) {
     queryKey: ['quality-ticket', ticketId ?? ''],
     queryFn: () => getQualityTicket(ticketId ?? ''),
     enabled: enabled && Boolean(ticketId),
+    // Poll while awaiting a specialist's ruling so the initiator sees the answer arrive in
+    // their dialogue without reloading, and stop as soon as the ticket is resolved.
+    refetchInterval: (query) => (query.state.data?.status === 'open' ? 15_000 : false),
   })
 }
 
