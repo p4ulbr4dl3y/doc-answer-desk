@@ -40,6 +40,7 @@ from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
 from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted
+from .junction import clarify_options, clarify_question
 from .repair import repair_citations
 from .settings import KuznitsaSettings
 from .verdict import (
@@ -356,6 +357,21 @@ class KuznitsaAnswerer:
         options = verdict.clarify_options
         missing_topic = verdict.missing_topic
         guard_tripped = ""
+
+        # A committed answer to a question that names no directorate or stage is not
+        # decidable from fragments spanning several documents, no matter how confident the
+        # model sounds. Ask instead; the loop guard below still caps the number of rounds.
+        if decision == "answer" and self._settings.junction_check:
+            junction = clarify_options(
+                f"{query} {effective_query}",
+                selection.hits,
+                prefixes=self._settings.junction_unit_prefixes,
+            )
+            if junction:
+                decision = "clarify"
+                options = junction
+                text = clarify_question(junction)
+                guard_tripped = "junction_guard"
 
         # Hard loop-guard: never exceed `max_clarify_rounds` consecutive clarifications.
         if decision == "clarify" and clarify_exhausted:

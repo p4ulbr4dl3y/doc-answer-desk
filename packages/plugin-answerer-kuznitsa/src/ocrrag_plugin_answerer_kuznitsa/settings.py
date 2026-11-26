@@ -125,6 +125,11 @@ class KuznitsaSettings(Spec):
     # fragment and only lost the address, so asking again is cheaper than escalating a
     # correct answer. The second call may only pick ids it was already shown.
     repair_citations: bool = True
+    # Deterministic backstop for the prompt's "clarify on a junction" rule: a committed
+    # answer is replaced by a clarifying question when the fragments span several documents
+    # and the question names none of the units that separate them (see `junction.py`).
+    junction_check: bool = True
+    junction_unit_prefixes: tuple[str, ...] = ("дирекц", "дбрцт")
     max_clarify_rounds: int = Field(default=2, ge=1, le=5)
 
     condense_base_url: str | None = None

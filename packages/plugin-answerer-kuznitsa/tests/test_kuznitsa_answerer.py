@@ -13,6 +13,7 @@ from ocrrag_core.types import Chunk
 from ocrrag_plugin_answerer_kuznitsa import (
     KuznitsaAnswerer,
     KuznitsaSettings,
+    clarify_options,
     count_prior_clarifications,
     parse_condense_queries,
     parse_kuznitsa_verdict,
@@ -350,5 +351,102 @@ async def test_kuznitsa_resolves_a_clause_and_a_multi_id_bracket() -> None:
         assert "[ib2, tech7]" not in ans.text
         assert "[ib2]" in ans.text
         assert "[tech7]" in ans.text
+    finally:
+        await plugin.aclose()
+
+
+def _document_hit(chunk_id: str, document_id: str, title: str, body: str) -> Hit:
+    return Hit(
+        chunk=Chunk(
+            id=chunk_id,
+            document_id=document_id,
+            text=f"[Документ: {title} | Раздел: 1]\n{body}",
+            order=0,
+            page_from=1,
+            page_to=1,
+        ),
+        score=0.9,
+        score_kind="rrf",
+    )
+
+
+def test_junction_options_require_several_documents_and_no_named_unit() -> None:
+    hits = [
+        _document_hit(
+            "c1", "d1", "Скоринг сделки в технических дирекциях", "1.1. Скоринг ведёт АМ."
+        ),
+        _document_hit("c2", "d2", "Назначение РП в Дирекции ИБ", "2.1. РП назначает ОУП."),
+    ]
+    options = clarify_options("Кто назначает руководителя проекта на этапе реализации?", hits)
+    assert options == (
+        "Скоринг сделки в технических дирекциях",
+        "Назначение РП в Дирекции ИБ",
+    )
+    # The question already names the unit that separates the documents.
+    assert clarify_options("Кто назначает РП в Дирекции ИБ?", hits) is None
+    # A single document is never a junction.
+    assert clarify_options("Кто назначает РП?", hits[:1]) is None
+    # Fragments without breadcrumbs carry no choice to offer.
+    assert clarify_options("Кто назначает РП?", [make_hit("x", "просто текст")]) is None
+
+
+async def test_junction_guard_turns_a_confident_answer_into_a_clarifying_question() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "decision": "answer",
+            "text": "Руководителя проекта назначает координатор департамента [t1].",
+            "clarify_options": [],
+            "missing_topic": "",
+            "citations": ["t1"],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    hits = [
+        _document_hit(
+            "t1", "d1", "Скоринг сделки в технических дирекциях", "1.1. Скоринг ведёт АМ."
+        ),
+        _document_hit("i1", "d2", "Проектная деятельность Дирекции ИБ", "2.1. РП назначает ОУП."),
+    ]
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Кто назначает руководителя проекта на этапе реализации?", hits, AnswerOptions()
+        )
+        assert ans.attrs["decision"] == "clarify"
+        assert ans.attrs["guard_tripped"] == "junction_guard"
+        assert ans.citations == ()
+        assert ans.refused is False
+        assert len(json.loads(ans.attrs["clarify_options"])) == 2
+        assert ans.text.endswith("?")
+    finally:
+        await plugin.aclose()
+
+    async def named_handler(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "decision": "answer",
+            "text": "РП назначает ОУП [i1].",
+            "clarify_options": [],
+            "missing_topic": "",
+            "citations": ["i1"],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(named_handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer("Кто назначает РП в Дирекции ИБ?", hits, AnswerOptions())
+        assert ans.attrs["decision"] == "answer"
+        assert "junction_guard" not in ans.attrs
     finally:
         await plugin.aclose()
