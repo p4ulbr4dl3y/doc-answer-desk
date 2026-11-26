@@ -1,4 +1,4 @@
-.PHONY: check deps lint doctor coverage test-parallel arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e ui-screens web-size web-size-baseline web-boundary
+.PHONY: check deps demo lint doctor coverage test-parallel arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e ui-screens web-size web-size-baseline web-boundary
 
 # ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
 BASE ?= main
@@ -9,6 +9,9 @@ UI := apps/web
 # import a plugin that the root project does not list as its own dependency.
 deps:
 	uv sync --all-packages --quiet
+
+demo: deps
+	bash labs/hackathon-ii-kuznitsa/demo.sh
 
 doctor:
 	uv run python scripts/doctor.py
