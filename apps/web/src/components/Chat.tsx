@@ -163,6 +163,13 @@ export function ChatMessages({
                     canEscalate={canEscalate && question.length > 0}
                     onEscalate={onAsk && question ? () => onAsk(question) : undefined}
                     onRetry={onAsk && question ? () => onAsk(question) : undefined}
+                    decision={message.decision ?? ''}
+                    clarifyOptions={message.clarify_options ?? []}
+                    onSelectOption={onAsk && index === messages.length - 1 ? onAsk : undefined}
+                    ticketId={message.ticket_id ?? ''}
+                    ticketNumber={message.ticket_number ?? ''}
+                    ticketEmailTo={message.ticket_email_to ?? ''}
+                    ticketEmailSubject={message.ticket_email_subject ?? ''}
                   />
                 </PanelErrorBoundary>
                 {feedback && message.question_seq != null && !message.attrs?.error ? (
@@ -259,6 +266,13 @@ export function LiveAnswer({
               canEscalate={canEscalate}
               onEscalate={onAsk ? () => onAsk(turn.query) : undefined}
               onRetry={retry}
+              decision={answer?.decision ?? ''}
+              clarifyOptions={answer?.clarify_options ?? []}
+              onSelectOption={onAsk}
+              ticketId={answer?.ticket_id ?? ''}
+              ticketNumber={answer?.ticket_number ?? ''}
+              ticketEmailTo={answer?.ticket_email_to ?? ''}
+              ticketEmailSubject={answer?.ticket_email_subject ?? ''}
             />
           </PanelErrorBoundary>
         ) : null}

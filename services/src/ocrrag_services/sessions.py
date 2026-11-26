@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Self
 import anyio
 from ocrrag_core import (
     Answer,
+    AnswerCompleted,
     ConfigError,
     OcrRagError,
     ProgressEvent,
@@ -62,6 +63,7 @@ from .journal import (
 from .naming import name_journal_citations
 from .policy import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_SEARCH_K
 from .principal import Principal
+from .quality_tickets import QualityTicketService, maybe_escalate_ticket
 from .service import PipelineService
 from .turn_endings import TurnReplay, last_ending, settle_turn, turn_replay
 from .turn_steps import TurnSteps
@@ -88,10 +90,16 @@ class ChatService:
         log: SessionStore,
         *,
         history_limit: int = 10,
+        quality_tickets: QualityTicketService | None = None,
     ) -> None:
         self._pipeline = pipeline
         self._log = log
         self._history_limit = history_limit
+        self._quality_tickets = quality_tickets
+
+    @property
+    def quality_tickets(self) -> QualityTicketService | None:
+        return self._quality_tickets
 
     @classmethod
     async def open(
@@ -102,9 +110,16 @@ class ChatService:
         log: SessionStore | None = None,
         registry: Registry | None = None,
         history_limit: int = 10,
+        quality_tickets: QualityTicketService | None = None,
     ) -> Self:
         pipeline = await PipelineService.open(spec_path, registry=registry)
-        return cls(pipeline, log or default_journal(sessions_root), history_limit=history_limit)
+        tickets = quality_tickets or QualityTicketService(Path(sessions_root) / "_quality_tickets")
+        return cls(
+            pipeline,
+            log or default_journal(sessions_root),
+            history_limit=history_limit,
+            quality_tickets=tickets,
+        )
 
     @classmethod
     def journal(cls, sessions_root: str | Path = DEFAULT_SESSIONS_ROOT) -> Self:
@@ -119,12 +134,19 @@ class ChatService:
         *,
         log: SessionStore | None = None,
         history_limit: int = 10,
+        quality_tickets: QualityTicketService | None = None,
     ) -> Self:
         """Build the chat use case on an already opened service, e.g. shared by HTTP routes.
 
         `log` replaces the filesystem default: an app that keeps sessions elsewhere injects it.
         """
-        return cls(pipeline, log or default_journal(sessions_root), history_limit=history_limit)
+        tickets = quality_tickets or QualityTicketService(Path(sessions_root) / "_quality_tickets")
+        return cls(
+            pipeline,
+            log or default_journal(sessions_root),
+            history_limit=history_limit,
+            quality_tickets=tickets,
+        )
 
     async def __aenter__(self) -> Self:
         return self
@@ -196,6 +218,8 @@ class ChatService:
             # Steps go to the journal as they happen: a follower on another node has no
             # watch to join, and the journal is the only edge both processes share.
             steps.report(event)
+            if isinstance(event, AnswerCompleted):
+                return
             if progress is not None:
                 progress(event)
 
@@ -228,6 +252,9 @@ class ChatService:
             raise
         try:
             await steps.finish()
+            answer = await maybe_escalate_ticket(
+                self._quality_tickets, principal, session_id, query, history, answer
+            )
             recorded = await self._log.append(
                 session_id,
                 AssistantMessage(
@@ -250,6 +277,8 @@ class ChatService:
             raise
         if on_recorded is not None:
             on_recorded(question.seq, recorded.seq)
+        if progress is not None:
+            progress(AnswerCompleted(answer=answer))
         return answer
 
     async def replay_turn(

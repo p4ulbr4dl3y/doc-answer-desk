@@ -25,6 +25,7 @@ SPA_ONLY = (
     "/chat",
     "/corpus",
     "/queue",
+    "/quality",
     "/assets/index.js",
     "/media",
     "/authors",

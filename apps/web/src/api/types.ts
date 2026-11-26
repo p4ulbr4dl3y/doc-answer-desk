@@ -96,3 +96,9 @@ export type PageLayoutBody = components['schemas']['PageLayoutRequest']
 
 export type FeedbackRequest = components['schemas']['FeedbackRequest']
 export type FeedbackRecord = components['schemas']['FeedbackRecord']
+
+export type QualityTicket = components['schemas']['QualityTicket']
+export type QualityTicketPage = components['schemas']['QualityTicketPage']
+export type QualityTicketCreateRequest = components['schemas']['QualityTicketCreateRequest']
+export type QualityTicketResolveRequest = components['schemas']['QualityTicketResolveRequest']
+export type TicketStatus = QualityTicket['status']

@@ -1,0 +1,244 @@
+"""Unit tests for `KuznitsaAnswerer`: 3-way verdicts, condenser, guards, and 0600 trace."""
+
+from __future__ import annotations
+
+import json
+import stat
+from pathlib import Path
+from typing import Any
+
+import httpx
+from ocrrag_core import AnswerOptions, Hit, PluginDeps, Turn
+from ocrrag_core.types import Chunk
+from ocrrag_plugin_answerer_kuznitsa import (
+    KuznitsaAnswerer,
+    KuznitsaSettings,
+    count_prior_clarifications,
+    parse_condense_queries,
+    parse_kuznitsa_verdict,
+)
+
+
+def make_hit(chunk_id: str, text: str, *, source: str = "Тех дирекция.docx") -> Hit:
+    return Hit(
+        chunk=Chunk(id=chunk_id, document_id="doc1", text=text, order=0, page_from=1, page_to=1),
+        score=0.85,
+        score_kind="cosine",
+        source=source,
+    )
+
+
+def test_parse_condense_and_verdict_helpers() -> None:
+    anchor, qs = parse_condense_queries(
+        '```json\n{"standalone_query": "Кто назначает РП в Дирекции ИБ", '
+        '"focus": "назначение РП Дирекция ИБ", "hyde": "РП назначает руководитель ПО"}\n```',
+        fallback="в ИБ",
+        max_queries=3,
+    )
+    assert anchor == "Кто назначает РП в Дирекции ИБ"
+    assert len(qs) == 3
+
+    verdict = parse_kuznitsa_verdict(
+        json.dumps(
+            {
+                "decision": "clarify",
+                "text": "Уточните, пожалуйста, дирекцию?",
+                "clarify_options": ["Техническая дирекция", "Дирекция ИБ", "Техническая дирекция"],
+                "missing_topic": "",
+            },
+            ensure_ascii=False,
+        )
+    )
+    assert verdict.decision == "clarify"
+    assert verdict.clarify_options == ("Техническая дирекция", "Дирекция ИБ")
+
+
+def test_count_prior_clarifications_stops_at_grounded_turn() -> None:
+    plugin_hit = make_hit("c1", "Пункт 1.1")
+    from ocrrag_lib_answer.citations import citation
+
+    history = (
+        Turn(role="user", text="Первый вопрос"),
+        Turn(role="assistant", text="Ответ [c1]", citations=(citation(plugin_hit),)),
+        Turn(role="user", text="А кто назначает РП?"),
+        Turn(role="assistant", text="Уточните дирекцию?"),
+        Turn(role="user", text="Дирекция ИБ"),
+        Turn(role="assistant", text="Уточните этап: пресейл или реализация?"),
+    )
+    assert count_prior_clarifications(history) == 2
+
+
+async def test_kuznitsa_clarify_decision_preserves_options_and_not_refused() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "decision": "clarify",
+            "text": "Уточните, пожалуйста, для какой дирекции требуется порядок назначения РП?",
+            "clarify_options": ["Техническая дирекция", "Дирекция ИБ", "ДБРЦТ"],
+            "missing_topic": "",
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Кто назначает РП?",
+            [
+                make_hit("c1", "В ТехД РП назначает руководитель ПО.", source="ТехД.docx"),
+                make_hit("c2", "В Дирекции ИБ РП назначает ОУП.", source="ИБ.docx"),
+            ],
+            AnswerOptions(),
+        )
+        assert ans.refused is False
+        assert ans.citations == ()
+        assert ans.attrs["decision"] == "clarify"
+        assert json.loads(ans.attrs["clarify_options"]) == [
+            "Техническая дирекция",
+            "Дирекция ИБ",
+            "ДБРЦТ",
+        ]
+    finally:
+        await plugin.aclose()
+
+
+async def test_kuznitsa_condenses_followup_and_answers_with_verified_citation(
+    tmp_path: Path,
+) -> None:
+    seen_queries: list[str] = []
+
+    async def search_many(queries, k=None, flt=None, *, anchor=None, exclude=()):
+        seen_queries.extend(queries)
+        return [
+            make_hit("ib2", "2.3. В Дирекции ИБ РП назначает Руководитель ОУП.", source="ИБ.docx")
+        ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body: dict[str, Any] = json.loads(request.content)
+        sys_msg = body["messages"][0]["content"]
+        if "самодостаточные поисковые запросы" in sys_msg:
+            cond = {
+                "standalone_query": "Кто назначает РП в Дирекции ИБ",
+                "focus": "назначение РП Дирекция ИБ ОУП",
+                "hyde": "В Дирекции ИБ руководителя проекта назначает ОУП",
+            }
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": json.dumps(cond)}, "finish_reason": "stop"}]
+                },
+            )
+        verdict = {
+            "decision": "answer",
+            "text": "В Дирекции ИБ руководителя проекта назначает Руководитель ОУП (п. 2.3) [ib2].",
+            "clarify_options": [],
+            "missing_topic": "",
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(verdict)}, "finish_reason": "stop"}]
+            },
+        )
+
+    trace_dir = tmp_path / "traces"
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(
+        KuznitsaSettings(base_url="http://test", model="m", trace_dir=str(trace_dir)),
+        PluginDeps(search_many=search_many),
+    )
+    try:
+        history = (
+            Turn(role="user", text="Кто назначает РП?"),
+            Turn(role="assistant", text="Уточните дирекцию?"),
+        )
+        ans = await plugin.answer("В Дирекции ИБ", [], AnswerOptions(history=history))
+        assert ans.refused is False
+        assert ans.attrs["decision"] == "answer"
+        assert [c.chunk_id for c in ans.citations] == ["ib2"]
+        assert "Кто назначает РП в Дирекции ИБ" in seen_queries
+        assert len(ans.steps) == 1
+
+        trace_file = trace_dir / "kuznitsa-traces.jsonl"
+        assert trace_file.is_file()
+        mode = stat.S_IMODE(trace_file.stat().st_mode)
+        assert mode == 0o600
+    finally:
+        await plugin.aclose()
+
+
+async def test_kuznitsa_loop_guard_forces_escalate_after_two_clarifications() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        # Stubborn model tries a 3rd clarification despite instructions
+        payload = {
+            "decision": "clarify",
+            "text": "А какой именно бюджет?",
+            "clarify_options": ["До 10 млн", "Свыше 10 млн"],
+            "missing_topic": "Порядок согласования",
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(
+        KuznitsaSettings(base_url="http://test", model="m", max_clarify_rounds=2),
+        PluginDeps(),
+    )
+    try:
+        history = (
+            Turn(role="user", text="Как согласовать?"),
+            Turn(role="assistant", text="Уточните дирекцию?"),
+            Turn(role="user", text="ДБРЦТ"),
+            Turn(role="assistant", text="Уточните этап?"),
+        )
+        ans = await plugin.answer(
+            "Реализация",
+            [make_hit("c1", "Пункт 5.1 ДБРЦТ")],
+            AnswerOptions(history=history),
+        )
+        assert ans.refused is True
+        assert ans.attrs["decision"] == "escalate"
+        assert ans.attrs["guard_tripped"] == "clarify_loop_guard"
+        assert "clarify_options" not in ans.attrs
+    finally:
+        await plugin.aclose()
+
+
+async def test_kuznitsa_ungrounded_answer_without_citations_forces_escalate() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        # Hallucinated answer without valid [chunk_id] citation
+        payload = {
+            "decision": "answer",
+            "text": "Отпуск оформляется за 14 дней в отделе кадров.",
+            "clarify_options": [],
+            "missing_topic": "",
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Как оформить отпуск?",
+            [make_hit("c1", "Пункт 1.1 про скоринг сделки.")],
+            AnswerOptions(),
+        )
+        assert ans.refused is True
+        assert ans.citations == ()
+        assert ans.attrs["decision"] == "escalate"
+        assert ans.attrs["guard_tripped"] == "ungrounded_guard"
+    finally:
+        await plugin.aclose()

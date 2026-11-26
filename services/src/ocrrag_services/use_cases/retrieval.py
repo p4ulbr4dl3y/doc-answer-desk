@@ -8,6 +8,7 @@ the index.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import anyio
@@ -52,7 +53,7 @@ async def _has_scan(service: PipelineService, document: Document) -> bool:
         if callable(path_for):
             try:
                 path = path_for(document.content_hash)
-                if await anyio.to_thread.run_sync(path.is_file):
+                if isinstance(path, Path) and await anyio.to_thread.run_sync(path.is_file):
                     return True
             except (ConfigError, OSError) as exc:
                 log.debug("blob path check failed for %s: %s", document.id, exc)

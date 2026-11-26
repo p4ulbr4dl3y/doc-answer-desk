@@ -133,6 +133,10 @@ export function AppLayout() {
   const search = pathname === '/search'
   const corpus = pathname === '/corpus' || pathname.startsWith('/corpus/')
   const queue = pathname === '/queue'
+  const quality = pathname === '/quality'
+  const canQuality = Boolean(
+    me.data?.scopes.includes('*') || me.data?.scopes.includes('feedback:read'),
+  )
   // The one page the phone's «Ещё» sheet leads to, so the tab can say it is where you are.
   const access = pathname.startsWith('/access')
   // A conversation ends in its composer, not in text, so the page's own bottom padding
@@ -262,6 +266,15 @@ export function AppLayout() {
                 </>
               ) : null}
             </Link>
+            {canQuality ? (
+              <Link
+                to="/quality"
+                className={navClass(quality)}
+                aria-current={quality ? 'page' : undefined}
+              >
+                Служба качества
+              </Link>
+            ) : null}
           </nav>
 
           <div className="ml-auto flex shrink-0 items-center gap-2 py-1.5">

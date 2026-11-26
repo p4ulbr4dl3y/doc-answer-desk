@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import PurePosixPath
 from typing import Final
 
 from ocrrag_core import Document, RawDoc, UnsupportedFormat, resolve_title
@@ -45,6 +46,17 @@ def is_office_or_text(media_type: str) -> bool:
         return False
     norm = media_type.split(";")[0].strip().lower()
     return norm in OFFICE_AND_TEXT_MEDIA_TYPES
+
+
+def _uri_filename_stem(uri: str) -> str:
+    """Extract human filename stem from a local/relative file URI, skipping opaque schemes."""
+    if not uri or uri.startswith(("upload:", "http://", "https://", "data:")):
+        return ""
+    name = PurePosixPath(uri.replace("\\", "/")).name
+    if "." not in name:
+        return ""
+    stem = PurePosixPath(name).stem.strip()
+    return stem if any(ch.isalpha() for ch in stem) else ""
 
 
 def extract_office_document(raw: RawDoc) -> Document:
@@ -95,6 +107,11 @@ def extract_office_document(raw: RawDoc) -> Document:
     if report.frontmatter_title:
         title = report.frontmatter_title
         title_source = "ocr"
+    else:
+        stem = _uri_filename_stem(raw.uri)
+        if stem and (not title or (title.lower() in stem.lower() and len(stem) > len(title))):
+            title = stem
+            title_source = "ocr"
 
     return Document(
         id=doc_id,

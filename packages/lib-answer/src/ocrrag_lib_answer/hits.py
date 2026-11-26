@@ -77,6 +77,12 @@ def _body_of(block: str) -> str:
     return block.partition("\n")[2].removesuffix(TRUNCATION_MARKER)
 
 
+def _sanitize_source(source: str) -> str:
+    """Render `hit.source` onto a single safe header token without structural characters."""
+    cleaned = " ".join(source.replace("\r", " ").replace("\n", " ").split())
+    return cleaned.replace("[", "(").replace("]", ")")[:200]
+
+
 def _format_hit(hit: Hit, *, max_chars: int, format_tables: bool) -> tuple[str, bool]:
     """One block, and whether its body was cut to fit `max_chars`.
 
@@ -87,9 +93,11 @@ def _format_hit(hit: Hit, *, max_chars: int, format_tables: bool) -> tuple[str, 
     raw = format_tables_for_prompt(hit.chunk.text) if format_tables else hit.chunk.text
     cut = cut_at_boundary(raw, max_chars)
     body = escape_structure(cut)
+    safe_src = _sanitize_source(hit.source) if hit.source else ""
+    src_part = f" source={safe_src}" if safe_src else ""
     block = (
         f"[{hit.chunk.id}] document={hit.chunk.document_id} "
-        f"pages={hit.chunk.page_from}-{hit.chunk.page_to}\n{body}"
+        f"pages={hit.chunk.page_from}-{hit.chunk.page_to}{src_part}\n{body}"
     )
     return block, cut != raw
 

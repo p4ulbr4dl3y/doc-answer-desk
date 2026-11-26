@@ -36,6 +36,7 @@ from ocrrag_services import (
     ChatService,
     Principal,
     TurnReplay,
+    maybe_escalate_ticket,
     present_answer,
     present_citation,
 )
@@ -160,6 +161,9 @@ async def ask(
             max_per_document=data.max_per_document,
             flt=flt,
             escalate=escalate,
+        )
+        answer = await maybe_escalate_ticket(
+            state.chat.quality_tickets, principal, None, data.query, (), answer
         )
     return AskResponse(
         namespace=state.service.namespace,

@@ -135,6 +135,8 @@ def _is_write(method: str, path: str) -> bool:
         return True
     if path.startswith("/documents/"):
         return True
+    if path.startswith("/quality-tickets/") and path.endswith("/resolve"):
+        return True
     return path.startswith("/jobs/") and path.endswith(("/cancel", "/retry"))
 
 

@@ -692,3 +692,14 @@ SHA-256 от UTF-8 идентификатора запроса; записи с�
 
 Исходный файл через `/v1/documents/{id}/raw` доступен только для PDF и растровых
 изображений; HTML и офисные документы не выдаются через этот маршрут.
+
+## Служба качества и пополнение базы знаний
+
+| метод | путь | scope | ответ |
+|---|---|---|---|
+| `GET` | `/v1/quality-tickets` | `feedback:read` | `{items[], open_count, resolved_count}` |
+| `POST` | `/v1/quality-tickets` | `ask` | `201 QualityTicket` (`№СК-0001`, превью письма и статус доставки `outbox` / `smtp`) |
+| `GET` | `/v1/quality-tickets/export-sft` | `feedback:read` | `application/x-ndjson` ChatML JSONL разрешённых обращений для SFT-дообучения |
+| `GET` | `/v1/quality-tickets/{ticket_id}` | `feedback:read` или инициатор с `ask` | `QualityTicket` (чужой тикет без `feedback:read` — `404`) |
+| `POST` | `/v1/quality-tickets/{ticket_id}/resolve` | `feedback:read` + `ingest` | `QualityTicket` со `status: "resolved"` и `ruling_document_id` нового документа в БЗ |
+

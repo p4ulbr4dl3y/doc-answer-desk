@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from pathlib import PurePosixPath
 
 from ocrrag_core.types import Document
 
@@ -25,6 +26,7 @@ class _Unit:
     parts: int = 1
     deduped_rows: int = 0
     standalone: bool = False
+    section: str = ""
 
     @property
     def is_table(self) -> bool:
@@ -187,8 +189,52 @@ def _split_unit(
     ]
 
 
+def _doc_context_title(doc: Document) -> str:
+    if doc.title and doc.title.strip():
+        return doc.title.strip()
+    src = (doc.source_name or doc.source or "").strip()
+    if src and not src.startswith(("upload:", "http://", "https://")):
+        return PurePosixPath(src.replace("\\", "/")).stem.strip()
+    return ""
+
+
+def _apply_context_prefix(
+    body: str,
+    group: Sequence[_Unit],
+    *,
+    doc_title: str,
+    counter: _Counter,
+    max_tokens: int,
+    max_chars: int,
+    attrs: dict[str, str],
+) -> str:
+    section = next((u.section for u in group if u.section), "")
+    if doc_title:
+        attrs["doc_title"] = doc_title
+    if section:
+        attrs["section"] = section
+    parts = [
+        p
+        for p in (
+            f"Документ: {doc_title}" if doc_title else "",
+            f"Раздел: {section}" if section else "",
+        )
+        if p
+    ]
+    if not parts:
+        return body
+    candidate = f"[{' | '.join(parts)}]\n{body}"
+    if (max_tokens <= 0 or counter.count(candidate) <= max_tokens) and (
+        max_chars <= 0 or len(candidate) <= max_chars
+    ):
+        return candidate
+    return body
+
+
 __all__ = [
     "_Unit",
+    "_apply_context_prefix",
+    "_doc_context_title",
     "_merge_short_groups",
     "_merge_short_tail",
     "_page_counts",

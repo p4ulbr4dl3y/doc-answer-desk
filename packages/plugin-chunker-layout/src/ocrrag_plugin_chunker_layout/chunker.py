@@ -22,6 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ._counter import _Counter, _counter_for
 from ._packing import (
+    _apply_context_prefix,
+    _doc_context_title,
     _merge_short_groups,
     _merge_short_tail,
     _page_counts,
@@ -92,6 +94,7 @@ class LayoutSettings(BaseModel):
     table_row_chunks: bool = False
     dehyphenate: bool = False
     max_chars: int = Field(default=0, ge=0)
+    prepend_context: bool = False
 
 
 class LayoutChunker:
@@ -121,10 +124,21 @@ class LayoutChunker:
     async def chunk(self, doc: Document, opts: ChunkOptions) -> list[Chunk]:
         max_tokens = max(1, opts.max_tokens)
         max_chars = self._settings.max_chars
-        units = self._units(doc, max_tokens, max_chars, respect_layout=opts.respect_layout)
+        doc_title = _doc_context_title(doc) if self._settings.prepend_context else ""
+        reserve_tokens = min(max_tokens // 3, 96) if self._settings.prepend_context else 0
+        pack_tokens = max(1, max_tokens - reserve_tokens)
+        pack_chars = (
+            max(1, max_chars - 200)
+            if (self._settings.prepend_context and max_chars > 200)
+            else max_chars
+        )
+        units = self._units(
+            doc, pack_tokens, pack_chars, respect_layout=opts.respect_layout, doc_title=doc_title
+        )
         if not units:
             return []
-        groups, short_overlap = self._pack(units, opts, max_chars)
+        pack_opts = opts.model_copy(update={"max_tokens": pack_tokens}) if reserve_tokens else opts
+        groups, short_overlap = self._pack(units, pack_opts, pack_chars)
         if short_overlap:
             logger.warning(
                 "layout: overlap is short of %d tokens at %d of %d chunk boundaries (document %s): "
@@ -138,17 +152,25 @@ class LayoutChunker:
         groups = _merge_short_groups(
             groups,
             opts.min_tokens,
-            max_tokens,
+            pack_tokens,
             self._counter,
-            max_chars=max_chars,
+            max_chars=pack_chars,
         )
         self._dedup_repeated_headers(groups)
-        return self._chunks(doc.id, groups)
+        return self._chunks(
+            doc.id, groups, doc_title=doc_title, max_tokens=max_tokens, max_chars=max_chars
+        )
 
     # --- internals ---------------------------------------------------------
 
     def _units(
-        self, doc: Document, max_tokens: int, max_chars: int = 0, *, respect_layout: bool = True
+        self,
+        doc: Document,
+        max_tokens: int,
+        max_chars: int = 0,
+        *,
+        respect_layout: bool = True,
+        doc_title: str = "",
     ) -> list[_Unit]:
         blocked = set(self._settings.drop_types)
         repeats = _page_counts(doc, blocked) if self._settings.drop_once_only else None
@@ -159,6 +181,7 @@ class LayoutChunker:
         )
         units: list[_Unit] = []
         last_table_header: tuple[int, str, int] | None = None  # (page, header_html, n_cols)
+        active_section = ""
 
         for page in doc.pages:
             blocks = page.blocks
@@ -187,6 +210,9 @@ class LayoutChunker:
                 if not text or self._drops(block, blocked, repeats):
                     continue
 
+                if kind == "title" and text.lower() != doc_title.lower():
+                    active_section = text
+
                 # Cross-page header carry-over for continuation tables
                 if kind == "table" or "<table" in text.lower():
                     text, last_table_header = self._handle_cross_page_table(
@@ -199,6 +225,7 @@ class LayoutChunker:
                     text=text,
                     tokens=self._counter.count(text),
                     kind=kind,
+                    section=active_section,
                 )
                 row_table = self._settings.table_row_chunks and (
                     kind == "table" or "<table" in text.lower()
@@ -365,7 +392,15 @@ class LayoutChunker:
                 )
                 baseline = header
 
-    def _chunks(self, document_id: str, groups: Sequence[Sequence[_Unit]]) -> list[Chunk]:
+    def _chunks(
+        self,
+        document_id: str,
+        groups: Sequence[Sequence[_Unit]],
+        *,
+        doc_title: str = "",
+        max_tokens: int = 0,
+        max_chars: int = 0,
+    ) -> list[Chunk]:
         chunks: list[Chunk] = []
         for order, group in enumerate(groups):
             labels = [
@@ -377,11 +412,22 @@ class LayoutChunker:
             deduped = sum(unit.deduped_rows for unit in group)
             if deduped:
                 attrs["deduped_header_rows"] = str(deduped)
+            body = "\n".join(unit.text for unit in group)
+            if self._settings.prepend_context:
+                body = _apply_context_prefix(
+                    body,
+                    group,
+                    doc_title=doc_title,
+                    counter=self._counter,
+                    max_tokens=max_tokens,
+                    max_chars=max_chars,
+                    attrs=attrs,
+                )
             chunks.append(
                 Chunk(
                     id=_chunk_id(document_id, order),
                     document_id=document_id,
-                    text="\n".join(unit.text for unit in group),
+                    text=body,
                     order=order,
                     page_from=min(unit.page for unit in group),
                     page_to=max(unit.page for unit in group),

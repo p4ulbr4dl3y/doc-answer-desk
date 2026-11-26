@@ -76,6 +76,35 @@ class CitationView(ServiceModel):
     highlight_terms: tuple[str, ...] = ()
 
 
+DecisionView = Literal["", "answer", "clarify", "escalate"]
+
+
+def _extract_kuznitsa_fields(
+    attrs: dict[str, str],
+) -> tuple[DecisionView, tuple[str, ...], str, str, str, str]:
+    raw_dec = attrs.get("decision", "")
+    decision: DecisionView = (
+        raw_dec if raw_dec in ("answer", "clarify", "escalate") else ""  # type: ignore[assignment]
+    )
+    options: tuple[str, ...] = ()
+    raw_opts = attrs.get("clarify_options", "")
+    if raw_opts:
+        try:
+            parsed = json.loads(raw_opts)
+            if isinstance(parsed, list):
+                options = tuple(str(x) for x in parsed if isinstance(x, str) and x.strip())
+        except ValueError:
+            options = ()
+    return (
+        decision,
+        options,
+        attrs.get("ticket_id", ""),
+        attrs.get("ticket_number", ""),
+        attrs.get("ticket_email_to", ""),
+        attrs.get("ticket_email_subject", ""),
+    )
+
+
 class AnswerView(ServiceModel):
     """Wire-facing answer with normalized prose, truncation flag, and enriched citations."""
 
@@ -89,6 +118,12 @@ class AnswerView(ServiceModel):
     attrs: dict[str, str] = Field(default_factory=dict)
     fragments_cut: bool = False
     truncated: bool = False
+    decision: DecisionView = ""
+    clarify_options: tuple[str, ...] = ()
+    ticket_id: str = ""
+    ticket_number: str = ""
+    ticket_email_to: str = ""
+    ticket_email_subject: str = ""
 
 
 class SessionMessage(ServiceModel):
@@ -108,6 +143,12 @@ class SessionMessage(ServiceModel):
     attrs: dict[str, str] = Field(default_factory=dict)
     fragments_cut: bool = False
     truncated: bool = False
+    decision: DecisionView = ""
+    clarify_options: tuple[str, ...] = ()
+    ticket_id: str = ""
+    ticket_number: str = ""
+    ticket_email_to: str = ""
+    ticket_email_subject: str = ""
 
 
 class SessionMessageView(ServiceModel):
@@ -127,6 +168,12 @@ class SessionMessageView(ServiceModel):
     attrs: dict[str, str] = Field(default_factory=dict)
     fragments_cut: bool = False
     truncated: bool = False
+    decision: DecisionView = ""
+    clarify_options: tuple[str, ...] = ()
+    ticket_id: str = ""
+    ticket_number: str = ""
+    ticket_email_to: str = ""
+    ticket_email_subject: str = ""
 
 
 def _across_dropped_citation(left: str, right: str) -> str:
@@ -221,6 +268,8 @@ def present_citation(citation: Citation, *, query: str = "") -> CitationView:
 
 def present_answer(answer: Answer, *, query: str = "") -> AnswerView:
     """Project `Answer` for wire/UI consumption without mutating `ocrrag_core.Answer`."""
+    attrs_dict = dict(answer.attrs)
+    decision, options, t_id, t_num, t_to, t_subj = _extract_kuznitsa_fields(attrs_dict)
     return AnswerView(
         text=answer.text,
         body=_resolve_body(answer.text, answer.body, answer.citations),
@@ -238,9 +287,15 @@ def present_answer(answer: Answer, *, query: str = "") -> AnswerView:
             for step in answer.steps
         ),
         escalation=answer.escalation,
-        attrs=dict(answer.attrs),
+        attrs=attrs_dict,
         fragments_cut=answer_fragments_cut(answer.text, answer.attrs),
         truncated=bool(getattr(answer, "truncated", False)),
+        decision=decision,
+        clarify_options=options,
+        ticket_id=t_id,
+        ticket_number=t_num,
+        ticket_email_to=t_to,
+        ticket_email_subject=t_subj,
     )
 
 
@@ -298,6 +353,7 @@ def to_message(
     steps: tuple[AgentStepView, ...] = (),
 ) -> SessionMessage:
     if isinstance(event, AssistantMessage):
+        decision, options, t_id, t_num, t_to, t_subj = _extract_kuznitsa_fields(dict(event.attrs))
         return SessionMessage(
             seq=event.seq,
             question_seq=_question_seq(event),
@@ -313,6 +369,12 @@ def to_message(
             attrs=event.attrs,
             fragments_cut=answer_fragments_cut(event.text, event.attrs),
             truncated=event.truncated,
+            decision=decision,
+            clarify_options=options,
+            ticket_id=t_id,
+            ticket_number=t_num,
+            ticket_email_to=t_to,
+            ticket_email_subject=t_subj,
         )
     return SessionMessage(
         seq=event.seq,
@@ -339,6 +401,12 @@ def present_message(message: SessionMessage) -> SessionMessageView:
         attrs=message.attrs,
         fragments_cut=message.fragments_cut,
         truncated=message.truncated,
+        decision=message.decision,
+        clarify_options=message.clarify_options,
+        ticket_id=message.ticket_id,
+        ticket_number=message.ticket_number,
+        ticket_email_to=message.ticket_email_to,
+        ticket_email_subject=message.ticket_email_subject,
     )
 
 

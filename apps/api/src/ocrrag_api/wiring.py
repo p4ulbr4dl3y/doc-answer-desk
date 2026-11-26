@@ -56,6 +56,13 @@ from .routes.pages import (
     recognize_region,
     reread_page,
 )
+from .routes.quality_tickets import (
+    create_quality_ticket,
+    export_quality_tickets_sft,
+    get_quality_ticket,
+    list_quality_tickets,
+    resolve_quality_ticket,
+)
 from .routes.search import search
 from .routes.sessions import (
     delete_recorded_session,
@@ -82,6 +89,11 @@ ROUTE_GROUPS: Final[tuple[RouteGroup, ...]] = (
             submit_error_report,
             list_error_reports,
             delete_error_report,
+            list_quality_tickets,
+            create_quality_ticket,
+            export_quality_tickets_sft,
+            get_quality_ticket,
+            resolve_quality_ticket,
         ),
         BEARER,
     ),

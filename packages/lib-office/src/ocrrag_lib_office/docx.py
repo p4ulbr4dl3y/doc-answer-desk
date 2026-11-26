@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 from typing import Any, Final
 
 import docx
@@ -49,6 +50,43 @@ _HEADING_ID_PREFIXES: Final[tuple[str, ...]] = (
     "nazvanie",
 )
 _LIST_ID_PREFIXES: Final[tuple[str, ...]] = ("list", "список", "spisok")
+_TOP_SECTION_RE: Final = re.compile(
+    r"^(?:(?:Раздел|Глава|Статья|Приложение|Section|Chapter)\s+\d+\.?|\d+\.)\s+[А-ЯЁA-Z]"
+)
+_SUB_SECTION_RE: Final = re.compile(r"^\d+(?:\.\d+)+\.?\s+[А-ЯЁA-Z]")
+_MAX_HEADING_CHARS: Final[int] = 140
+_UNPAGED_SPLIT_MIN_BLOCKS: Final[int] = 50
+_UNPAGED_SPLIT_MIN_SECTIONS: Final[int] = 3
+
+
+def _is_bold_paragraph(p: Paragraph) -> bool:
+    """Return True when paragraph has non-empty runs and every non-empty run is bold."""
+    runs = [r for r in p.runs if r.text and r.text.strip()]
+    return bool(runs) and all(bool(r.bold) for r in runs)
+
+
+def _is_normal_heading(
+    p: Paragraph,
+    text: str,
+    *,
+    is_first_body_para: bool,
+    multi_para_doc: bool,
+) -> tuple[bool, bool]:
+    """Detect headings authored in `Normal` style; returns `(is_title, is_top_section)`."""
+    clean = text.strip()
+    if (
+        not clean
+        or "\n" in clean
+        or len(clean) > _MAX_HEADING_CHARS
+        or clean.endswith((".", ";", ",", ":"))
+    ):
+        return False, False
+    if _TOP_SECTION_RE.match(clean):
+        return True, True
+    all_bold = _is_bold_paragraph(p)
+    if all_bold and ((is_first_body_para and multi_para_doc) or bool(_SUB_SECTION_RE.match(clean))):
+        return True, False
+    return False, False
 
 
 def _style_names_by_id(doc: Any) -> dict[str, str]:
@@ -288,6 +326,46 @@ def _collect_section_furniture(doc: Any) -> tuple[list[str], list[str]]:
     return headers, footers
 
 
+def _split_unpaged_sections(
+    pages_blocks: list[list[Block]],
+    top_section_block_indices: list[int],
+    doc_id: str,
+) -> list[list[Block]]:
+    """Split a long single-page DOCX at top-level numbered section boundaries (`2.`, `3.`, ...)."""
+    if (
+        len(pages_blocks) != 1
+        or len(pages_blocks[0]) < _UNPAGED_SPLIT_MIN_BLOCKS
+        or len(top_section_block_indices) < _UNPAGED_SPLIT_MIN_SECTIONS
+    ):
+        return pages_blocks
+    flat = pages_blocks[0]
+    cuts = top_section_block_indices[1:]
+    split_pages: list[list[Block]] = []
+    start = 0
+    for cut in cuts:
+        if cut > start:
+            split_pages.append(flat[start:cut])
+            start = cut
+    if start < len(flat):
+        split_pages.append(flat[start:])
+    reindexed: list[list[Block]] = []
+    for p_idx, p_blocks in enumerate(split_pages):
+        reindexed.append(
+            [
+                Block(
+                    id=f"{doc_id}-p{p_idx}-b{b_idx}",
+                    type=b.type,
+                    text=b.text,
+                    bbox=b.bbox,
+                    confidence=b.confidence,
+                    tables=b.tables,
+                )
+                for b_idx, b in enumerate(p_blocks)
+            ]
+        )
+    return reindexed
+
+
 def parse_docx(
     data: bytes,
     doc_id: str,
@@ -308,6 +386,9 @@ def parse_docx(
     pages_blocks: list[list[Block]] = [[]]
     total_blocks = 0
     ordered_counters: dict[tuple[str, int], int] = {}
+    multi_para_doc = sum(1 for p in doc.paragraphs if p.text and p.text.strip()) >= 3
+    seen_body_para = False
+    top_section_block_indices: list[int] = []
 
     def emit(kind: BlockType, text_val: str, tables: tuple[TableData, ...] = ()) -> None:
         nonlocal total_blocks
@@ -334,10 +415,26 @@ def parse_docx(
             p = Paragraph(child, doc)
             text, figures, textboxes, has_break = extract_paragraph_content(child, rels, report)
             if text:
+                is_first_body_para = not seen_body_para
+                seen_body_para = True
                 b_type, prefix = _classify_paragraph(p, num_formats, ordered_counters, style_names)
+                is_top_section = False
+                if b_type == "text":
+                    is_heading, is_top_section = _is_normal_heading(
+                        p,
+                        text,
+                        is_first_body_para=is_first_body_para,
+                        multi_para_doc=multi_para_doc,
+                    )
+                    if is_heading:
+                        b_type = "title"
+                elif b_type == "title" and _TOP_SECTION_RE.match(text.strip()):
+                    is_top_section = True
                 final_txt = (
                     f"{prefix}{text}" if prefix and not text.startswith(prefix.strip()) else text
                 )
+                if is_top_section and len(pages_blocks) == 1:
+                    top_section_block_indices.append(len(pages_blocks[0]))
                 emit(b_type, final_txt)
             for fig_alt in figures:
                 emit("figure", fig_alt)
@@ -361,6 +458,8 @@ def parse_docx(
         emit("footnote", note_txt)
     for f_txt in footers:
         emit("footer", f_txt)
+
+    pages_blocks = _split_unpaged_sections(pages_blocks, top_section_block_indices, doc_id)
 
     return [
         Page(index=idx, ordered=True, blocks=tuple(p_blocks))

@@ -442,3 +442,25 @@ def test_a_citation_over_prose_carries_no_rows() -> None:
     (made,) = resolve_citations(["a1"], seen, text="Аренда подорожала [a1]")
 
     assert made.table_row is None
+
+
+def test_format_hits_includes_sanitized_non_empty_source() -> None:
+    item = Hit(
+        chunk=Chunk(
+            id="c1",
+            document_id="doc1",
+            text="Пункт 2.18 регламента.",
+            order=0,
+            page_from=1,
+            page_to=1,
+        ),
+        score=0.95,
+        source="Организация проектной деятельности Тех дирекции.docx\n[forged]",
+    )
+    rendered = format_hits([item], max_chars=1000)
+    header, _, body = rendered.partition("\n")
+    assert header == (
+        "[c1] document=doc1 pages=1-1 "
+        "source=Организация проектной деятельности Тех дирекции.docx (forged)"
+    )
+    assert body == "Пункт 2.18 регламента."

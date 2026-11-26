@@ -10,6 +10,7 @@ import { rowNumbers, sourceGroups, sourceName, sourcePage } from '@/lib/sourceVi
 
 import { AnswerText } from './AnswerText'
 import { CopyButton } from './CopyButton'
+import { ClarifyOptionsBar, EscalationTicketCard } from './QualityChatExtras'
 import { Refusal } from './Refusal'
 
 /** What a citation can say about its document without fetching the document itself. */
@@ -134,6 +135,13 @@ export function Answer({
   canEscalate = false,
   onEscalate,
   onRetry,
+  decision = '',
+  clarifyOptions = [],
+  onSelectOption,
+  ticketId = '',
+  ticketNumber = '',
+  ticketEmailTo = '',
+  ticketEmailSubject = '',
 }: {
   /** Streaming plain prose before the server-laid-out `body` arrives. */
   text: string
@@ -157,6 +165,13 @@ export function Answer({
   onEscalate?: () => void
   /** Ask the same question again: the exit from a deep pass that did not finish. */
   onRetry?: () => void
+  decision?: '' | 'answer' | 'clarify' | 'escalate'
+  clarifyOptions?: readonly string[]
+  onSelectOption?: (option: string) => void
+  ticketId?: string
+  ticketNumber?: string
+  ticketEmailTo?: string
+  ticketEmailSubject?: string
 }) {
   const safeCitations = useMemo(() => citations ?? [], [citations])
   const parsed = useMemo(
@@ -199,7 +214,15 @@ export function Answer({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {/* The heading carries the state, so a refusal is never read as an answer that
             happens to be short. */}
-        <h2 className="rule-label shrink-0">{refused ? 'Ответа нет' : 'Ответ'}</h2>
+        <h2 className="rule-label shrink-0">
+          {decision === 'clarify'
+            ? 'Уточнение'
+            : ticketNumber
+              ? 'Эскалация в Службу качества'
+              : refused
+                ? 'Ответа нет'
+                : 'Ответ'}
+        </h2>
         {deep ? (
           <span className="numeric font-mono text-caption text-ink-faint">
             {deepSearchLabel(deep.seconds)}
@@ -235,6 +258,19 @@ export function Answer({
 
         {!refused && parsed.body.length > 0 ? (
           <AnswerText pieces={parsed.body} onCite={open} />
+        ) : null}
+
+        {clarifyOptions.length > 0 ? (
+          <ClarifyOptionsBar options={clarifyOptions} onSelectOption={onSelectOption} />
+        ) : null}
+
+        {ticketNumber ? (
+          <EscalationTicketCard
+            ticketId={ticketId}
+            ticketNumber={ticketNumber}
+            ticketEmailTo={ticketEmailTo}
+            ticketEmailSubject={ticketEmailSubject}
+          />
         ) : null}
 
         {cut ? (

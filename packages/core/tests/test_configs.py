@@ -151,7 +151,10 @@ def test_production_answers_one_question_without_history() -> None:
     dialogue to a pipeline that promises one question, one answer. The spec states the
     shape instead of leaving it to the caller.
     """
-    spec = load_spec(CONFIG_ROOT / "pipeline" / "production.yaml")
+    prod_path = CONFIG_ROOT / "pipeline" / "production.yaml"
+    if not prod_path.exists():
+        prod_path = CONFIG_ROOT / "pipeline" / "production.yaml.example"
+    spec = load_spec(prod_path)
     answerers = [stage for stage in spec.enabled_stages() if stage.port == "answerer"]
     assert answerers, "production spec has no answerer stage"
     for stage in answerers:

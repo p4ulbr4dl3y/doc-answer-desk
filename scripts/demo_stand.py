@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Self-contained live demo stand for Hackathon «ИИкузница» — Softline Quality Service.
+
+Starts the Litestar API (`127.0.0.1:8000`) wired with the 4 Softline `.docx` regulations,
+`KuznitsaAnswerer` (`answer | clarify | escalate`), and `QualityTicketService`, ingests
+the corpus automatically on startup, and seeds realistic escalations so `/` and `/quality`
+are immediately ready for live demonstration.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import sys
+import time
+from pathlib import Path
+from threading import Thread
+from typing import Any
+
+import httpx
+import uvicorn
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LAB_DIR = REPO_ROOT / "labs" / "hackathon-ii-kuznitsa"
+if str(LAB_DIR) not in sys.path:
+    sys.path.insert(0, str(LAB_DIR))
+
+
+def _load_app_factory() -> Any:
+    spec = importlib.util.spec_from_file_location("app_factory", LAB_DIR / "app_factory.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Failed to load app_factory.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _seed_corpus_and_demo_scenarios(api_base: str) -> None:
+    """Wait for API readiness, ingest the 4 `.docx` regulations, and seed demo sessions."""
+    with httpx.Client(base_url=api_base, timeout=30.0) as client:
+        for _ in range(100):
+            try:
+                if client.get("/v1/healthz").status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.1)
+
+        docs = client.get("/v1/documents?limit=50").json().get("documents", [])
+        if not docs:
+            print("[demo_stand] Ingesting 4 Softline .docx regulations...")
+            resp = client.post("/v1/ingest")
+            resp.raise_for_status()
+            job_id = resp.json()["job_id"]
+            for _ in range(300):
+                job = client.get(f"/v1/jobs/{job_id}").json()
+                if job["state"] in {"done", "failed"}:
+                    break
+                time.sleep(0.05)
+            docs = client.get("/v1/documents?limit=50").json().get("documents", [])
+            print(f"[demo_stand] Indexed {len(docs)} documents.")
+
+        tickets = client.get("/v1/quality-tickets").json().get("items", [])
+        if tickets:
+            return
+
+        # 1. Seed a sample 2-turn clarifying dialogue on cross-regulation variability.
+        client.post(
+            "/v1/ask",
+            json={
+                "query": "Кто назначает руководителя проекта на этапе реализации?",
+                "session": "demo-clarify-ib",
+            },
+        )
+        client.post(
+            "/v1/ask",
+            json={
+                "query": "Проектная деятельность Дирекции ИБ",
+                "session": "demo-clarify-ib",
+            },
+        )
+
+        # 2. Seed two open escalations into Quality Service (`№СК-0001`, `№СК-0002`).
+        client.post(
+            "/v1/ask",
+            json={
+                "query": (
+                    "Каков регламентный срок согласования нестандартного SLA "
+                    "внешнего облачного провайдера?"
+                ),
+                "session": "demo-escalate-sla",
+            },
+        )
+        client.post(
+            "/v1/ask",
+            json={
+                "query": (
+                    "Каков максимальный размер суточных при зарубежной командировке "
+                    "архитектора проекта в ОАЭ?"
+                ),
+                "session": "demo-escalate-travel",
+            },
+        )
+
+        # 3. Seed one escalated + resolved ruling (`№СК-0003`) to showcase live KB replenishment.
+        esc3 = client.post(
+            "/v1/ask",
+            json={
+                "query": (
+                    "Как согласуется использование open-source компонентов "
+                    "с лицензией AGPLv3 в проектах?"
+                ),
+                "session": "demo-replenished-agpl",
+            },
+        ).json()["answer"]
+        if esc3.get("ticket_id"):
+            client.post(
+                f"/v1/quality-tickets/{esc3['ticket_id']}/resolve",
+                json={
+                    "specialist_answer": (
+                        "Применение компонентов с копилефт-лицензией AGPLv3 допускается "
+                        "только после письменного одобрения Архитектурного комитета и "
+                        "патентно-правовой группы в срок до 5 рабочих дней."
+                    ),
+                    "regulation_document_id": "be8a863862767683",
+                    "regulation_title": (
+                        "Проектная деятельность ДБРЦТ (Департамента бизнес-решений "
+                        "и цифровой трансформации)"
+                    ),
+                    "section_ref": "Раздел 13, п. 13.8",
+                },
+            )
+        print("[demo_stand] Seeded demo dialogues, open escalations, and published KB ruling.")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run Softline Quality Service API demo server.")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--state-dir",
+        type=Path,
+        default=Path("/tmp/ocrrag-kuznitsa-demo"),
+    )
+    parser.add_argument("--llm-url", default=None)
+    parser.add_argument("--llm-model", default="Qwen/Qwen3-8B")
+    parser.add_argument("--no-seed", action="store_true")
+    args = parser.parse_args()
+
+    app = _load_app_factory().build_kuznitsa_app(
+        args.state_dir,
+        variant="kuznitsa_v2",
+        llm_url=args.llm_url,
+        llm_model=args.llm_model,
+        host=args.host,
+    )
+
+    if not args.no_seed:
+        seeder = Thread(
+            target=_seed_corpus_and_demo_scenarios,
+            args=(f"http://127.0.0.1:{args.port}",),
+            daemon=True,
+        )
+        seeder.start()
+
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

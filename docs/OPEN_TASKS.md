@@ -17,7 +17,7 @@
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (49)
+## review (54)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -28,6 +28,11 @@
 | [e1-evidence-first](tasks/e1-evidence-first.md) | arena |
 | [h1-routing-thresholds](tasks/h1-routing-thresholds.md) | arena |
 | [k1-quality-knobs](tasks/k1-quality-knobs.md) | arena |
+| [kuz1-docx-structure](tasks/kuz1-docx-structure.md) | arena |
+| [kuz2-dialog-answerer](tasks/kuz2-dialog-answerer.md) | arena |
+| [kuz3-quality-loop](tasks/kuz3-quality-loop.md) | arena |
+| [kuz4-web-quality-desk](tasks/kuz4-web-quality-desk.md) | arena |
+| [kuz5-eval-and-demo](tasks/kuz5-eval-and-demo.md) | arena |
 | [labs-mlx-servers](tasks/labs-mlx-servers.md) | session-mlx |
 | [ocr-completeness](tasks/ocr-completeness.md) | arena |
 | [ocr-confidence-signals](tasks/ocr-confidence-signals.md) | arena |

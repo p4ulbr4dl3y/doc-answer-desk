@@ -1,0 +1,192 @@
+"""3-way verdict parser, clarification loop counter, and private 0600 trace writer."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final, Literal
+
+import anyio
+from ocrrag_core import Turn
+from ocrrag_lib_answer import parse_verdict
+from ocrrag_lib_fsutil import ensure_private_dir, open_private
+
+DecisionKind = Literal["answer", "clarify", "escalate"]
+
+ESCALATE_FALLBACK: Final[str] = (
+    "В базе корпоративных регламентов недостаточно сведений для точного ответа на этот вопрос. "
+    "Обращение передаётся специалистам Службы качества."
+)
+CLARIFY_FALLBACK: Final[str] = (
+    "Уточните, пожалуйста, к какой дирекции или этапу проекта относится ваш вопрос?"
+)
+_MAX_OPTIONS: Final[int] = 4
+_MAX_OPTION_CHARS: Final[int] = 120
+_MAX_TOPIC_CHARS: Final[int] = 140
+
+
+@dataclass(frozen=True, slots=True)
+class KuznitsaVerdict:
+    """Parsed 3-way corporate QA decision."""
+
+    decision: DecisionKind
+    text: str
+    clarify_options: tuple[str, ...] = ()
+    missing_topic: str = ""
+
+
+def _strip_thinking_and_fence(raw: str) -> str:
+    cleaned = re.sub(r"<think\b.*?</think>", "", raw, flags=re.DOTALL)
+    cleaned = re.sub(r"</?think\b[^>]*>", "", cleaned).strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[-1]
+        if cleaned.rstrip().endswith("```"):
+            cleaned = cleaned.rstrip()[:-3]
+    return cleaned.strip()
+
+
+def _extract_json_dict(raw: str) -> dict[str, Any] | None:
+    cleaned = _strip_thinking_and_fence(raw)
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        parsed = json.loads(cleaned[start : end + 1])
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _clean_options(raw_options: Any) -> tuple[str, ...]:
+    if not isinstance(raw_options, list):
+        return ()
+    seen: list[str] = []
+    for item in raw_options:
+        if not isinstance(item, str):
+            continue
+        norm = " ".join(item.split()).strip(" -•;\t")[:_MAX_OPTION_CHARS]
+        if norm and norm not in seen:
+            seen.append(norm)
+        if len(seen) >= _MAX_OPTIONS:
+            break
+    return tuple(seen)
+
+
+def parse_condense_queries(raw: str, *, fallback: str, max_queries: int) -> tuple[str, list[str]]:
+    """Return `(anchor_query, deduplicated_queries)` from condenser JSON reply."""
+    clean_fallback = " ".join(fallback.split()) or fallback
+    data = _extract_json_dict(raw)
+    if data is None:
+        return clean_fallback, [clean_fallback]
+
+    standalone_raw = data.get("standalone_query")
+    anchor = (
+        " ".join(standalone_raw.split())
+        if isinstance(standalone_raw, str) and standalone_raw.strip()
+        else clean_fallback
+    )
+
+    candidates: list[str] = []
+    for key in ("standalone_query", "focus", "hyde"):
+        val = data.get(key)
+        if isinstance(val, str) and val.strip():
+            candidates.append(" ".join(val.split()))
+    extra = data.get("queries")
+    if isinstance(extra, list):
+        for item in extra:
+            if isinstance(item, str) and item.strip():
+                candidates.append(" ".join(item.split()))
+
+    deduped: list[str] = []
+    for q in candidates:
+        if q and q not in deduped:
+            deduped.append(q)
+        if len(deduped) >= max_queries:
+            break
+    if not deduped:
+        deduped.append(anchor)
+    return anchor, deduped
+
+
+def parse_kuznitsa_verdict(raw: str) -> KuznitsaVerdict:
+    """Parse 3-way JSON verdict, falling back cleanly to 2-way JSON or plain text prefixes."""
+    data = _extract_json_dict(raw)
+    if data is not None and isinstance(data.get("decision"), str):
+        dec_raw = data["decision"].strip().lower()
+        text_val = str(data.get("text") or "").strip()
+        options = _clean_options(data.get("clarify_options"))
+        topic = " ".join(str(data.get("missing_topic") or "").split())[:_MAX_TOPIC_CHARS]
+        if dec_raw == "clarify":
+            return KuznitsaVerdict(
+                decision="clarify",
+                text=text_val or CLARIFY_FALLBACK,
+                clarify_options=options,
+            )
+        if dec_raw == "escalate":
+            return KuznitsaVerdict(
+                decision="escalate",
+                text=text_val or ESCALATE_FALLBACK,
+                missing_topic=topic,
+            )
+        if dec_raw == "answer":
+            return KuznitsaVerdict(decision="answer", text=text_val)
+
+    legacy = parse_verdict(raw)
+    if legacy is not None:
+        text_val, is_refused = legacy
+        return KuznitsaVerdict(
+            decision="escalate" if is_refused else "answer",
+            text=text_val.strip() or (ESCALATE_FALLBACK if is_refused else ""),
+        )
+
+    cleaned = _strip_thinking_and_fence(raw)
+    upper = cleaned.upper()
+    if upper.startswith(("ОТКАЗ:", "ОТКАЗ：", "ЭСКАЛАЦИЯ:")):
+        body = cleaned.partition(":")[2].strip() or cleaned
+        return KuznitsaVerdict(decision="escalate", text=body)
+    if upper.startswith(("УТОЧНЕНИЕ:", "УТОЧНИТЕ:")):
+        body = cleaned.partition(":")[2].strip() or CLARIFY_FALLBACK
+        return KuznitsaVerdict(decision="clarify", text=body)
+    return KuznitsaVerdict(decision="answer", text=cleaned)
+
+
+def count_prior_clarifications(history: Sequence[Turn]) -> int:
+    """Count consecutive trailing assistant clarification turns (ungrounded question turns)."""
+    rounds = 0
+    for turn in reversed(history):
+        if turn.role != "assistant":
+            continue
+        txt = turn.text.strip()
+        lower = txt.lower()
+        is_escalation_msg = "обращение" in lower and "служб" in lower and "качеств" in lower
+        is_clarification = (
+            not turn.citations
+            and not is_escalation_msg
+            and ("?" in txt or lower.startswith("уточните"))
+        )
+        if is_clarification:
+            rounds += 1
+        else:
+            break
+    return rounds
+
+
+def _write_trace_sync(trace_dir: str, payload: Mapping[str, Any]) -> None:
+    root = Path(trace_dir)
+    ensure_private_dir(root)
+    target = root / "kuznitsa-traces.jsonl"
+    line = json.dumps(dict(payload), ensure_ascii=False) + "\n"
+    with open_private(target, "a") as handle:
+        handle.write(line)
+
+
+async def append_private_trace(trace_dir: str, payload: Mapping[str, Any]) -> None:
+    """Append one JSONL record to `kuznitsa-traces.jsonl` with `0700`/`0600` permissions."""
+    if not trace_dir.strip():
+        return
+    stamped = {"timestamp": datetime.now(UTC).isoformat(), **payload}
+    await anyio.to_thread.run_sync(_write_trace_sync, trace_dir, stamped)

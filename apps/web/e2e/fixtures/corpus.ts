@@ -487,6 +487,12 @@ function question(seq: number, when: string, textBody: string): SessionMessage {
     escalation: null,
     fragments_cut: false,
     truncated: false,
+    decision: '',
+    clarify_options: [],
+    ticket_id: '',
+    ticket_number: '',
+    ticket_email_to: '',
+    ticket_email_subject: '',
   }
 }
 
@@ -497,7 +503,18 @@ function answer(
   citations: Citation[],
   extra: Partial<SessionMessage> = {},
 ): SessionMessage {
-  const { body = [], fragments_cut = false, truncated = false, ...rest } = extra
+  const {
+    body = [],
+    fragments_cut = false,
+    truncated = false,
+    decision = '',
+    clarify_options = [],
+    ticket_id = '',
+    ticket_number = '',
+    ticket_email_to = '',
+    ticket_email_subject = '',
+    ...rest
+  } = extra
   return {
     seq,
     role: 'assistant',
@@ -511,6 +528,12 @@ function answer(
     escalation: null,
     fragments_cut,
     truncated,
+    decision,
+    clarify_options,
+    ticket_id,
+    ticket_number,
+    ticket_email_to,
+    ticket_email_subject,
     ...rest,
   }
 }

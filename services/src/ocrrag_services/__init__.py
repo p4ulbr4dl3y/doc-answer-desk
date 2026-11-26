@@ -41,6 +41,17 @@ from .models import PageImage, ServiceModel, SourceBytes
 from .page_views import OutlineEntry, PageReading
 from .policy import CorpusSort
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
+from .quality_tickets import (
+    QualityTicket,
+    QualityTicketCreateRequest,
+    QualityTicketNotFound,
+    QualityTicketPage,
+    QualityTicketResolveRequest,
+    QualityTicketService,
+    TicketStatus,
+    TicketTurnView,
+    maybe_escalate_ticket,
+)
 from .search_views import DocumentFindMatch, DocumentFindResult, SearchHit, TableRowView, TextSpan
 from .service import (
     DEFAULT_PAGE_MAX_SIDE,
@@ -193,6 +204,12 @@ __all__ = [
     "PipelineInfo",
     "PipelineService",
     "Principal",
+    "QualityTicket",
+    "QualityTicketCreateRequest",
+    "QualityTicketNotFound",
+    "QualityTicketPage",
+    "QualityTicketResolveRequest",
+    "QualityTicketService",
     "RegionReport",
     "ReindexReport",
     "RereadPageReport",
@@ -218,6 +235,8 @@ __all__ = [
     "TableRowView",
     "TableView",
     "TextSpan",
+    "TicketStatus",
+    "TicketTurnView",
     "TurnReplay",
     "Unauthenticated",
     "UploadStore",
@@ -225,6 +244,7 @@ __all__ = [
     "delete_session",
     "expand_paths",
     "list_sessions",
+    "maybe_escalate_ticket",
     "media_type_for",
     "page_sessions",
     "parse_attr_pair",

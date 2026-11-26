@@ -257,3 +257,38 @@ def test_docx_section_break_splits_pages() -> None:
     assert len(pages) == 2
     assert pages[0].blocks[0].text == "Первая секция."
     assert pages[1].blocks[0].text == "Вторая секция."
+
+
+def test_docx_normal_style_headings_and_filename_stem_enrichment() -> None:
+    doc = docx.Document()
+    p0 = doc.add_paragraph()
+    p0.add_run("Организация проектной деятельности").bold = True
+
+    for sec_idx in (1, 2, 3):
+        ps = doc.add_paragraph()
+        ps.add_run(f"{sec_idx}. Раздел номер {sec_idx}").bold = sec_idx != 2
+        if sec_idx == 3:
+            psub = doc.add_paragraph()
+            psub.add_run("3.1. Внутренняя приемка работ").bold = True
+        for clause in range(1, 20):
+            doc.add_paragraph(f"{sec_idx}.{clause + 1}. Обычный пункт регламента в конце точка.")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    raw = RawDoc(
+        uri="Организация проектной деятельности Тех дирекции.docx",
+        data=buf.getvalue(),
+        media_type=DOCX_MEDIA_TYPE,
+    )
+    ir = extract_office_document(raw)
+    assert ir.title == "Организация проектной деятельности Тех дирекции"
+    assert ir.heading == "Организация проектной деятельности"
+    # Long single-page regulation splits cleanly across top-level numbered sections (1, 2, 3)
+    assert len(ir.pages) == 3
+    all_titles = [b.text for p in ir.pages for b in p.blocks if b.type == "title"]
+    assert "Организация проектной деятельности" in all_titles
+    assert "1. Раздел номер 1" in all_titles
+    assert "2. Раздел номер 2" in all_titles
+    assert "3. Раздел номер 3" in all_titles
+    assert "3.1. Внутренняя приемка работ" in all_titles
+    assert all(not t.endswith(".") for t in all_titles)

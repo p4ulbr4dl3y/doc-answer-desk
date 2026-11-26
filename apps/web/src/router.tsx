@@ -32,6 +32,10 @@ const SearchScreen = lazyRouteComponent(() => import('@/routes/SearchScreen'), '
 const CorpusScreen = lazyRouteComponent(() => import('@/routes/CorpusScreen'), 'CorpusScreen')
 const DocumentScreen = lazyRouteComponent(() => import('@/routes/DocumentScreen'), 'DocumentScreen')
 const QueueScreen = lazyRouteComponent(() => import('@/routes/QueueScreen'), 'QueueScreen')
+const QualityDeskScreen = lazyRouteComponent(
+  () => import('@/routes/QualityDeskScreen'),
+  'QualityDeskScreen',
+)
 const AccessScreen = lazyRouteComponent(() => import('@/routes/AccessScreen'), 'AccessScreen')
 
 function NotFound() {
@@ -107,6 +111,12 @@ const queueRoute = createRoute({
   component: QueueScreen,
 })
 
+const qualityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/quality',
+  component: QualityDeskScreen,
+})
+
 const accessRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/access',
@@ -120,6 +130,7 @@ export const routeTree = rootRoute.addChildren([
   corpusRoute,
   documentRoute,
   queueRoute,
+  qualityRoute,
   accessRoute,
 ])
 
