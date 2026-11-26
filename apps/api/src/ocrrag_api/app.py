@@ -42,6 +42,7 @@ from ocrrag_services import (
     Principal,
     SessionNotFound,
     SourceGone,
+    TicketAlreadyResolved,
     Unauthenticated,
     default_layouts_path,
 )
@@ -101,6 +102,7 @@ from .routes.errors import (
     _ocrrag_error,
     _session_not_found,
     _source_gone,
+    _ticket_already_resolved,
     _unauthorized,
     _validation_error,
 )
@@ -262,6 +264,7 @@ def create_app(
                 KeyConflict: _key_conflict,
                 KeyInvalid: _key_invalid,
                 LayoutConflict: _layout_conflict,
+                TicketAlreadyResolved: _ticket_already_resolved,
                 LayoutNotFound: _layout_not_found,
                 LayoutInvalid: _layout_invalid,
             },

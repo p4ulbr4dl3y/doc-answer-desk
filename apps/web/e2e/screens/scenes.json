@@ -152,6 +152,31 @@
       "theme": "dark"
     },
     {
+      "name": "quality-390",
+      "title": "Служба качества, телефон",
+      "route": "/quality",
+      "viewport": 390
+    },
+    {
+      "name": "quality-1024",
+      "title": "Служба качества, планшет",
+      "route": "/quality",
+      "viewport": 1024
+    },
+    {
+      "name": "quality-1440",
+      "title": "Служба качества",
+      "route": "/quality",
+      "viewport": 1440
+    },
+    {
+      "name": "quality-dark-1440",
+      "title": "Служба качества, ночь",
+      "route": "/quality",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
       "name": "access-1440",
       "title": "Ключи доступа",
       "route": "/access",

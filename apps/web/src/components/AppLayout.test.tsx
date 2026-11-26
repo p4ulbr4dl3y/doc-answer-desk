@@ -14,6 +14,8 @@ const hooks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/queries', () => ({
+  can: (me: { scopes: string[] } | undefined, scope: string) =>
+    Boolean(me?.scopes.some((value) => value === '*' || value === scope)),
   useMe: hooks.useMe,
   useJobs: hooks.useJobs,
 }))

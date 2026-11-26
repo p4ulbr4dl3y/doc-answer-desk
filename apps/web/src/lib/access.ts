@@ -47,7 +47,13 @@ const SCOPE_WORDS: Record<string, Omit<ScopeChoice, 'value'>> = {
   ingest: { label: 'Загрузка', detail: 'Добавлять документы и запускать обработку' },
   'sessions:read': { label: 'История', detail: 'Читать свои диалоги' },
   'sessions:write': { label: 'Правка диалогов', detail: 'Переименовывать и удалять свои диалоги' },
-  'feedback:read': { label: 'Отзывы', detail: 'Читать отправленные отзывы и их контекст' },
+  // One right, two readers: the quality desk and the review queue share it because both
+  // are "a specialist reads what a person said". The word names the desk, because that is
+  // the screen a key is made for; "Отзывы" alone described a screen nobody was opening.
+  'feedback:read': {
+    label: 'Служба качества',
+    detail: 'Читать отзывы и обращения, публиковать разъяснения (с правом загрузки)',
+  },
   'keys:admin': {
     label: 'Управление ключами',
     detail: 'Выдавать, менять и отзывать ключи',

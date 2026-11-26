@@ -701,5 +701,10 @@ SHA-256 от UTF-8 идентификатора запроса; записи с�
 | `POST` | `/v1/quality-tickets` | `ask` | `201 QualityTicket` (`№СК-0001`, превью письма и статус доставки `outbox` / `smtp`) |
 | `GET` | `/v1/quality-tickets/export-sft` | `feedback:read` | `application/x-ndjson` ChatML JSONL разрешённых обращений для SFT-дообучения |
 | `GET` | `/v1/quality-tickets/{ticket_id}` | `feedback:read` или инициатор с `ask` | `QualityTicket` (чужой тикет без `feedback:read` — `404`) |
-| `POST` | `/v1/quality-tickets/{ticket_id}/resolve` | `feedback:read` + `ingest` | `QualityTicket` со `status: "resolved"` и `ruling_document_id` нового документа в БЗ |
+| `POST` | `/v1/quality-tickets/{ticket_id}/resolve` | `feedback:read` + `ingest` | `QualityTicket` со `status: "resolved"` и `ruling_document_id` нового документа в БЗ; повтор по уже опубликованному — `409 TicketAlreadyResolved` |
+
+Номер обращения выдаётся один раз и не переиспользуется: следующий — на единицу больше
+наибольшего выданного, а не «длина списка плюс один». Хранилище, которое не удаётся
+прочитать, отвечает `503 StoreUnavailable`, а не пустым списком — иначе следующее обращение
+получило бы занятый номер, а первая же запись затёрла бы нечитаемый архив.
 

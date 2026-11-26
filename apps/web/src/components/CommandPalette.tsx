@@ -2,7 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 
-import { useDocumentSearch, useDocuments, useSessions } from '@/api/queries'
+import { can, useDocumentSearch, useDocuments, useMe, useSessions } from '@/api/queries'
 import type { DocumentInfo, SessionInfo } from '@/api/types'
 import { chord } from '@/lib/keys'
 import { OPTION_BASE, optionTone, revealOption } from '@/lib/listbox'
@@ -93,6 +93,9 @@ export function CommandPalette() {
       case '/queue':
         void navigate({ to: '/queue' })
         break
+      case '/quality':
+        void navigate({ to: '/quality' })
+        break
       case '/corpus/$documentId':
         void navigate({
           to: '/corpus/$documentId',
@@ -109,6 +112,9 @@ export function CommandPalette() {
   }
 
   const documents = useDocuments(undefined, 200, open)
+  // The desk is listed for a key that may open it; `me` is already cached by the layout.
+  const me = useMe()
+  const canQuality = can(me.data, 'feedback:read')
   // The palette is a way into the corpus, and the corpus is bigger than one page: a typed
   // query asks the index, exactly as the picker does. The page stays in the list so the
   // common case answers before the network does.
@@ -133,6 +139,7 @@ export function CommandPalette() {
     <PaletteDialog
       documents={found}
       sessions={sessions.data?.pages.flatMap((page) => page.sessions) ?? []}
+      canQuality={canQuality}
       loading={documents.isPending || sessions.isPending}
       failed={failed}
       onQuery={setQuery}
@@ -148,6 +155,8 @@ type DialogProps = {
   loading: boolean
   /** Documents, the index or dialogues failed to load: an empty list is not a verdict. */
   failed?: boolean
+  /** The reader may open the Service desk; the list is one list, so it obeys the masthead. */
+  canQuality?: boolean
   /** What was typed, so the caller can ask the index for documents this page never held. */
   onQuery?: (query: string) => void
   onPick: (item: PaletteItem) => void
@@ -163,6 +172,7 @@ export function PaletteDialog({
   sessions,
   loading,
   failed = false,
+  canQuality = false,
   onQuery,
   onPick,
   onClose,
@@ -174,8 +184,8 @@ export function PaletteDialog({
   // The menu shows destinations; a preference appears once the query names it, so the list
   // opens on where a reader can go rather than on how they would like it to look.
   const ranked = useMemo(
-    () => rankItems(query, paletteRows(query, paletteItems({ documents, sessions }))),
-    [query, documents, sessions],
+    () => rankItems(query, paletteRows(query, paletteItems({ documents, sessions, canQuality }))),
+    [query, documents, sessions, canQuality],
   )
   // Two documents can share a name and be told apart only by their file. The part those
   // files share answers nothing, and the palette has one line for it (`elideUnderNames`).

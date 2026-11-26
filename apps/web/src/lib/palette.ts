@@ -20,6 +20,7 @@ export type PaletteTarget =
   | { to: '/search' }
   | { to: '/corpus' }
   | { to: '/queue' }
+  | { to: '/quality' }
   | { to: '/corpus/$documentId'; documentId: string }
   | { to: '/chat/$sessionId'; sessionId: string }
   /** Not a place: a preference the reader changes far more often than they navigate. */
@@ -39,8 +40,14 @@ export const PALETTE_GROUPS: Record<PaletteKind, string> = {
   session: 'Диалоги',
 }
 
-/** Screens and empty states, in the order a reader reaches for them. */
-export function actionItems(): PaletteItem[] {
+/**
+ * Screens and empty states, in the order a reader reaches for them.
+ *
+ * `canQuality` is the reader's own right to the desk (`feedback:read`), not a screen size:
+ * the palette is one list, so it must not offer a destination the masthead hides from the
+ * same key.
+ */
+export function actionItems(input: { canQuality?: boolean } = {}): PaletteItem[] {
   return [
     { id: 'action:new-chat', kind: 'action', title: 'Новый диалог', target: { to: '/' } },
     {
@@ -61,6 +68,20 @@ export function actionItems(): PaletteItem[] {
       title: 'Все документы',
       target: { to: '/corpus' },
     },
+    ...(input.canQuality === true
+      ? [
+          // The desk is a section only a specialist opens, so the palette lists it in the
+          // same place the masthead does — after the corpus and only for a key that may read
+          // the queue. A row that leads to a refusal is a promise the palette cannot keep.
+          {
+            id: 'action:quality',
+            kind: 'action' as const,
+            title: 'Служба качества',
+            subtitle: 'Очередь обращений и разъяснения',
+            target: { to: '/quality' as const },
+          },
+        ]
+      : []),
     // The theme lives here for the keyboard and for a phone, where the masthead is gone.
     // It is a preference, not a place: three rows of it stood under the four destinations
     // and pushed the first document past the fold, so the palette opened on settings
@@ -117,8 +138,13 @@ export function sessionItems(sessions: readonly SessionInfo[]): PaletteItem[] {
 export function paletteItems(input: {
   documents: readonly DocumentInfo[]
   sessions: readonly SessionInfo[]
+  canQuality?: boolean
 }): PaletteItem[] {
-  return [...actionItems(), ...documentItems(input.documents), ...sessionItems(input.sessions)]
+  return [
+    ...actionItems({ canQuality: input.canQuality }),
+    ...documentItems(input.documents),
+    ...sessionItems(input.sessions),
+  ]
 }
 
 /** A row that changes a preference rather than going anywhere. */

@@ -1,7 +1,7 @@
 import { Link, Outlet, useMatchRoute, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 
-import { useJobs, useMe } from '@/api/queries'
+import { can, useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
 import { startSessionMonitor } from '@/lib/session'
 import { getToken, subscribeToken } from '@/lib/token'
@@ -134,9 +134,10 @@ export function AppLayout() {
   const corpus = pathname === '/corpus' || pathname.startsWith('/corpus/')
   const queue = pathname === '/queue'
   const quality = pathname === '/quality'
-  const canQuality = Boolean(
-    me.data?.scopes.includes('*') || me.data?.scopes.includes('feedback:read'),
-  )
+  // The desk is not a fifth tab on a phone; it is a section a specialist opens from the
+  // global menu (ADR-0042: administration is not a destination). The masthead keeps the
+  // word because a wide screen has the room, and the palette names it for everybody.
+  const canQuality = can(me.data, 'feedback:read')
   // The one page the phone's «Ещё» sheet leads to, so the tab can say it is where you are.
   const access = pathname.startsWith('/access')
   // A conversation ends in its composer, not in text, so the page's own bottom padding
@@ -317,7 +318,7 @@ export function AppLayout() {
             <IconUpload />
             Загрузка
           </Link>
-          <AccountTab active={access} />
+          <AccountTab active={access || quality} />
         </div>
       </nav>
 

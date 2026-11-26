@@ -10,7 +10,7 @@ import { rowNumbers, sourceGroups, sourceName, sourcePage } from '@/lib/sourceVi
 
 import { AnswerText } from './AnswerText'
 import { CopyButton } from './CopyButton'
-import { ClarifyOptionsBar, EscalationTicketCard } from './QualityChatExtras'
+import { ClarifyOptionsBar, EscalationBlock } from './QualityChatExtras'
 import { Refusal } from './Refusal'
 
 /** What a citation can say about its document without fetching the document itself. */
@@ -214,11 +214,14 @@ export function Answer({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {/* The heading carries the state, so a refusal is never read as an answer that
             happens to be short. */}
+        {/* One heading, and it names the state rather than the object: a refusal, a
+            clarifying question and an escalation are three different answers, and a
+            reader who sees «ОТВЕТ» over all three learns to read the label as decoration. */}
         <h2 className="rule-label shrink-0">
-          {decision === 'clarify'
-            ? 'Уточнение'
-            : ticketNumber
-              ? 'Эскалация в Службу качества'
+          {ticketNumber
+            ? 'Передано в Службу качества'
+            : decision === 'clarify'
+              ? 'Нужно уточнение'
               : refused
                 ? 'Ответа нет'
                 : 'Ответ'}
@@ -265,7 +268,7 @@ export function Answer({
         ) : null}
 
         {ticketNumber ? (
-          <EscalationTicketCard
+          <EscalationBlock
             ticketId={ticketId}
             ticketNumber={ticketNumber}
             ticketEmailTo={ticketEmailTo}

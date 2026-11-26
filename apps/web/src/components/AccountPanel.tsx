@@ -13,6 +13,8 @@ type Props = {
   onTheme: (theme: Theme) => void
   onSignOut: () => void
   onAccess: () => void
+  /** The Service desk: a section, opened from here on a phone where the masthead is gone. */
+  onQuality?: () => void
   onClose: () => void
   /** True in the popover: a menu that can be tabbed out of must not stay open. */
   closeOnTab?: boolean
@@ -26,12 +28,17 @@ type Props = {
  * It is a plain list of rows with no chrome of its own: the desktop popover and the phone
  * sheet are the same body in two containers, which is why they cannot drift apart.
  */
+/** One row of the menu: the same box on the popover and inside the phone's sheet. */
+const MENU_ROW =
+  'flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:bg-marker-soft/60 can-hover:text-ink focus-visible:bg-marker-soft/60 focus-visible:text-ink focus-visible:outline-none md:min-h-0 md:px-2.5'
+
 export function AccountPanel({
   me,
   pref,
   onTheme,
   onSignOut,
   onAccess,
+  onQuality,
   onClose,
   closeOnTab = false,
 }: Props) {
@@ -84,16 +91,23 @@ export function AccountPanel({
       */}
       {canManageAccess(me) ? (
         <>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={onAccess}
-            className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:bg-marker-soft/60 can-hover:text-ink focus-visible:bg-marker-soft/60 focus-visible:text-ink focus-visible:outline-none md:min-h-0 md:px-2.5"
-          >
+          <button type="button" role="menuitem" onClick={onAccess} className={MENU_ROW}>
             {/* The same tick column the theme rows use, empty: one left edge for every word
                 in the menu, so the rows read as one list and not two. */}
             <span aria-hidden="true" className="w-3 shrink-0" />
             Доступ
+          </button>
+          <div aria-hidden="true" className="my-1 border-t border-rule" />
+        </>
+      ) : null}
+
+      {/* The desk is administration like the keys are: a row here, not a fifth word in the
+          masthead or a sixth tab on a phone. A key without `feedback:read` never sees it. */}
+      {onQuality ? (
+        <>
+          <button type="button" role="menuitem" onClick={onQuality} className={MENU_ROW}>
+            <span aria-hidden="true" className="w-3 shrink-0" />
+            Служба качества
           </button>
           <div aria-hidden="true" className="my-1 border-t border-rule" />
         </>
@@ -108,7 +122,7 @@ export function AccountPanel({
           aria-checked={pref === option}
           autoFocus={pref === option}
           onClick={() => onTheme(option)}
-          className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:bg-marker-soft/60 can-hover:text-ink focus-visible:bg-marker-soft/60 focus-visible:text-ink focus-visible:outline-none md:min-h-0 md:px-2.5"
+          className={MENU_ROW}
         >
           {/* The choice is a tick, not a fill: three rows of equal weight read as a list. */}
           <span aria-hidden="true" className="w-3 shrink-0 text-ink">
@@ -143,7 +157,7 @@ export function AccountPanel({
               type="button"
               role="menuitem"
               onClick={() => setConfirming(true)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:bg-marker-soft/60 can-hover:text-ink focus-visible:bg-marker-soft/60 focus-visible:text-ink focus-visible:outline-none md:min-h-0 md:px-2.5"
+              className={MENU_ROW}
             >
               <span aria-hidden="true" className="w-3 shrink-0" />
               Выйти из сессии

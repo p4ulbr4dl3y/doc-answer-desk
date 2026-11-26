@@ -13,12 +13,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import anyio
-from ocrrag_core import Answer, ConfigError, Turn
+from ocrrag_core import Answer, ConfigError, StoreUnavailable, Turn
 from ocrrag_lib_fsutil import ensure_private_dir, write_private_text
 from pydantic import Field
 
 from .models import ServiceModel
+from .policy import MAX_REGULATION_REF_CHARS, MAX_SECTION_REF_CHARS, MAX_SPECIALIST_ANSWER_CHARS
 from .principal import Principal
+from .quality_letters import format_email_body, format_ruling_markdown
 
 if TYPE_CHECKING:
     from .service import PipelineService
@@ -39,6 +41,26 @@ SFT_SYSTEM_PROMPT: Final[str] = (
 
 class QualityTicketNotFound(Exception):
     """Ticket id does not exist or is not visible to the caller."""
+
+
+class TicketAlreadyResolved(Exception):
+    """The ticket already published a ruling; a second one would answer the same question twice."""
+
+
+def _sequence_of(ticket_id: str) -> int:
+    """The number a stored ticket carries, read back from its own id (`sk-0004` → `4`)."""
+    tail = ticket_id.rsplit("-", 1)[-1]
+    return int(tail) if tail.isdigit() else 0
+
+
+def _next_sequence(rows: Sequence[dict[str, Any]]) -> int:
+    """One past the highest number ever issued, not the length of the list.
+
+    `len(rows) + 1` was the first version and it re-numbered a ticket the moment one was
+    dropped from the store: two different questions ended up as `№СК-0003`, and the number is
+    what a person quotes on the phone.
+    """
+    return max((_sequence_of(str(row.get("id", ""))) for row in rows), default=0) + 1
 
 
 class TicketTurnView(ServiceModel):
@@ -85,67 +107,10 @@ class QualityTicketCreateRequest(ServiceModel):
 
 
 class QualityTicketResolveRequest(ServiceModel):
-    specialist_answer: str = Field(min_length=3, max_length=10000)
+    specialist_answer: str = Field(min_length=3, max_length=MAX_SPECIALIST_ANSWER_CHARS)
     regulation_document_id: str = Field(default="", max_length=120)
-    regulation_title: str = Field(default="", max_length=300)
-    section_ref: str = Field(default="", max_length=200)
-
-
-def _format_email_body(
-    *,
-    number: str,
-    topic: str,
-    question: str,
-    assistant_note: str,
-    session_id: str | None,
-    dialogue: Sequence[TicketTurnView],
-    created_by: str,
-    created_at: str,
-) -> str:
-    lines = [
-        "Здравствуйте, коллеги из Службы качества!",
-        "",
-        f"Зарегистрировано автоматическое обращение №{number} из ИИ-ассистента по регламентам.",
-        f"Тема: {topic}",
-        f"Инициатор: {created_by}",
-        f"Дата и время (UTC): {created_at}",
-    ]
-    if session_id:
-        lines.append(f"Диалог: {session_id}")
-    lines.extend(["", "Текущий вопрос сотрудника:", question.strip()])
-    if assistant_note.strip():
-        lines.extend(["", "Причина эскалации (анализ базы знаний):", assistant_note.strip()])
-    if dialogue:
-        lines.extend(["", "Контекст предшествующего диалога:"])
-        for turn in dialogue[-6:]:
-            speaker = "Сотрудник" if turn.role == "user" else "ИИ-консультант"
-            lines.append(f"- {speaker}: {turn.text.strip()}")
-    lines.extend(
-        [
-            "",
-            "Пожалуйста, подготовьте официальное разъяснение в панели «Служба качества» — "
-            "после публикации ответ автоматически пополнит поисковую базу знаний.",
-        ]
-    )
-    return "\n".join(lines)
-
-
-def _format_ruling_markdown(ticket: QualityTicket) -> str:
-    reg_label = ticket.regulation_title or "Корпоративные регламенты Компании"
-    sec_label = ticket.section_ref or f"Официальное разъяснение Службы качества №{ticket.number}"
-    doc_ref = ticket.regulation_document_id or "общий раздел"
-    return "\n".join(
-        [
-            f"# {reg_label} — Разъяснение Службы качества №{ticket.number}",
-            "",
-            f"## 1. {sec_label}",
-            f"1.1. Связанный нормативный документ: {reg_label} (ID: {doc_ref}).",
-            f"1.2. Тема обращения №{ticket.number}: {ticket.topic}.",
-            f"1.3. Типовой вопрос сотрудника: {ticket.question.strip()}",
-            f"1.4. Официальное правило и ответ Службы качества: {ticket.specialist_answer.strip()}",
-            "",
-        ]
-    )
+    regulation_title: str = Field(default="", max_length=MAX_REGULATION_REF_CHARS)
+    section_ref: str = Field(default="", max_length=MAX_SECTION_REF_CHARS)
 
 
 class QualityTicketService:
@@ -172,9 +137,17 @@ class QualityTicketService:
             return []
         try:
             raw = json.loads(self._store_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        return raw if isinstance(raw, list) else []
+        except (OSError, ValueError) as exc:
+            # A half-written store is not an empty one. Reading it as empty numbered the next
+            # ticket `№СК-0001` over a record that still existed, and the overwrite that
+            # followed — the resolve save — took the archive with it. A transient error is
+            # the honest answer: the caller may retry, and nobody gets a duplicate number.
+            raise StoreUnavailable(
+                f"quality ticket store {self._store_path} is unreadable: {exc}"
+            ) from exc
+        if not isinstance(raw, list):
+            raise StoreUnavailable(f"quality ticket store {self._store_path} is not a list")
+        return raw
 
     def _save_sync(self, rows: list[dict[str, Any]]) -> None:
         ensure_private_dir(self._root)
@@ -228,13 +201,17 @@ class QualityTicketService:
         principal.require("ask")
         async with self._lock:
             rows = await anyio.to_thread.run_sync(self._load_sync)
-            seq = len(rows) + 1
+            # The next number is one past the highest ever issued, not the length of the
+            # list: `len(rows) + 1` re-issued an existing `№СК-…` the first time a record was
+            # dropped from the store, and a number is the one thing on this wire a person
+            # quotes on the phone.
+            seq = _next_sequence(rows)
             ticket_id = f"sk-{seq:04d}"
             number = f"СК-{seq:04d}"
             now_iso = datetime.now(UTC).isoformat()
             topic = (data.topic.strip() or " ".join(data.question.split())[:100]).strip()
             subject = f"[Служба качества №{number}] {topic}"
-            body = _format_email_body(
+            body = format_email_body(
                 number=number,
                 topic=topic,
                 question=data.question,
@@ -318,68 +295,88 @@ class QualityTicketService:
             except Exception:
                 reg_title = ""
 
+        norm = ticket_id.strip().lower()
+        # The mutex covers the check and nothing else: the publish below runs OCR and
+        # embedding, and holding it for that would stall every create and every read of the
+        # store for the length of a document.
         async with self._lock:
             rows = await anyio.to_thread.run_sync(self._load_sync)
-            norm = ticket_id.strip().lower()
-            target_idx = -1
             current: QualityTicket | None = None
-            for idx, raw in enumerate(rows):
+            for raw in rows:
                 cand = QualityTicket.model_validate(raw)
                 if cand.id.lower() == norm or cand.number.lower() == norm:
-                    target_idx = idx
                     current = cand
                     break
             if current is None:
                 raise QualityTicketNotFound(ticket_id)
+            if current.status == "resolved" and current.ruling_document_id:
+                # The ruling is already in the corpus. Publishing a second one for the same
+                # question would leave two documents answering it, and the assistant cites
+                # whichever the search likes — so a resolved ticket is read, not re-resolved.
+                raise TicketAlreadyResolved(current.number)
 
-            updated = current.model_copy(
-                update={
-                    "status": "resolved",
-                    "specialist_answer": data.specialist_answer.strip(),
-                    "regulation_document_id": reg_id,
-                    "regulation_title": reg_title,
-                    "section_ref": data.section_ref.strip(),
-                    "resolved_by": principal.subject,
-                    "resolved_at": datetime.now(UTC).isoformat(),
-                }
+        updated = current.model_copy(
+            update={
+                "status": "resolved",
+                "specialist_answer": data.specialist_answer.strip(),
+                "regulation_document_id": reg_id,
+                "regulation_title": reg_title,
+                "section_ref": data.section_ref.strip(),
+                "resolved_by": principal.subject,
+                "resolved_at": datetime.now(UTC).isoformat(),
+            }
+        )
+        md_text = format_ruling_markdown(updated)
+
+        def _write_kb_file() -> None:
+            ensure_private_dir(self._kb_dir)
+            write_private_text(self._kb_dir / f"{updated.id}.md", md_text)
+
+        await anyio.to_thread.run_sync(_write_kb_file)
+
+        ruling_name = f"Разъяснение Службы качества №{updated.number}.md"
+        ruling_title = (
+            f"{reg_title} — Разъяснение №{updated.number}"
+            if reg_title
+            else f"Разъяснение Службы качества №{updated.number}: {updated.topic}"
+        )
+        staged = await service.stage_upload(
+            principal, name=ruling_name, data=md_text.encode("utf-8")
+        )
+        report = await service.ingest_upload(
+            principal, staged.upload_id, title=ruling_title, name=ruling_name
+        )
+        if report.document_id:
+            meta_attrs: dict[str, str] = {
+                "kind": "quality_ruling",
+                "ticket_number": updated.number[:64],
+            }
+            if reg_id:
+                meta_attrs["linked_document_id"] = reg_id[:64]
+            if reg_title:
+                meta_attrs["linked_regulation"] = reg_title[:64]
+            await service.update_document_meta(
+                principal, report.document_id, title=ruling_title[:200], attrs=meta_attrs
             )
-            md_text = _format_ruling_markdown(updated)
+            updated = updated.model_copy(update={"ruling_document_id": report.document_id})
 
-            def _write_kb_file() -> None:
-                ensure_private_dir(self._kb_dir)
-                write_private_text(self._kb_dir / f"{updated.id}.md", md_text)
-
-            await anyio.to_thread.run_sync(_write_kb_file)
-
-            ruling_name = f"Разъяснение Службы качества №{updated.number}.md"
-            ruling_title = (
-                f"{reg_title} — Разъяснение №{updated.number}"
-                if reg_title
-                else f"Разъяснение Службы качества №{updated.number}: {updated.topic}"
-            )
-            staged = await service.stage_upload(
-                principal, name=ruling_name, data=md_text.encode("utf-8")
-            )
-            report = await service.ingest_upload(
-                principal, staged.upload_id, title=ruling_title, name=ruling_name
-            )
-            if report.document_id:
-                meta_attrs: dict[str, str] = {
-                    "kind": "quality_ruling",
-                    "ticket_number": updated.number[:64],
-                }
-                if reg_id:
-                    meta_attrs["linked_document_id"] = reg_id[:64]
-                if reg_title:
-                    meta_attrs["linked_regulation"] = reg_title[:64]
-                await service.update_document_meta(
-                    principal, report.document_id, title=ruling_title[:200], attrs=meta_attrs
-                )
-                updated = updated.model_copy(update={"ruling_document_id": report.document_id})
-
-            rows[target_idx] = updated.model_dump(mode="json")
-            await anyio.to_thread.run_sync(self._save_sync, rows)
-            return updated
+        # The store is written from a fresh read under the same short lock: a save built on
+        # the copy loaded before the ingest would resurrect rows another caller changed (or
+        # dropped) in the meantime.
+        row = updated.model_dump(mode="json")
+        async with self._lock:
+            fresh = await anyio.to_thread.run_sync(self._load_sync)
+            replaced = False
+            for idx, raw in enumerate(fresh):
+                cand = QualityTicket.model_validate(raw)
+                if cand.id.lower() == norm or cand.number.lower() == norm:
+                    fresh[idx] = row
+                    replaced = True
+                    break
+            if not replaced:
+                fresh.append(row)
+            await anyio.to_thread.run_sync(self._save_sync, fresh)
+        return updated
 
     async def export_sft_jsonl(self, principal: Principal) -> str:
         principal.require("feedback:read")
@@ -445,13 +442,11 @@ async def maybe_escalate_ticket(
             dialogue=dialogue,
         ),
     )
-    notice = (
-        f"\n\nСоздан запрос №{ticket.number} в Службу качества "
-        f"(уведомление направлено на {ticket.email_to})."
-    )
-    enriched_text = (
-        answer.text if ticket.number in answer.text else f"{answer.text.rstrip()}{notice}"
-    )
+    # The ticket is a fact about the turn, not a sentence of the answer: the UI draws it
+    # from these attrs as a numbered block under the refusal. Glueing «Создан запрос
+    # №СК-0004 …» onto the prose printed the number twice and put a machine's notice inside
+    # the answerer's own words (it also broke the copy action, which is meant to carry the
+    # answer and its sources, not the bookkeeping).
     enriched_attrs = {
         **answer.attrs,
         "ticket_id": ticket.id,
@@ -459,7 +454,7 @@ async def maybe_escalate_ticket(
         "ticket_email_to": ticket.email_to,
         "ticket_email_subject": ticket.email_subject,
     }
-    return answer.model_copy(update={"text": enriched_text, "attrs": enriched_attrs})
+    return answer.model_copy(update={"attrs": enriched_attrs})
 
 
 __all__ = [
@@ -472,6 +467,7 @@ __all__ = [
     "QualityTicketPage",
     "QualityTicketResolveRequest",
     "QualityTicketService",
+    "TicketAlreadyResolved",
     "TicketStatus",
     "TicketTurnView",
     "maybe_escalate_ticket",

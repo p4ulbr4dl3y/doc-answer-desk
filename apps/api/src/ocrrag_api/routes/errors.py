@@ -26,6 +26,7 @@ from ocrrag_services import (
     LayoutNotFound,
     SessionNotFound,
     SourceGone,
+    TicketAlreadyResolved,
     Unauthenticated,
 )
 from ocrrag_services.jobs import JobQueueFull, TurnRunning
@@ -227,6 +228,21 @@ def _key_conflict(request: Request, exc: KeyConflict) -> Response[dict[str, obje
     """A refusal the administrator must understand: the message names the lock, not the key."""
     return Response(
         {"error": {"code": "KeyConflict", "message": str(exc)}},
+        status_code=409,
+    )
+
+
+def _ticket_already_resolved(
+    request: Request, exc: TicketAlreadyResolved
+) -> Response[dict[str, object]]:
+    """The question already has a published ruling: a second one would answer it twice.
+
+    The corpus would hold two documents for one question and the assistant would cite
+    whichever the search liked. `409` says «nothing to do», and the desk reads the ticket
+    that is already there.
+    """
+    return Response(
+        {"error": {"code": "TicketAlreadyResolved", "message": str(exc)}},
         status_code=409,
     )
 

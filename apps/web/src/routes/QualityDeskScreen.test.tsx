@@ -21,15 +21,19 @@ vi.mock('@/api/queries', () => ({
 }))
 
 vi.mock('@/api/qualityTickets', () => ({
-  qualitySftExportUrl: () => '/v1/quality-tickets/export-sft',
+  listQualityTickets: vi.fn(),
+  getQualityTicket: vi.fn(),
   useQualityTickets: hooks.useQualityTickets,
   useResolveQualityTicket: hooks.useResolveQualityTicket,
 }))
 
+// The export is a request with the token (`routes/quality/SftExport`), not an `<a href>`:
+// the module it fetches is mocked here because this suite is about the screen, not bytes.
+vi.mock('@/api/client', () => ({ client: {}, send: vi.fn() }))
+
+const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
-    <a href={to}>{children}</a>
-  ),
+  useNavigate: () => navigate,
 }))
 
 vi.mock('@/hooks/usePageTitle', () => ({ usePageTitle: () => {} }))
@@ -42,6 +46,11 @@ const SPECIALIST: MeResponse = {
 const READER: MeResponse = {
   kind: 'token',
   scopes: ['ask'],
+}
+
+const AUDITOR: MeResponse = {
+  kind: 'token',
+  scopes: ['ask', 'feedback:read'],
 }
 
 function makeTicket(overrides: Partial<QualityTicket> = {}): QualityTicket {
@@ -96,6 +105,14 @@ function makeDoc(id: string, title: string): DocumentInfo {
   }
 }
 
+function page(items: QualityTicket[], open: number, resolved: number) {
+  return {
+    isPending: false,
+    isError: false,
+    data: { items, open_count: open, resolved_count: resolved },
+  }
+}
+
 describe('QualityDeskScreen', () => {
   const mutateAsync = vi.fn()
 
@@ -117,44 +134,61 @@ describe('QualityDeskScreen', () => {
     })
   })
 
-  it('denies access when user lacks feedback:read scope', () => {
-    hooks.useMe.mockReturnValue({ data: READER })
-    hooks.useQualityTickets.mockReturnValue({ data: undefined, isPending: false })
+  it('denies access when the key cannot read tickets', () => {
+    hooks.useMe.mockReturnValue({ isPending: false, data: READER })
+    hooks.useQualityTickets.mockReturnValue(page([], 0, 0))
 
     render(<QualityDeskScreen />)
-    expect(screen.getByRole('heading', { name: 'Доступ ограничен' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Раздел недоступен' })).toBeInTheDocument()
   })
 
-  it('allows specialist to link a regulation and publish an answer into the KB', async () => {
+  it('asks for no tickets at all when the key cannot read them', () => {
+    hooks.useMe.mockReturnValue({ isPending: false, data: READER })
+    hooks.useQualityTickets.mockReturnValue(page([], 0, 0))
+
+    render(<QualityDeskScreen />)
+    expect(hooks.useQualityTickets).toHaveBeenCalledWith(false, 'open')
+    // The corpus is read under the same right: a screen nobody may see asks for nothing.
+    expect(hooks.useDocuments).toHaveBeenCalledWith(undefined, 200, false)
+  })
+
+  it('prints the queue as a row of counts, one of them a chip', () => {
+    hooks.useMe.mockReturnValue({ isPending: false, data: SPECIALIST })
+    hooks.useQualityTickets.mockReturnValue(page([makeTicket()], 1, 1))
+
+    render(<QualityDeskScreen />)
+    expect(screen.getByRole('button', { name: /Все\s*2/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Ожидают\s*1/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: /В базе знаний\s*1/ })).toBeInTheDocument()
+    // The number is printed with its sign, as data: once in the queue row, once in the
+    // inspector's title — and never a third time inside a sentence.
+    expect(screen.getAllByText('№СК-20261126-0001')).toHaveLength(2)
+  })
+
+  it('allows a specialist to link a regulation and publish an answer into the KB', async () => {
     const user = userEvent.setup()
-    hooks.useMe.mockReturnValue({ data: SPECIALIST })
-    hooks.useQualityTickets.mockReturnValue({
-      isPending: false,
-      isError: false,
-      data: {
-        items: [makeTicket()],
-        open_count: 1,
-        resolved_count: 1,
-      },
-    })
+    hooks.useMe.mockReturnValue({ isPending: false, data: SPECIALIST })
+    hooks.useQualityTickets.mockReturnValue(page([makeTicket()], 1, 1))
     mutateAsync.mockResolvedValueOnce({})
 
     render(<QualityDeskScreen />)
 
     expect(screen.getByRole('heading', { name: 'Служба качества' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Скачать SFT JSONL' })).toBeInTheDocument()
 
-    await user.selectOptions(
-      screen.getByLabelText('Привязать к регламенту в базе знаний'),
-      'reg-tech',
+    await user.click(screen.getByLabelText('Регламент, к которому привязано разъяснение'))
+    await user.click(
+      screen.getByRole('option', { name: 'Регламент реализации проектов технических дирекций' }),
     )
-    await user.type(screen.getByPlaceholderText('Например: Раздел 7, п. 7.4'), 'Раздел 6, п. 6.8')
+    await user.type(screen.getByPlaceholderText('Раздел 7, п. 7.4'), 'Раздел 6, п. 6.8')
     await user.type(
-      screen.getByPlaceholderText(/Введите точное правило по регламенту/),
+      screen.getByPlaceholderText(/Правило, по которому нужно отвечать/),
       'Нестандартный SLA согласуется руководителем практики в течение 3 рабочих дней.',
     )
 
-    await user.click(screen.getByRole('button', { name: 'Опубликовать ответ в базу знаний' }))
+    await user.click(screen.getByRole('button', { name: 'Опубликовать в базе знаний' }))
 
     expect(mutateAsync).toHaveBeenCalledWith({
       ticketId: 'tkt-001',
@@ -166,5 +200,14 @@ describe('QualityDeskScreen', () => {
         section_ref: 'Раздел 6, п. 6.8',
       },
     })
+  })
+
+  it('offers a resolving key that cannot write the ruling read-only', () => {
+    hooks.useMe.mockReturnValue({ isPending: false, data: AUDITOR })
+    hooks.useQualityTickets.mockReturnValue(page([makeTicket()], 1, 0))
+
+    render(<QualityDeskScreen />)
+    expect(screen.queryByRole('button', { name: 'Опубликовать в базе знаний' })).toBeNull()
+    expect(screen.getByText(/право.*загрузки/i)).toBeInTheDocument()
   })
 })

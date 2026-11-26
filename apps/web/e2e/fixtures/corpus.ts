@@ -993,3 +993,81 @@ export const INFO: PipelineInfo = {
 
 /** The frozen instant, exported so a fixture can date a row relative to it. */
 export const FIXTURE_NOW = NOW
+
+/* --- the Quality Service ------------------------------------------------------*/
+
+/**
+ * Two tickets as the desk lists them: one question still waiting for a person, and one the
+ * Service answered and published into the knowledge base.
+ *
+ * Both carry the letter that was sent, because the desk's inspector offers it as a
+ * disclosure and a picture of an empty letter would prove nothing. The resolved one names a
+ * regulation from `DOCUMENTS`, so the queue row and the ticket beside it agree.
+ */
+export const QUALITY_TICKETS = [
+  {
+    id: 'sk-0004',
+    number: 'СК-0004',
+    status: 'open',
+    topic: 'Срок согласования нестандартного SLA',
+    question: 'Каков срок согласования нестандартного SLA облачного провайдера?',
+    assistant_note: 'В действующих регламентах нет правила для облачных SLA.',
+    session_id: 's-dogovor',
+    dialogue: [
+      {
+        role: 'user',
+        text: 'Каков срок согласования нестандартного SLA облачного провайдера?',
+      },
+      {
+        role: 'assistant',
+        text: 'В регламенте срок для облачных провайдеров не указан.',
+      },
+    ],
+    created_by: 'token:employee',
+    created_at: '2026-11-25T09:12:00Z',
+    email_to: 'quality-desk@softline.example',
+    email_subject: '[Служба качества №СК-0004] Срок согласования нестандартного SLA',
+    email_body:
+      'Здравствуйте, коллеги из Службы качества!\n\n' +
+      'Зарегистрировано автоматическое обращение №СК-0004.\n' +
+      'Тема: Срок согласования нестандартного SLA\n\n' +
+      'Текущий вопрос сотрудника:\n' +
+      'Каков срок согласования нестандартного SLA облачного провайдера?',
+    email_delivery: 'outbox',
+    specialist_answer: '',
+    regulation_document_id: '',
+    regulation_title: '',
+    section_ref: '',
+    ruling_document_id: '',
+    resolved_by: '',
+    resolved_at: '',
+  },
+  {
+    id: 'sk-0003',
+    number: 'СК-0003',
+    status: 'resolved',
+    topic: 'Порядок передачи документов в архив',
+    question: 'Кто подписывает опись при передаче дел в архив?',
+    assistant_note: 'В регламенте назван отдел, но не названа подпись.',
+    session_id: 's-dogovor',
+    dialogue: [
+      { role: 'user', text: 'Кто подписывает опись при передаче дел в архив?' },
+      { role: 'assistant', text: 'В регламенте подпись не названа.' },
+    ],
+    created_by: 'token:employee',
+    created_at: '2026-11-24T14:30:00Z',
+    email_to: 'quality-desk@softline.example',
+    email_subject: '[Служба качества №СК-0003] Порядок передачи документов в архив',
+    email_body: 'Здравствуйте, коллеги из Службы качества!\n\nОбращение №СК-0003.',
+    email_delivery: 'outbox',
+    specialist_answer:
+      'Опись подписывает руководитель структурного подразделения, передающего дела, и ' +
+      'заверяет начальник архива.',
+    regulation_document_id: 'doc-arhiv',
+    regulation_title: 'Порядок передачи документов в архив — Разъяснение №СК-0003',
+    section_ref: 'Раздел 4, п. 4.2',
+    ruling_document_id: 'doc-ruling-0003',
+    resolved_by: 'token:quality',
+    resolved_at: '2026-11-25T11:05:00Z',
+  },
+]

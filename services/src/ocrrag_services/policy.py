@@ -57,6 +57,12 @@ MAX_DOCUMENT_ATTRS = 32
 MAX_DOCUMENT_ATTR_CHARS = 64
 # A corpus filter names origins as a list, so the list is bounded like every other one.
 MAX_DOCUMENT_ORIGINS = 4
+# The Quality Service's resolution: a rule, the regulation it explains, and the paragraph.
+# The first is a paragraph a person writes and the other two are addresses, so the three
+# bounds differ; all three exist because an unbounded field is an unbounded record.
+MAX_SPECIALIST_ANSWER_CHARS = 10_000
+MAX_REGULATION_REF_CHARS = 300
+MAX_SECTION_REF_CHARS = 200
 # The owner key is reserved by the server (ADR-0075, F-20): a caller may neither
 # set it on write nor name it in a filter. It joins the provenance set so chips,
 # facets and reader tags never show it, and every write path refuses it.

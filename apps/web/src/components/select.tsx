@@ -1,9 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { KeyboardEvent } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
-import { optionTone } from '@/lib/listbox'
+import { optionTone, revealOption } from '@/lib/listbox'
 import { panelShift } from '@/lib/popover'
 
 import { HOVER_STEP } from './button'
@@ -45,8 +45,10 @@ export function Select({
   disabled = false,
   variant = 'field',
   align,
+  placeholder,
 }: {
   value: string
+  /** The options, and — when the control may stand for none — the empty choice first. */
   options: readonly SelectOption[]
   onChange: (value: string) => void
   /** Accessible name; the visible label sits next to the control. */
@@ -54,6 +56,12 @@ export function Select({
   className?: string
   disabled?: boolean
   variant?: SelectVariant
+  /**
+   * What "no choice" is called, when it is one. The empty option is prepended, so the
+   * keyboard reaches it like any other row and `onChange('')` is a choice the caller asked
+   * for rather than a missing value.
+   */
+  placeholder?: string
   /** Which edge of the trigger the popup anchors to (`inline` defaults to `end`). */
   align?: 'start' | 'end'
 }) {
@@ -67,10 +75,14 @@ export function Select({
     shift: 0,
     up: false,
   })
-  const selected = Math.max(
-    0,
-    options.findIndex((option) => option.value === value),
+  // `-1` is a real state, not a missing row: an empty `value` means the choice is the
+  // absence of one («Без привязки»), and a control that silently showed the first document
+  // as chosen would publish a ruling attached to a regulation nobody picked.
+  const rows = useMemo(
+    () => (placeholder === undefined ? options : [{ value: '', label: placeholder }, ...options]),
+    [options, placeholder],
   )
+  const selected = rows.findIndex((option) => option.value === value)
   const [active, setActive] = useState(selected)
   const optionId = (index: number) => `${id}-option-${index}`
 
@@ -117,11 +129,19 @@ export function Select({
 
   useEffect(() => {
     if (!open) return
-    document.getElementById(`${id}-option-${active}`)?.scrollIntoView({ block: 'nearest' })
+    // `lib/listbox` owns the one way a list brings its cursor back on screen, and it keeps
+    // the optional call jsdom needs: a test has no layout, and a scroll that throws there
+    // fails a suite that is about the control's choices (`revealOption`).
+    revealOption(`${id}-option-${active}`)
   }, [active, open, id])
 
+  /** The row Enter takes: the cursor, or — before a cursor was moved — the current value. */
+  function target(): number {
+    return active >= 0 ? active : selected
+  }
+
   function choose(index: number) {
-    const option = options[index]
+    const option = rows[index]
     if (option) onChange(option.value)
     setOpen(false)
   }
@@ -139,17 +159,17 @@ export function Select({
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
-      setActive((index) => (index + step + options.length) % options.length)
+      setActive((index) => (index + step + rows.length) % rows.length)
       return
     }
     if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
-      setActive(event.key === 'Home' ? 0 : options.length - 1)
+      setActive(event.key === 'Home' ? 0 : rows.length - 1)
       return
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      choose(active)
+      choose(target())
       return
     }
     if (event.key === 'Escape' || event.key === 'Tab') {
@@ -181,8 +201,13 @@ export function Select({
         onKeyDown={onKeyDown}
         className={SELECT_TRIGGER[variant]}
       >
-        <span className="truncate" title={options[selected]?.label}>
-          {options[selected]?.label ?? ''}
+        <span
+          // `title` is the value's own words, so a truncated option stays readable on
+          // hover; the empty choice has nothing to truncate and nothing to promise.
+          title={rows[selected]?.label}
+          className={`truncate ${selected >= 0 ? '' : 'text-ink-faint'}`}
+        >
+          {rows[selected]?.label ?? ''}
         </span>
         <Icon
           name="chevronDown"
@@ -214,11 +239,11 @@ export function Select({
               className="z-40 max-h-64 w-max max-w-64 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop"
               onMouseDown={(event) => event.preventDefault()}
             >
-              {options.map((option, index) => {
+              {rows.map((option, index) => {
                 const isSelected = option.value === value
                 return (
                   <div
-                    key={option.value}
+                    key={`${index}:${option.value}`}
                     id={optionId(index)}
                     role="option"
                     aria-selected={isSelected}

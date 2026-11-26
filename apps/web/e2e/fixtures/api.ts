@@ -8,6 +8,7 @@ import {
   KEY_AUDIT,
   KEYS,
   PAGES_BY_DOCUMENT,
+  QUALITY_TICKETS,
   REVIEW,
   SCAN,
   SEARCH_HITS,
@@ -397,6 +398,40 @@ export async function routeApi(page: Page, options: ApiOptions = {}): Promise<vo
         box: [0, 0, 100, 100],
         blocks: [],
       }),
+    },
+    // --- the Quality Service desk ------------------------------------------
+    // One page of tickets with the server's own counts; the export is a file, so it is
+    // served as bytes the download button can save. A screen that asks for something this
+    // stand does not know fails the scene, which is why both paths are here.
+    {
+      path: /^\/quality-tickets$/,
+      handler: (route) => {
+        if (route.request().method() === 'POST') return json(QUALITY_TICKETS[0], 201)(route)
+        // The filter is honoured, not ignored: a chip that narrows nothing photographs a
+        // screen whose counts and list disagree, and nobody would know which one lied.
+        const status = new URL(route.request().url()).searchParams.get('status')
+        return json({
+          items: QUALITY_TICKETS.filter((ticket) => !status || ticket.status === status),
+          open_count: QUALITY_TICKETS.filter((ticket) => ticket.status === 'open').length,
+          resolved_count: QUALITY_TICKETS.filter((ticket) => ticket.status === 'resolved').length,
+        })(route)
+      },
+    },
+    {
+      path: /^\/quality-tickets\/export-sft$/,
+      handler: (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/x-ndjson',
+          body: '{"messages":[{"role":"user","content":"Кто подписывает опись?"}]}\n',
+        }),
+    },
+    {
+      path: /^\/quality-tickets\/([^/]+)$/,
+      handler: (route, match) => {
+        const ticket = QUALITY_TICKETS.find((row) => row.id === match?.[0])
+        return ticket ? json(ticket)(route) : refuse(404, 'NotFound', 'Обращение не найдено')(route)
+      },
     },
     {
       path: new RegExp(`^${DOC}/pages/([^/]+)/reread$`),

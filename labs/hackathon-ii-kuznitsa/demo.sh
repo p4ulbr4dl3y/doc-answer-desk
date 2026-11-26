@@ -166,10 +166,37 @@ else
   echo "[demo] apps/web/node_modules is missing: run npm ci --prefix apps/web" >&2
 fi
 
+# The seeder runs inside the API process and finishes after the health check: a banner read
+# once, at the first healthy second, said «0 tickets» over a desk that showed two a moment
+# later. Wait until the corpus and the seeded tickets are both there, then read the counts.
+#
+# `count_of` takes a word, not an expression: a `p["items"]` written at the call site would
+# be parsed by the shell before Python ever saw it.
+count_of() {
+  local kind=$1 value
+  case $kind in
+    documents)
+      value=$(curl -fsS -m 5 "${auth_header[@]}" "http://127.0.0.1:$API_PORT/v1/documents?limit=100" 2>/dev/null |
+        python3 -c 'import json,sys; print(len(json.load(sys.stdin)["documents"]))' 2>/dev/null)
+      ;;
+    tickets)
+      value=$(curl -fsS -m 5 "${auth_header[@]}" "http://127.0.0.1:$API_PORT/v1/quality-tickets" 2>/dev/null |
+        python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["open_count"]+p["resolved_count"])' 2>/dev/null)
+      ;;
+  esac
+  echo "${value:-0}"
+}
+for _ in $(seq 1 240); do
+  if [ "$(count_of documents)" -ge 4 ] && [ "$(count_of tickets)" -ge 3 ]; then
+    break
+  fi
+  sleep 0.5
+done
+
 docs=$(curl -fsS -m 5 "${auth_header[@]}" "http://127.0.0.1:$API_PORT/v1/documents?limit=100" |
   python3 -c 'import json,sys; d=json.load(sys.stdin)["documents"]; print(len(d), sum(x["chunks"] for x in d))' 2>/dev/null)
 tickets=$(curl -fsS -m 5 "${auth_header[@]}" "http://127.0.0.1:$API_PORT/v1/quality-tickets" |
-  python3 -c 'import json,sys; print(len(json.load(sys.stdin)["items"]))' 2>/dev/null)
+  python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["open_count"]+p["resolved_count"])' 2>/dev/null)
 
 if [ "$HOST" = "0.0.0.0" ]; then
   # Skip container, VPN and tunnel interfaces: their addresses are not reachable from the
@@ -201,8 +228,24 @@ cat <<EOF
   Data $docs documents, $tickets tickets
   Logs $LOG_DIR
 
-  Доступ только по ключу (OCRAG_AUTH=token). Если порт занят, добавьте
-  --api-port 8010 --web-port 5180.
+EOF
+# The access line is the mode's, not the script's: the loopback stand runs with auth off and
+# was telling the reader to paste a key that had never been printed.
+if [ -n "$DEMO_TOKEN" ]; then
+  cat <<EOF
+  Доступ только по ключу (OCRAG_AUTH=token): вставьте ключ на экране «Ключ доступа».
+  Если порт занят, добавьте --api-port 8010 --web-port 5180.
+
+EOF
+else
+  cat <<EOF
+  Доступ без ключа (OCRAG_AUTH=off, только loopback). С другого устройства в сети:
+  bash labs/hackathon-ii-kuznitsa/demo.sh --host 0.0.0.0
+  Если порт занят, добавьте --api-port 8010 --web-port 5180.
+
+EOF
+fi
+cat <<EOF
 
   Сценарий: labs/hackathon-ii-kuznitsa/DEMO.md
 

@@ -451,10 +451,14 @@ def _synthesize_3way(messages: list[dict[str, str]], *, allow_3way: bool) -> str
         return json.dumps(
             {
                 "decision": "escalate",
+                # The refusal is the answerer's own words about the corpus — not a notice
+                # that a ticket was minted. The ticket is minted by the platform after this
+                # verdict (`quality_tickets.maybe_escalate_ticket`) and arrives in the wire's
+                # `ticket_*` fields; a sentence that claimed it here pre-announced it, and the
+                # UI would have printed the same number in a block under the sentence that
+                # already named it.
                 "text": (
-                    "В действующих регламентах Софтлайн отсутствует правило по вашему вопросу. "
-                    "Сформирован автоматический запрос в Службу качества для получения "
-                    "официального разъяснения и пополнения базы знаний."
+                    "В действующих регламентах Софтлайн отсутствует правило по вашему вопросу."
                 ),
                 "clarify_options": [],
                 "missing_topic": effective_q[:120],

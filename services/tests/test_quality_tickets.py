@@ -6,6 +6,7 @@ import json
 import stat
 from pathlib import Path
 
+import pytest
 from ocrrag_core import Answer, Registry, Turn
 from ocrrag_core.testing import (
     FakeAnswerer,
@@ -80,7 +81,12 @@ async def test_escalation_mints_ticket_and_specialist_resolution_updates_live_kb
             ),
         )
         assert escalated.attrs["ticket_number"] == "СК-0001"
-        assert "№СК-0001" in escalated.text
+        # The ticket is a fact about the turn, not a sentence of the answer: the answerer's
+        # words survive whole and the UI draws the number from `attrs` (see
+        # `docs/design/journal.md`). The prose used to carry «Создан запрос №СК-0001…» and
+        # printed the number twice, once in a card and once in the sentence.
+        assert escalated.text == "В регламенте ТехД не указан SLA нестандартного договора."
+        assert escalated.attrs["ticket_email_to"] == "quality@softline.example"
 
         # Verify 0600 private permissions on tickets.json and outbox preview
         store_mode = stat.S_IMODE((tmp_path / "tickets" / "tickets.json").stat().st_mode)
@@ -143,3 +149,82 @@ async def test_manual_ticket_creation_persists_email_preview(tmp_path: Path) -> 
     page = await tickets.list_tickets(LOCAL_PRINCIPAL)
     assert page.open_count == 1
     assert page.resolved_count == 0
+
+
+async def test_ticket_numbers_are_never_reissued(tmp_path: Path) -> None:
+    """`len(rows) + 1` gave a second ticket an existing number once a row was dropped.
+
+    A number is what a person quotes on the phone, and the letter to the Service carries it:
+    two tickets with one `№СК-…` is a wrong answer at the desk, not a display bug.
+    """
+    root = tmp_path / "tickets"
+    tickets = QualityTicketService(root)
+    first = await tickets.create(LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="Первый?"))
+    second = await tickets.create(LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="Второй?"))
+    assert (first.number, second.number) == ("СК-0001", "СК-0002")
+
+    # Someone drops the first row from the store (an operator, an older build, a restore).
+    stored = json.loads((root / "tickets.json").read_text(encoding="utf-8"))
+    (root / "tickets.json").write_text(
+        json.dumps([row for row in stored if row["id"] != first.id], ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    third = await tickets.create(LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="Третий?"))
+    assert third.number == "СК-0003", "a dropped ticket must not free its number for reuse"
+
+
+async def test_unreadable_store_is_an_error_not_an_empty_archive(tmp_path: Path) -> None:
+    """A half-written store read as empty re-numbered the next ticket over a live record."""
+    from ocrrag_core import StoreUnavailable
+
+    root = tmp_path / "tickets"
+    root.mkdir(parents=True, mode=0o700)
+    (root / "tickets.json").write_text('{"truncated": ', encoding="utf-8")
+    tickets = QualityTicketService(root)
+
+    with pytest.raises(StoreUnavailable):
+        await tickets.create(LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="Вопрос?"))
+
+
+async def test_resolving_twice_does_not_publish_a_second_ruling(tmp_path: Path) -> None:
+    """One question, one ruling: two documents answering it would split the citations."""
+    from ocrrag_services import TicketAlreadyResolved
+
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    registry = Registry()
+    registry.register_instance(
+        "connector", FakeConnector({"reg.txt": "1.1. Скоринг ведёт АМ.".encode()})
+    )
+    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", FakeStore())
+    registry.register_instance("answerer", FakeAnswerer())
+
+    tickets = QualityTicketService(tmp_path / "tickets", kb_dir=tmp_path / "quality_kb")
+    async with await PipelineService.open(
+        spec,
+        registry=registry,
+        uploads_root=tmp_path / "uploads",
+        page_cache_root=tmp_path / "pages",
+        layouts_path=tmp_path / "layouts.json",
+    ) as service:
+        created = await tickets.create(
+            LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="Какой SLA у нестандартного?")
+        )
+        body = QualityTicketResolveRequest(
+            specialist_answer="Нестандартный SLA согласуется три рабочих дня.",
+            section_ref="п. 2.1",
+        )
+        resolved = await tickets.resolve(LOCAL_PRINCIPAL, service, created.id, body)
+        assert resolved.ruling_document_id
+
+        with pytest.raises(TicketAlreadyResolved):
+            await tickets.resolve(LOCAL_PRINCIPAL, service, created.id, body)
+
+        # The store still names the first ruling, and the corpus holds one document for it.
+        page = await tickets.list_tickets(LOCAL_PRINCIPAL)
+        assert page.resolved_count == 1
+        assert page.items[0].ruling_document_id == resolved.ruling_document_id

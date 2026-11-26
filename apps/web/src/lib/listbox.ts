@@ -29,8 +29,14 @@ export function nextIndex(index: number, step: number, length: number): number {
   return Math.min(Math.max(index + step, 0), length - 1)
 }
 
-/** The cursor is useless off screen: an arrow past the fold brings the row back. */
+/**
+ * The cursor is useless off screen: an arrow past the fold brings the row back.
+ *
+ * The call is optional-chained because a test has no layout: jsdom's elements have no
+ * `scrollIntoView`, and a suite about which row Enter takes is not a suite about scrolling.
+ * `DocumentTable` guards the same way for the same reason.
+ */
 export function revealOption(id: string | undefined): void {
   if (!id) return
-  document.getElementById(id)?.scrollIntoView({ block: 'nearest' })
+  document.getElementById(id)?.scrollIntoView?.({ block: 'nearest' })
 }

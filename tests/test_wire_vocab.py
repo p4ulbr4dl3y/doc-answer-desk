@@ -70,6 +70,10 @@ def test_the_reader_sees_the_same_tokens_the_module_has(
     ("path", "module", "name"),
     [
         (export.STORAGE_UPLOADS, "ocrrag_lib_storage", "MAX_UPLOAD_BYTES"),
+        (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_FEEDBACK_COMMENT_CHARS"),
+        (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_SPECIALIST_ANSWER_CHARS"),
+        (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_SECTION_REF_CHARS"),
+        (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_REGULATION_REF_CHARS"),
         (export.SERVICES_POLICY, "ocrrag_services.policy", "MIN_SEARCH_K"),
         (export.SERVICES_POLICY, "ocrrag_services.policy", "DEFAULT_SEARCH_K"),
         (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_SEARCH_K"),

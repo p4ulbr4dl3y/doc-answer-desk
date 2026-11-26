@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
-import { useMe } from '@/api/queries'
+import { can, useMe } from '@/api/queries'
 import { signOut } from '@/lib/account'
 import { useDismiss } from '@/hooks/useDismiss'
 import { setTheme } from '@/lib/theme'
@@ -56,6 +56,13 @@ export function AccountMenu() {
     void navigate({ to: '/access' })
   }
 
+  const goQuality = can(me.data, 'feedback:read')
+    ? () => {
+        close()
+        void navigate({ to: '/quality' })
+      }
+    : undefined
+
   return (
     <div className="relative">
       <button
@@ -82,6 +89,7 @@ export function AccountMenu() {
               onTheme={setTheme}
               onSignOut={leave}
               onAccess={goAccess}
+              onQuality={goQuality}
               onClose={close}
               closeOnTab
             />
@@ -127,6 +135,13 @@ export function AccountTab({ active = false }: { active?: boolean }) {
     void navigate({ to: '/access' })
   }
 
+  const goQuality = can(me.data, 'feedback:read')
+    ? () => {
+        close()
+        void navigate({ to: '/quality' })
+      }
+    : undefined
+
   return (
     <>
       <button
@@ -135,8 +150,8 @@ export function AccountTab({ active = false }: { active?: boolean }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         // «Ещё» is a door, not a page, so it marks itself only when the page behind it is
-        // the one this sheet offers: «Доступ». The reader standing there should not see a
-        // tab bar that says nobody is anywhere.
+        // one the sheet offers: «Доступ» or «Служба качества». The reader standing there
+        // should not see a tab bar that says nobody is anywhere.
         aria-current={active ? 'page' : undefined}
         onClick={() => setOpen(true)}
         className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-caption font-medium transition-colors duration-150 ease-out-quick ${
@@ -164,6 +179,7 @@ export function AccountTab({ active = false }: { active?: boolean }) {
               onTheme={setTheme}
               onSignOut={leave}
               onAccess={goAccess}
+              onQuality={goQuality}
               onClose={close}
             />
           </div>

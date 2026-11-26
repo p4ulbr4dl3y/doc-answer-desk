@@ -221,6 +221,12 @@ export const UPLOAD_MEDIA_TYPES = [
 export const BOUNDS = {
   /** Comment size. */
   maxFeedbackCommentChars: 2000,
+  /** services.policy: the Quality Service's ruling. */
+  maxSpecialistAnswerChars: 10000,
+  /** services.policy: the paragraph a ruling points at. */
+  maxSectionRefChars: 200,
+  /** services.policy: the regulation a ruling explains. */
+  maxRegulationRefChars: 300,
   /** lib-storage: bytes of one file. */
   maxUploadBytes: 67108864,
   /** services.policy: smallest window. */
