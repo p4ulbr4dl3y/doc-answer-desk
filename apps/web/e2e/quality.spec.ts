@@ -1,13 +1,13 @@
 import { expect, test } from './test'
 
-import { routeAppApi } from './fixtures/api'
+import { routeApi } from './fixtures/api'
 import { QUALITY_TICKETS } from './fixtures/corpus'
 
 test('employee sees clarify chips, escalation ticket and letter disclosure in chat', async ({
   page,
 }) => {
   const started = '2026-11-26T09:00:00Z'
-  await routeAppApi(page, { me: { kind: 'token', scopes: ['ask', 'search', 'sessions:read'] } })
+  await routeApi(page, { me: { kind: 'token', scopes: ['ask', 'search', 'sessions:read'] } })
   await page.route('**/v1/sessions/sess-qual**', (route) =>
     route.fulfill({
       json: {
@@ -95,14 +95,14 @@ test('quality specialist filters queue, publishes a ruling and downloads SFT exp
   page,
 }) => {
   let tickets = structuredClone(QUALITY_TICKETS)
-  await routeAppApi(page, {
+  await routeApi(page, {
     me: {
       kind: 'token',
       scopes: ['ask', 'search', 'sessions:read', 'feedback:read', 'ingest'],
     },
   })
 
-  await page.route('**/v1/quality-tickets', (route) => {
+  await page.route(/\/v1\/quality-tickets(?:\?.*)?$/, (route) => {
     const status = new URL(route.request().url()).searchParams.get('status')
     return route.fulfill({
       json: {
@@ -149,8 +149,7 @@ test('quality specialist filters queue, publishes a ruling and downloads SFT exp
   await expect(
     page.getByText('Срок согласования нестандартного SLA составляет три рабочих дня.'),
   ).toBeVisible()
-  await expect(page.getByRole('link', { name: /Выгрузить для обучения/ })).toHaveAttribute(
-    'href',
-    '/v1/quality-tickets/export-sft',
-  )
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Скачать SFT JSONL' }).click()
+  expect((await download).suggestedFilename()).toBe('quality-service-sft.jsonl')
 })
