@@ -3,10 +3,13 @@ id: kuz7-clarify-junction
 owner: arena
 scope:
   - packages/plugin-answerer-kuznitsa/**
+  - scripts/eval_kuznitsa.py
+  - scripts/eval_report.py
   - docs/tasks/kuz7-clarify-junction.md
+  - docs/colab-evals.md
   - labs/hackathon-ii-kuznitsa/**
 depends_on: [kuz6-citation-discipline]
-status: doing
+status: review
 dod:
   - junction-detector
   - junction-tests
@@ -69,4 +72,29 @@ dod:
 
 ## Результат
 
-Заполняется после прогона на живой модели.
+Прогон на живой `gemma-4-E2B-it` (T4), 56 сценариев, `temperature: 0.3`:
+
+| Метрика | До `kuz7` | После (лаб) | После (прод-паритет) |
+| --- | ---: | ---: | ---: |
+| Прямые ответы (`direct`) | 95.8% | 95.8% | **100%** |
+| Уточняющий вопрос, Ход 1 | 21.4% | **100%** | **100%** |
+| Верный ответ, Ход 2 | 7.1% | **64.3%** | **71.4%** |
+| Эскалация вне БЗ | 91.7% | **100%** | **100%** |
+| Галлюцинации | 8.3% | **0%** | **0%** |
+| HITL после публикации | 100% | 100% | 100% |
+
+Гейт проверен на всех 38 прямых и развилочных вопросах golden-set по реальным выдачам
+`/v1/search`: 38/38 (у прямых названа дирекция или ДБРЦТ, у развилок — ни одной). Фокус
+документа на тех же 38 вопросах либо выключен, либо указывает ровно на ожидаемый документ.
+
+Прод-паритет (`parity_app.py`: Giga + pgvector + реранкер) дал те же или лучшие числа, то
+есть выигрыш не зависит от лабораторного лексического retrieval.
+
+Остаток: второй ход — 4-5 промахов из 14. Два случая — модель сама переспрашивает вместо
+ответа, остальные — содержательный промах по термину при верном документе. Следующий шаг:
+SFT на `clar`-сценариях или больше размеченных follow-up.
+
+Артефакты: `eval_results_gemma4_t4_after_junction.json`,
+`eval_results_prod_parity.json`,
+`eval_dialog_diagnostics_gemma4_t4_after_junction.jsonl` в
+`labs/hackathon-ii-kuznitsa/`.

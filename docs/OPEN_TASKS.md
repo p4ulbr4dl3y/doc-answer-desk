@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (8)
+## doing (7)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -13,12 +13,11 @@
 | [j2-queue-is-ingest](tasks/j2-queue-is-ingest.md) | arena |
 | [j4-journal-v6](tasks/j4-journal-v6.md) | arena |
 | [j5-hygiene](tasks/j5-hygiene.md) | arena |
-| [kuz7-clarify-junction](tasks/kuz7-clarify-junction.md) | arena |
 | [s1-ocr-reliability](tasks/s1-ocr-reliability.md) | session-1 |
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (55)
+## review (56)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -35,6 +34,7 @@
 | [kuz4-web-quality-desk](tasks/kuz4-web-quality-desk.md) | arena |
 | [kuz5-eval-and-demo](tasks/kuz5-eval-and-demo.md) | arena |
 | [kuz6-citation-discipline](tasks/kuz6-citation-discipline.md) | arena |
+| [kuz7-clarify-junction](tasks/kuz7-clarify-junction.md) | arena |
 | [labs-mlx-servers](tasks/labs-mlx-servers.md) | session-mlx |
 | [ocr-completeness](tasks/ocr-completeness.md) | arena |
 | [ocr-confidence-signals](tasks/ocr-confidence-signals.md) | arena |

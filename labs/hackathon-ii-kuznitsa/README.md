@@ -15,11 +15,15 @@
 | `eval_results.json` | Машиночитаемые метрики и пообъектный протокол прогона абляций (стаб) |
 | `eval_results_gemma4_t4.json` | Метрики прогона на реальной модели **до** фиксов дисциплины цитат + пообъектный протокол |
 | `eval_results_gemma4_t4_after.json` | Тот же прогон **после** `kuz6-citation-discipline` (схема `citations`, толерантный разбор) |
+| `eval_results_gemma4_t4_after_junction.json` | Тот же прогон **после** `kuz7-clarify-junction` (детерминированный гейт развилки + фокус документа) |
+| `eval_results_prod_parity.json` | Тот же golden-set на боевом retrieval: Giga-Embeddings + pgvector + `ru-reranker-edge-150m` (`parity_app.py`) |
 | `eval_direct_diagnostics_gemma4_t4.jsonl` | 24 прямых вопроса на живой модели до фиксов: сырые вердикты, цитаты, сработавшие guard-ы |
 | `eval_direct_diagnostics_gemma4_t4_after.jsonl` | То же после фиксов: `citations` из схемы, `citation_repair`, резолв по номеру пункта |
+| `eval_dialog_diagnostics_gemma4_t4_after_junction.jsonl` | Пошаговая диагностика диалогов после `kuz7`: решения, guard-ы, варианты уточнений, цитаты, сырые вердикты |
 | `standalone_retrieval.py` | Автономный CPU-экстрактор `.docx` (`kuz1`) + гибридный индекс (BM25 + char n-gram) |
 | `standalone_llm.py` | Детерминированный 3-режимный транспорт (`answer \| clarify \| escalate`) для автономного стенда |
 | `app_factory.py` | Сборка полного Litestar-приложения (`kuznitsa_v2`, `kuz1_only`, `naive_rag`) |
+| `parity_app.py` | То же приложение на боевом retrieval (Giga + pgvector + реранкер) для прод-паритетного прогона |
 | `ИИкузница_—_Поиск ответов по корпоративным документам.pdf` | Презентация кейса организаторов |
 | `Организация проектной деятельности Тех дирекции.docx` | Регламент технических дирекций (24 лог. разд.) |
 | `Пресейловая деятельность Дирекции ИБ.docx` | Регламент пресейла Дирекции ИБ (16 лог. разд.) |
