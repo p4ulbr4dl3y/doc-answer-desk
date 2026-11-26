@@ -11,10 +11,12 @@
 | --- | --- |
 | [PLAN.md](PLAN.md) | Архитектурный план решения, критерии жюри и дорожная карта `kuz1`–`kuz5` |
 | [EVAL_REPORT.md](EVAL_REPORT.md) | Воспроизводимый отчёт валидации и абляций на 56 сценариях (`kuznitsa-v1`), **на детерминированном стабе** |
-| [EVAL_REAL_MODEL.md](EVAL_REAL_MODEL.md) | Прогон того же бенчмарка на живой `gemma-4-E2B-it` (T4): что ломается и почему |
+| [EVAL_REAL_MODEL.md](EVAL_REAL_MODEL.md) | Прогон того же бенчмарка на живой `gemma-4-E2B-it` (T4): что ломается, что починено и что осталось |
 | `eval_results.json` | Машиночитаемые метрики и пообъектный протокол прогона абляций (стаб) |
-| `eval_results_gemma4_t4.json` | Метрики прогона на реальной модели + пообъектный протокол |
-| `eval_direct_diagnostics_gemma4_t4.jsonl` | 24 прямых вопроса на живой модели: сырые вердикты, цитаты, сработавшие guard-ы |
+| `eval_results_gemma4_t4.json` | Метрики прогона на реальной модели **до** фиксов дисциплины цитат + пообъектный протокол |
+| `eval_results_gemma4_t4_after.json` | Тот же прогон **после** `kuz6-citation-discipline` (схема `citations`, толерантный разбор) |
+| `eval_direct_diagnostics_gemma4_t4.jsonl` | 24 прямых вопроса на живой модели до фиксов: сырые вердикты, цитаты, сработавшие guard-ы |
+| `eval_direct_diagnostics_gemma4_t4_after.jsonl` | То же после фиксов: `citations` из схемы, `citation_repair`, резолв по номеру пункта |
 | `standalone_retrieval.py` | Автономный CPU-экстрактор `.docx` (`kuz1`) + гибридный индекс (BM25 + char n-gram) |
 | `standalone_llm.py` | Детерминированный 3-режимный транспорт (`answer \| clarify \| escalate`) для автономного стенда |
 | `app_factory.py` | Сборка полного Litestar-приложения (`kuznitsa_v2`, `kuz1_only`, `naive_rag`) |

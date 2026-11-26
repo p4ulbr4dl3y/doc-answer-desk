@@ -14,7 +14,7 @@
       "hitl_before_accuracy": 0.0,
       "hitl_after_accuracy": 0.0,
       "sft_exported_records": 0,
-      "elapsed_s": 4.05
+      "elapsed_s": 4.08
     },
     {
       "variant": "kuz1_only",
@@ -30,7 +30,7 @@
       "hitl_before_accuracy": 0.0,
       "hitl_after_accuracy": 0.0,
       "sft_exported_records": 0,
-      "elapsed_s": 4.42
+      "elapsed_s": 4.43
     },
     {
       "variant": "kuznitsa_v2",
@@ -46,7 +46,7 @@
       "hitl_before_accuracy": 0.0,
       "hitl_after_accuracy": 1.0,
       "sft_exported_records": 6,
-      "elapsed_s": 7.77
+      "elapsed_s": 6.92
     }
   ],
   "details": [

@@ -9,7 +9,7 @@ scope:
   - docs/tasks/kuz6-citation-discipline.md
   - docs/tasks/kuz5-eval-and-demo.md
 depends_on: [kuz5-eval-and-demo]
-status: doing
+status: review
 dod:
   - lenient-citations
   - schema-citations
@@ -62,3 +62,23 @@ dod:
 - `oot-clarify-metric`: `oot_clarify_rate` в отчёте и JSON, `EVAL_REPORT.md` воспроизводится.
 - `real-model-eval`: повторный прогон 56 сценариев на `gemma-4-E2B-it` (T4), таблица
   «до/после» в `EVAL_REAL_MODEL.md`.
+
+## Результат на живой модели (T4, `gemma-4-E2B-it`)
+
+| Метрика (`kuznitsa_v2`) | До | После |
+| --- | ---: | ---: |
+| `direct` с верной ссылкой (n=24) | 50.0% | **95.8%** |
+| `doc_hit` (n=24) | 50.0% | **95.8%** |
+| Эскалация `oot` с тикетом (n=12) | 83.3% | **91.7%** |
+| Галлюцинации `oot` (n=12) | 16.7% | **8.3%** |
+| HITL после публикации (n=6) | 66.7% | **100%** |
+| `clarify` Ход 1 (n=14) | 21.4% | 21.4% |
+
+Артефакты: `labs/hackathon-ii-kuznitsa/eval_results_gemma4_t4_after.json`,
+`eval_direct_diagnostics_gemma4_t4_after.jsonl`. Прирост дало поле `citations` в схеме
+вердикта: в диагностике все 24 вердикта пришли с ним, repair не понадобился ни разу.
+Толерантный слой резолвил 4 ответа с номером пункта или списком в скобке.
+
+Не закрыто: `clarify` на развилках (3/14) — промпт его не двигает; `esc-12-loop` после
+лимита уточнений отвечает; `dir-ibproj-06` — содержательный промах модели.
+

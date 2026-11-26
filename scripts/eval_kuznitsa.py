@@ -264,7 +264,7 @@ def run_variant(
     return metrics, details
 
 
-def render_markdown_report(results: list[VariantMetrics]) -> str:
+def render_markdown_report(results: list[VariantMetrics], *, model: str | None = None) -> str:
     by_v = {m.variant: m for m in results}
     naive = by_v["naive_rag"]
     kuz1 = by_v["kuz1_only"]
@@ -276,13 +276,26 @@ def render_markdown_report(results: list[VariantMetrics]) -> str:
     def row(label: str, c1: str, c2: str, c3: str) -> str:
         return f"| {label} | {c1} | {c2} | **{c3}** |"
 
+    banner = (
+        [
+            f"> **Важно про модель.** Цифры ниже сняты на живой `{model}`:",
+            "> то есть на настоящей LLM, но поверх стендового retrieval",
+            "> (`standalone_retrieval.py`). Разбор отказов и сравнение с прогоном до фиксов —",
+            "> `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`.",
+        ]
+        if model
+        else [
+            "> **Важно про модель.** Цифры ниже сняты на детерминированном транспорте",
+            "> `standalone_llm.py` (вердикты прописаны в коде), это абляция архитектуры,",
+            "> а не замер LLM. Прогон на живой `gemma-4-E2B-it` (T4) и разбор отказов —",
+            "> `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`.",
+        ]
+    )
+
     lines = [
         "# Отчёт валидации и абляций — Служба качества ГК Софтлайн (`kuznitsa-v1`)",
         "",
-        "> **Важно про модель.** Цифры ниже сняты на детерминированном транспорте",
-        "> `standalone_llm.py` (вердикты прописаны в коде), это абляция архитектуры,",
-        "> а не замер LLM. Прогон на живой `gemma-4-E2B-it` (T4) и разбор отказов —",
-        "> `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`.",
+        *banner,
         "",
         f"- **Корпус**: 4 реальных регламента `.docx` ГК Софтлайн ({full.documents_indexed} док., "
         f"{full.chunks_indexed} структурных фрагментов с хлебными крошками `[Документ | Раздел]`).",
@@ -435,11 +448,22 @@ def main() -> int:
         all_details.extend(det)
         print(json.dumps(asdict(m), ensure_ascii=False))
 
-    report_md = render_markdown_report(metrics_list)
+    report_md = render_markdown_report(metrics_list, model=args.llm_model if args.llm_url else None)
     args.report_out.write_text(report_md, encoding="utf-8")
+    meta = (
+        {
+            "run_date": time.strftime("%Y-%m-%d"),
+            "model": args.llm_model,
+            "harness": "scripts/eval_kuznitsa.py --llm-url",
+            "stand": "standalone_retrieval.py (in-process, CPU)",
+        }
+        if args.llm_url
+        else {}
+    )
     args.json_out.write_text(
         json.dumps(
             {
+                **meta,
                 "summary": [asdict(m) for m in metrics_list],
                 "details": all_details,
             },
