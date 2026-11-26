@@ -10,7 +10,7 @@ OCR-RAG пайплайн с плагинной архитектурой. Ядр�
 5. `docs/ARCHITECTURE.md` — fitness functions (ARCH0xx): что линтер запретит.
 6. Правишь `apps/web` — `docs/DESIGN.md`: законы интерфейса и чек-лист (`make design`).
 7. Правишь auth, роуты, загрузку, стор или compose — `docs/SECURITY.md`: границы доверия, контроли и реестр находок.
-8. Гоняешь стенд/обучение на арендованном GPU (Colab T4) — `docs/colab-evals.md`: сеанс и аккаунт, бинарь `llama.cpp`, модели и строки с HF, туннель к Mac, среда внутри бокса, грабли.
+8. Гоняешь стенд на арендованном GPU (Colab T4) — `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`: сеанс и аккаунт, пресет, модели, туннель к Mac, грабли.
 9. Локальный стек на Mac (MLX + llama.cpp) — `labs/mlx_rig.sh` + `configs/pipeline/mac-mlx.yaml`.
 
 Полная навигация по документации и каталогам — `docs/README.md`.
@@ -82,6 +82,6 @@ Store — локальный Postgres на `postgresql://localhost:5432/ocrrag` 
 `chunks`); `OCRAG_STORE_DSN` переопределяет DSN из спеки. Прод-паритет по параметрам: `thinking: auto`, `max_tokens: 1200`,
 `max_hits: 8`, сэмплинг 0.7 / 0.8 / 20; retrieval hybrid (BM25 + Giga, RRF-60) + реранкер
 `top_n=15`. Уже занятую сессию поднимает `colab preset apply rag-stack-gemma4 -s <сессия>`;
-туннель без `-i` падает с `Permission denied (publickey)`. Ручки пресета — `docs/colab-evals.md` §9.
+туннель без `-i` падает с `Permission denied (publickey)`. Ручки пресета и грабли — `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`.
 Compose-контур (`production.yaml.example`) остаётся альтернативой и не описывает эту топологию.
 

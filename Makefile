@@ -149,7 +149,7 @@ bench:
 	@if uv run pytest --collect-only -q -m bench >/dev/null 2>&1; then \
 		uv run pytest -q -m bench; \
 	else \
-		echo "bench: no bench tests; manual measurements live in docs/bench"; \
+		echo "bench: no bench tests"; \
 	fi
 
 # Supply-chain mirror (sec5, ADR-0074 §7.7): the `security` CI workflow is the gate.

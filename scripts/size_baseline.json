@@ -3,9 +3,6 @@
   "packages/core/src/ocrrag_core/types.py": 663,
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
   "scripts/arch_check.py": 1889,
-  "scripts/colab_eval_remote.py": 658,
-  "scripts/eval_colab.py": 686,
-  "scripts/eval_colab_suite.py": 659,
   "scripts/export_wire_vocab.py": 547,
   "services/src/ocrrag_services/service.py": 512
 }

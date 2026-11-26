@@ -1,6 +1,6 @@
 """Eval harness entry point: run a recorded corpus through a pipeline, then gate a change.
 
-    python -m ocrrag_eval run --spec configs/experiments/replay-giga.yaml \\
+    python -m ocrrag_eval run --spec configs/experiments/smoke.yaml \\
         --corpus ~/work/corpus/distill-ocr/pages --out snapshot.json
     python -m ocrrag_eval gate --baseline baseline.json --current snapshot.json
 

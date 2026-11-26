@@ -7,7 +7,7 @@ description: Поднимает и ведёт RAG-стенд ocrrag на аре�
 
 Пресет живёт в инструменте, не в этом репозитории:
 `/Users/yegor/google-colab-cli/src/colab_cli/presets.py` (editable install, правки видны сразу).
-Полная прозаическая версия с числами и обоснованием — `docs/colab-evals.md` §9.
+Полная прозаическая версия с числами и обоснованием — `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`.
 
 ## 1. Поднять
 

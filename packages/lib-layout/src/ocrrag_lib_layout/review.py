@@ -11,9 +11,9 @@ single column has no band and sorts correctly anyway. The doubt is a page whose 
 y-sort would actually interleave two columns — half of the pages the first rule flagged were
 that false positive, and a report that cries on 55 honest pages is not read.
 
-The numbers behind the thresholds are in `docs/experiments/2026-11-02-layout-audit.md`: on
-2 569 real pages a tenth have no band, and a third of those are pages with fewer than three
-lines, where a straight y-sort is not a guess but the right answer.
+The thresholds come from an audit of 2 569 real pages: a tenth have no band, and a third of
+those are pages with fewer than three lines, where a straight y-sort is not a guess but the
+right answer.
 """
 
 from __future__ import annotations

@@ -52,7 +52,7 @@ Postgres или модельного сервера; деплой с `OCRAG_ALLO
 
 - Модель угроз, реестр находок F-01…F-20, контроли и DoD: `docs/SECURITY.md`.
 - Решение: `docs/adr/0074-security-hardening.md`, `docs/adr/0075-tenancy-row-acl.md`.
-- План закрытия по дорожкам и статусы: `docs/plans/security.md`.
+- План закрытия по дорожкам и статусы: `docs/SECURITY.md` (§§5–7).
 - Задачи: `docs/tasks/sec0-hardening-zeros.md` … `docs/tasks/sec9-security-process.md`.
 
 ## Проверка деплоя перед публикацией
@@ -61,7 +61,7 @@ Postgres или модельного сервера; деплой с `OCRAG_ALLO
 
 1. `OCRAG_AUTH=token`, `tokens.txt` вне репозитория, права 0400, срок задан.
 2. `POSTGRES_PASSWORD` не из набора дефолтов; `OCRAG_ALLOW_INSECURE_DB_PASSWORD` не задан.
-3. Порт Postgres не опубликован на хост; роли разделены (`docs/plans/security.md` → дорожка 3).
+3. Порт Postgres не опубликован на хост; роли разделены (`docs/SECURITY.md` §1, F-02).
 4. TLS терминируется в стеке, HSTS включён, `frame-ancestors 'none'` в CSP.
 5. `OCRAG_TRUSTED_PROXIES` задан и совпадает с реальной сетью края.
 6. Все образы закреплены по digest; `security`-джоба CI зелёная.

@@ -23,7 +23,7 @@ options:
   embed: {batch: 32}
   # hybrid retrieval (BM25 + Giga dense, RRF) won every retrieval eval: dev R@10
   # 0.916 vs 0.760 dense. rerank top_n=15 is the measured sweet spot (R@10 0.923,
-  # ~1s); 40 is slower and worse. See docs/experiments/2026-11-09-*.md.
+  # ~1s); 40 is slower and worse. Both numbers were measured on the dev set.
   retrieve: {k: 40, mode: hybrid, rrf_k: 60}
   rerank: {top_n: 15}
   answer:
@@ -72,7 +72,7 @@ stages:
       api_key: "replace-this-with-a-random-key"
       # Gemma 4 E2B it. Замер 2026-11-18: на 400 токенах 7% ответов приходят пустыми
       # или с обрезанным JSON (схема `{thinking, refusal, answer}`), на 1200 таких нет.
-      # Метрики и разбор: docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md.
+      # Сравнение: gemma-4-E2B-it против Qwen3 base, замер 2026-11-18.
       model: gemma-4-E2B-it
       extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
       json_verdict: true
@@ -97,7 +97,7 @@ stages:
       api_key: "replace-this-with-a-random-key"
       # Gemma 4 E2B it. Замер 2026-11-18: на 400 токенах 7% ответов приходят пустыми
       # или с обрезанным JSON (схема `{thinking, refusal, answer}`), на 1200 таких нет.
-      # Метрики и разбор: docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md.
+      # Сравнение: gemma-4-E2B-it против Qwen3 base, замер 2026-11-18.
       model: gemma-4-E2B-it
       extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
       json_verdict: true

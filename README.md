@@ -1,12 +1,34 @@
 # ocrrag
 
-OCR-RAG с плагинной архитектурой: ядро не знает про OCR-движки, векторные БД и UI.
+Платформа OCR-RAG с плагинной архитектурой: ядро не знает про OCR-движки, векторные БД и UI.
+В репозитории также лежит решение хакатона «ИИкузница» — ассистент Службы качества ГК
+Софтлайн: ответы только по действующим регламентам со ссылкой на пункт, уточняющий диалог
+на межрегламентной развилке и эскалация в Службу качества вместо выдуманного ответа.
+
+## Хакатон: быстрый запуск
+
+```sh
+make demo
+# или: bash labs/hackathon-ii-kuznitsa/demo.sh
+```
+
+Стенд поднимает API и веб без GPU: по умолчанию отвечает детерминированный стаб, `--live URL`
+переключает те же экраны на живую модель. Сценарий защиты на 5 минут —
+[DEMO.md](labs/hackathon-ii-kuznitsa/DEMO.md), прогон 56 сценариев на `gemma-4-E2B-it` (T4) —
+[EVAL_REAL_MODEL.md](labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md), состав каталога и
+артефактов — [README решения](labs/hackathon-ii-kuznitsa/README.md). Golden-set —
+`data/golden/kuznitsa-v1.jsonl`; прогон и метрики воспроизводит
+`scripts/eval_kuznitsa.py` (протокол и команды — в
+[EVAL_REAL_MODEL.md](labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md)).
+
+## Платформа
 
 ```
 packages/core/     IR, порты, registry, pipeline, conformance   (владелец: S1)
 packages/plugin-*/ реализации портов
 apps/{cli,api}/    адаптеры поверх services
 configs/pipeline/  пайплайн как данные (yaml)
+labs/              решение хакатона и локальные стенды
 docs/              CONVENTIONS, contracts, adr, tasks
 ```
 
@@ -20,7 +42,7 @@ docs/              CONVENTIONS, contracts, adr, tasks
 ```
 make check     # lint + arch + size + types + unit + conformance + docs-check
 make test-all  # + integration + e2e
-make bench     # optional bench tests; timings are not a PR gate
+make bench     # необязательные bench-тесты; тайминги не PR-гейт
 ```
 
 ## CLI
@@ -63,13 +85,12 @@ docker compose -f docker-compose.yml up -d --build
 
 Для локального dev `docker-compose.override.yml` публикует DB только на loopback; production
 запускайте с явным `-f docker-compose.yml`, как выше. Полная инструкция —
-`docs/multi-node.md` → «Быстрый старт». Решение — `docs/adr/0073-production-topology.md`,
-полный план (вторая машина, общее состояние в Postgres) — `docs/plans/production.md`.
+`docs/multi-node.md` → «Быстрый старт». Решение — `docs/adr/0073-production-topology.md`.
 
 ## Безопасность
 
 Модель угроз, границы доверия, реестр находок и контроли — `docs/SECURITY.md`;
 как сообщить об уязвимости — `SECURITY.md`. Решения —
-`docs/adr/0074-security-hardening.md` и `docs/adr/0075-tenancy-row-acl.md`,
-план закрытия по дорожкам — `docs/plans/security.md` (таски `sec0`…`sec9`).
+`docs/adr/0074-security-hardening.md` и `docs/adr/0075-tenancy-row-acl.md`.
+Контроли и критерии готовности — `docs/SECURITY.md` §§5–7.
 Перед публичным деплоем обязателен чек-лист профиля B из `SECURITY.md`.

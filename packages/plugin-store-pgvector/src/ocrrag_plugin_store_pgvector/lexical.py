@@ -22,8 +22,7 @@ if TYPE_CHECKING:
 #
 # Query semantics: the terms of a question are alternatives, not requirements.
 # `plainto_tsquery` joins them with `&`, so a natural-language question demanded one chunk
-# with every term and matched almost nothing
-# (docs/experiments/2026-10-30-lexical-or-semantics.md). Here the query is built from the
+# with every term and matched almost nothing. Here the query is built from the
 # lexemes the analyzer already produced and joined with `|`.
 #
 # `quote_literal` is not cosmetic: re-parsing unquoted lexemes through `to_tsquery` applies

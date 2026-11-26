@@ -9,9 +9,7 @@
 # every search returns nothing and every answer becomes a refusal.
 #
 #   uv run ocrrag-api --spec configs/experiments/replay-giga-plain-rewrite.yaml --port 8001
-#   uv run python labs/stand_eval.py --rows /tmp/prompt-regression-v1.rows.jsonl \
-#     --endpoint http://127.0.0.1:8001 --label mlx-plain-rewrite --escalation auto \
-#     --out /tmp/pr1-rewrite.jsonl
+# Then run eval against that endpoint with `escalation: auto` over a prompt set.
 version: "2"
 corpus: doc2seek-distill
 corpus_version: uocr2-q4km-ru-20261028

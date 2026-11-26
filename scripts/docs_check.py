@@ -23,15 +23,10 @@ NAVIGATION = (
     "README.md",
     "docs/README.md",
     "docs/ADR_INDEX.md",
-    "docs/EXPERIMENTS_INDEX.md",
     "docs/CONTRACTS_GUIDE.md",
     "docs/OPEN_TASKS.md",
-    "docs/experiments/README.md",
-    "docs/plans/documentation-and-repository.md",
-    "docs/audits/2026-11-10-production-b1-b3.md",
     "docs/PRODUCTION_STACK.md",
     "labs/README.md",
-    "labs/INVENTORY.md",
     "scripts/README.md",
     "scripts/INVENTORY.md",
     "configs/README.md",
@@ -300,9 +295,6 @@ def main(argv: list[str]) -> int:
         check_generated_file(path, str(path.relative_to(ROOT)), content, write=write, errors=errors)
     check_navigation_links(ROOT, NAVIGATION, errors)
     check_index_coverage(ROOT, "docs/ADR_INDEX.md", "docs/adr", set(), errors)
-    check_index_coverage(
-        ROOT, "docs/EXPERIMENTS_INDEX.md", "docs/experiments", {"README.md"}, errors
-    )
 
     for error in errors:
         print(f"docs-check: {error}")

@@ -19,7 +19,7 @@
 #
 # Параметры ответчика — замер 2026-11-18: `thinking: auto`, `max_tokens: 1200` (на 400
 # обрезается JSON thinking-прохода у ~7% ответов), сэмплинг 0.7 / 0.8 / 20.
-# Разбор: docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md.
+# Выбор сделан по сравнению gemma-4-E2B-it и Qwen3 base.
 #
 # Запуск на Mac:
 #   bash labs/mlx_rig.sh ocr    # только OCR-VLM :8099 (нужен для ingest)

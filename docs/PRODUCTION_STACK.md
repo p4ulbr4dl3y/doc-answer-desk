@@ -10,10 +10,8 @@
 > [`configs/pipeline/production-colab.yaml`](../configs/pipeline/production-colab.yaml)
 > и в §4.1. Compose-шаблон [`production.yaml.example`](../configs/pipeline/production.yaml.example)
 > — альтернатива для контейнерного контура: те же hybrid retrieval (RRF-60), `top_n=15`
-> и ответчик Gemma 4. Сквозной прод-прогон при этом остаётся
-> [not production-ready](experiments/2026-11-13-reliability/REPORT.md). Для эксплуатации —
-> [multi-node.md](multi-node.md), [статическая сверка](audits/2026-11-10-deployment-static.md)
-> и [SECURITY.md](SECURITY.md).
+> и ответчик Gemma 4. Сквозной прод-прогон при этом остаётся not production-ready.
+> Для эксплуатации — [multi-node.md](multi-node.md) и [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -25,7 +23,7 @@
 (Colab T4 + локальные Postgres/Paddle/Unlimited-OCR-2, §4.1).
 Шаблон для Docker Compose: [`configs/pipeline/production.yaml.example`](../configs/pipeline/production.yaml.example)
 (модель, `max_tokens: 1200` и сэмплинг зафиксированы там же).
-Замер и разбор: [`docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md`](experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md).
+Замер и разбор выбора модели — 2026-11-18.
 
 Основание — один прогон на общем стенде (тот же `index_hash`, те же кеши, hybrid RRF-60 +
 реранкер `top_n=15`, `cite_v1`, `thinking: auto`, эскалация `plain → rewrite`), менялась только
@@ -45,9 +43,6 @@
 слабые (Token F1 11.1/6.6% против 11.7/7.2%), это ограничение чанкера и окна, а не LLM.
 
 ### Предыдущий выбор (2026-11-10): **`Qwen3-1.7B-DPO-Q4_K_M.gguf` + Auto Thinking + Dual-Aspect Rewrite Escalation**
-
-Пайплайн-спецификация того замера:
-[`configs/experiments/retrieval-v2/corpus-v2-prod-final.yaml`](../configs/experiments/retrieval-v2/corpus-v2-prod-final.yaml)
 
 | Критерий | Baseline LFM3-1.7B | Base Qwen3-1.7B | Qwen3-1.7B-DPO (2026-11-10) | Обоснование того выбора |
 |---|:---:|:---:|:---:|---|
@@ -115,7 +110,7 @@
      answerer берёт `max_hits: 8`).
 6. **Основной ответчик (`plain`)**:
    - Модель: `gemma-4-E2B-it-Q4_K_M.gguf` (`unsloth/gemma-4-E2B-it-GGUF`).
-     Замер выбора и параметров: [2026-11-18](experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md).
+     Замер выбора и параметров: 2026-11-18.
    - Сервер: `llama-server` с `--jinja` (у Gemma 4 нет встроенного C++-шаблона) и
      `--reasoning off`. Gemma думает только когда шаблон получает `enable_thinking=true`;
      клиент дублирует `enable_thinking: false`, поэтому нативного `<think|>` в ответах нет.
@@ -189,8 +184,6 @@
 | **Токенизатор чанкера** | `~/models/gguf/tokenizer-giga.json` | Бюджет чанка в словаре эмбеддера; без файла чанкер не стартует |
 | **OCR-VLM** | MLX `mlx-community/Unlimited-OCR-2-4bit` | `:8099` локально, в RAG-стек не входит |
 | **Прошлый ответчик (2026-11-10)** | [`p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF`](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF) + [LoRA](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-LoRA) | DPO-выравнивание; кандидат на повторный замер, не текущий прод |
-| **Мерж-скрипт и датасет** | [`labs/orpo/merge_lora.py`](../labs/orpo/merge_lora.py), [`labs/orpo/data/orpo_pairs.jsonl`](../labs/orpo/data/orpo_pairs.jsonl) | Воспроизводимый мерж LoRA и 500 пар предпочтений |
-| **Отчёт DPO** | [`docs/experiments/2026-11-10-dpo-evaluation.md`](../docs/experiments/2026-11-10-dpo-evaluation.md) | Исторические метрики Held-out и Dev |
 
 ---
 
@@ -222,8 +215,8 @@ colab stop -s rag                                # закончил — гаси
 в ~4.2 ГБ из 15.4 ГБ T4 (замер пресета `rag-stack`), так что рядом остаётся место
 OCR-VLM при желании перенести и его.
 
-Ручной запуск серверов без пресета остаётся возможным — флаги и ручки в
-[`docs/colab-evals.md`](colab-evals.md) §9, — но рецепт прода — пресет: он проверяет
+Ручной запуск серверов без пресета остаётся возможным — см.
+[EVAL_REAL_MODEL.md](../labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md), — но рецепт прода — пресет: он проверяет
 health всех трёх бэкендов и падает на OOM, а не отдаёт пустые ответы.
 
 Paddle ставится extra-зависимостью: `uv sync --package ocrrag-plugin-ocr-paddle --extra paddle`.

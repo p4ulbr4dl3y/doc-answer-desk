@@ -62,9 +62,6 @@ hf download p4ulbr4dl3y/ocrrag-lfm3-plain-v10-clean-sft --local-dir /tmp/lfm3-lo
 # merger LoRA в LFM3-1.7B + convert_hf_to_gguf.py -> Q4_K_M / Q8_0
 ```
 
-История замеров этих ответчиков осталась в `docs/experiments/2026-11-09-plain-v9-sft.md` и
-`2026-11-10-plain-v10-sft.md`.
-
 ## Где что опубликовано
 
 | артефакт | репозиторий | что внутри |
@@ -112,23 +109,12 @@ pre-shard-файлы). Промежуточный снапшот — `snapshots/
 | удалено | как вернуть |
 |---|---|
 | `lfm3/base` (4.0 GiB, `LiquidAI/LFM3-1.7B`) | `uv run hf download LiquidAI/LFM3-1.7B` |
-| `lfm3/gguf/{F16,Q8_0,Q4_K_M,Q4_K_M-im,merged}` (11 GiB, v3) | кванти на хабе; F16 и `merged` - три команды ниже |
+| `lfm3/gguf/{F16,Q8_0,Q4_K_M,Q4_K_M-im,merged}` (11 GiB, v3) | кванти на хабе |
 | `lfm3/v4-gguf`, `lfm3/v6-gguf` (18.6 GiB) | кванти v6 на хабе; v4 не публиковался (0/109 структурных ответов - артефакт провального прогона, адаптер на хабе) |
-| `lfm3/v7-gguf/{F16,merged}` (6.6 GiB) | F16 на хабе, `merged` - 10 секунд из адаптера |
+| `lfm3/v7-gguf/{F16,merged}` (6.6 GiB) | F16 на хабе |
 | `lfm3/adapter/lora` (1.1 GiB, чекпоинты v3) | `ocrrag-lfm3-plain-lora-v3` |
 | `stack/models/edge150m-hf` (862 MiB) | `sshalimov04/ru-reranker-edge-150m` |
-| `stack/models/edge150m-f16.gguf` (289 MiB) | конверсия из HF-формы, `labs/metal_rig.sh` |
 | `sft/runs/*` (300 MiB, ответы учителя) | `ocrrag-plain-data-source` - **и это единственное, что стоило денег**: ~$1.6 прогонов |
-
-Пересборка F16 и квантов из адаптера (минута, без GPU):
-
-```
-uv run hf download LiquidAI/LFM3-1.7B --local-dir ~/.cache/ocrrag/lfm3/base
-uv run hf download p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v7 --include '*.json' '*.safetensors' \
-  --local-dir ~/.cache/ocrrag/lfm3/v7-adapter
-uv run python labs/lfm3_gguf.py --merge ~/.cache/ocrrag/lfm3/base \
-  --adapter ~/.cache/ocrrag/lfm3/v7-adapter --out ~/.cache/ocrrag/lfm3/v7-gguf
-```
 
 ## Почему F16 - это граница
 
@@ -149,7 +135,7 @@ uv run python labs/lfm3_gguf.py --merge ~/.cache/ocrrag/lfm3/base \
 
 | путь | размер | зачем |
 |---|---|---|
-| `~/work/llama.cpp-conv` | 1.2 GiB | сборка llama.cpp под Metal (`dde879b`, `build-m/bin`): `llama-server`, `llama-quantize`, `llama-gguf`. Ею живёт `labs/metal_rig.sh` и все замеры GGUF |
+| `~/work/llama.cpp-conv` | 1.2 GiB | сборка llama.cpp под Metal (`dde879b`, `build-m/bin`): `llama-server`, `llama-quantize`, `llama-gguf` |
 | `~/work/{gguf-convert,colab,hf,ngram-ab,pages}` | 1 MiB вместе | скрипты и мелкие выборки; не модели |
 
 `~/work/models` **не осталась ни одна модель**: пайплайн берёт их из `~/.cache/ocrrag/stack/models`
@@ -160,14 +146,13 @@ uv run python labs/lfm3_gguf.py --merge ~/.cache/ocrrag/lfm3/base \
 
 | путь | размер | что это | где описано |
 |---|---|---|---|
-| `models/uocr2*` (`bf16` 5.5 GiB, `Q4_K_M` 2.0 GiB, `mmproj` 0.8 GiB, каталог 6.5 GiB) | 14.8 GiB | Unlimited-OCR 2 (3.3B MoE) и его кванты: OCR-движок ранних прогонов | `docs/experiments/2026-10-3x-*`, ADR-0005; движок снят с пайплайна |
-| `models/bge-reranker-v2-m3` | 0.6 GiB | реранкер до `ru-reranker-edge-150m` | `docs/experiments/2026-10-30-*` (сравнение реранкеров) |
+| `models/uocr2*` (`bf16` 5.5 GiB, `Q4_K_M` 2.0 GiB, `mmproj` 0.8 GiB, каталог 6.5 GiB) | 14.8 GiB | Unlimited-OCR 2 (3.3B MoE) и его кванты: OCR-движок ранних прогонов | ADR-0005; движок снят с пайплайна |
+| `models/bge-reranker-v2-m3` | 0.6 GiB | реранкер до `ru-reranker-edge-150m` | сравнение реранкеров |
 | `models/giga-480m`, `models/ru-reranker-edge-150m` | 1.5 GiB | HF-формы эмбеддера и реранкера | их GGUF-версии обслуживаются; исходники публичны |
-| `models/edge150m-{b10180,master,v2,v3}-f16.gguf`, `edge150m-f16.gguf` | 1.2 GiB | конверсии разных ревизий реранкера, из которых выбрана одна | `docs/experiments/2026-11-01-*` |
+| `models/edge150m-{b10180,master,v2,v3}-f16.gguf`, `edge150m-f16.gguf` | 1.2 GiB | конверсии разных ревизий реранкера, из которых выбрана одна | — |
 | `llama.cpp-uocr2` | 0.4 GiB | вторая сборка llama.cpp, только под Unlimited-OCR | ADR-0005 |
-| `corpus/runs` | 0.6 GiB | прогоны корпусного аудита: чанки, контексты, `distill-ocr` | `labs/corpus_audit.py`, `labs/corpus_io.py`, `docs/experiments/2026-10-30-contextual-retrieval.*` |
-| `calib` | 0.25 GiB | **калибровочный корпус для imatrix**: `images/` (23 MiB реальных страниц), `real/b*.tsv` (225 MiB размеченного текста), `mk_targets.py` (разметка страниц через OCR-сервер), `syn.py` (синтетические страницы: договор, акт, счёт, регламент) | **здесь** — нигде; результат отрицательный: `docs/experiments/2026-11-02-lfm3-plain-adapter.md:116` («imatrix для Q4_K_M: измерено, выигрыша нет», PPL 7.1940 ± 0.200 против 7.1647) |
-| `backup/doc2seek-distill-chunks-*.tar.gz` | 0.09 GiB | архив дистилляции чанков doc2seek на 2026-10-29 | `docs/experiments/2026-10-30-*` |
+| `calib` | 0.25 GiB | **калибровочный корпус для imatrix**: `images/` (23 MiB реальных страниц), `real/b*.tsv` (225 MiB размеченного текста), `mk_targets.py` (разметка страниц через OCR-сервер), `syn.py` (синтетические страницы: договор, акт, счёт, регламент) | **здесь** — нигде; результат отрицательный: imatrix для Q4_K_M — выигрыша нет (PPL 7.1940 ± 0.200 против 7.1647) |
+| `backup/doc2seek-distill-chunks-*.tar.gz` | 0.09 GiB | архив дистилляции чанков doc2seek на 2026-10-29 | — |
 | `hf/dataset`, `hf/model`, `hf/ocr` | 0.07 GiB | рабочая папка загрузок на HF: `manifest.tsv`, `colab_imatrix.ipynb`, скрипты | репозитории `p4ulbr4dl3y/*` |
 
 ### Про `calib` — единственное, у чего не было описания
@@ -207,14 +192,6 @@ uv run hf download p4ulbr4dl3y/ocrrag-work-archive --repo-type dataset \
 
 `~/.cache/ocrrag` было **47 GiB**, стало **3.6 GiB**; `~/work` было **21 GiB**, стало **1.2 GiB**.
 Диск: занято 183 GiB -> 121 GiB, свободно 46 GiB -> 108 GiB.
-
-Порядок уборки - чтобы её можно было повторить, не думая:
-
-```
-bash labs/clean_disk.sh          # список и вес, ничего не удаляет
-bash labs/clean_disk.sh --yes    # удалить (откажется, если удаляемый файл кем-то открыт)
-bash labs/fetch_prod.sh          # вернуть стенд одной командой
-```
 
 Проверено после уборки: `fetch_prod.sh` находит все четыре файла, эмбеддер на `:8098` отвечает
 `{"status":"ok"}`. Из 19 GiB моделей в `~/work` не обслуживалась ни одна.
@@ -263,8 +240,4 @@ uv run hf download p4ulbr4dl3y/ocrrag-plain-corpus-v2 --repo-type dataset \
   --include 'raw/pdf/*' --local-dir data/corpora/plain-corpus-v2
 ```
 
-### Локальные бенчмарки в репозитории
-
-- `data/bench/ocr_corpus/` (552 КБ, закоммичен в git): 9 канонических страниц (`contract_table_ru`, `invoice_amounts_ru`, `twocol_reglament_ru`, `rotated_contract_ru`, `photo_warped_ru`, `scan_noise_ru`) + `ground_truth.jsonl`.
-- `data/golden/plain-corpus-v2.jsonl`: 464 размеченных вопроса к корпусу v2.
 

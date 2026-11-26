@@ -11,7 +11,7 @@ from pydantic import Field, model_validator
 class PaddleSettings(Spec):
     """Which PP-OCRv6 pair to run and how to rasterise pages.
 
-    `size` picks the pair measured in `docs/experiments/2026-11-01-ocr-ru-cpu.md`:
+    `size` picks the pair measured on the Russian OCR benchmark:
     `tiny` is `PP-OCRv6_small_det` + the 2.4 MB Cyrillic rec model (CER 0.088, 24 pages
     per minute), `medium` is the same det family plus the medium rec model (CER 0.148,
     4 pages per minute). Explicit `det_model`/`rec_model` override the pair without

@@ -69,8 +69,7 @@ docker compose -f packages/plugin-store-pgvector/docker-compose.yml down -v
 
 `search_lexical` использует `to_tsvector('russian', ...)` + `ts_rank_cd`. Запрос собирается из
 лексем вопроса, которые уже выдал анализатор, и склеивается через `|`: термины вопроса -
-альтернативы, а не требования (`plainto_tsquery` ставил `&` и находил почти ничего, см.
-`docs/experiments/2026-10-30-golden-retrieval.md`). Лексемы оборачиваются `quote_literal`,
+альтернативы, а не требования (`plainto_tsquery` ставил `&` и находил почти ничего). Лексемы оборачиваются `quote_literal`,
 иначе `to_tsquery` разбирает строку заново и превращает `369,9520` во фразу. Запрос из одних
 стоп-слов даёт `NULL`-tsquery и ноль строк, а не ошибку.
 

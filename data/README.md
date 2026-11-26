@@ -2,11 +2,8 @@
 
 | Раздел | Назначение |
 |---|---|
-| `golden/formats/` | синтетические примеры форматов и ожидания; [методика](../docs/experiments/2026-11-11-format-fidelity.md) |
-| [golden/](golden/README.md) | наборы вопросов, разметка и baseline для оценки; статусы и ограничения — в README набора |
-| [bench/ocr_corpus/](bench/ocr_corpus/README.md) | тестовый OCR-корпус и эталонная разметка |
-| `packages/eval/tests/data/` | тестовые данные оценки и baseline, используемые `make eval` |
-| `labs/orpo/data/` | данные эксперимента ORPO; контекст — [labs/orpo/README.md](../labs/orpo/README.md) |
+| [golden/kuznitsa-v1.jsonl](golden/README.md) | 56 сценариев хакатона «ИИкузница» для `scripts/eval_kuznitsa.py` |
+| `golden/formats/` | фикстуры форматов для `apps/api/tests/test_formats_raw.py` и `packages/eval` |
 
 Некоторые корпуса, модели, кэши и рабочие данные находятся вне репозитория или исключены
 из Git: проверьте `.gitignore` и [реестр артефактов](../docs/artifacts.md). Наличие пути

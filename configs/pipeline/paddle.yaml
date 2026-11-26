@@ -4,7 +4,7 @@
 #
 # `size: tiny` - замеренный дефолт (`PP-OCRv6_small_det` + 2.4 МБ кириллическая rec):
 # CER 0.088 на ru-ocr-benchmark-hard, 24 страницы в минуту, 3.1 ГБ
-# (docs/experiments/2026-11-01-ocr-ru-cpu.md). `medium` меняет обе модели и стоит 6x
+# (замер на CPU). `medium` меняет обе модели и стоит 6x
 # времени без выигрыша по WER.
 #
 # `layout: true` включает PP-DocLayoutV3: регионы и типизированные блоки. Текст читает
