@@ -9,7 +9,7 @@ from typing import Literal
 import yaml
 from litestar import Litestar
 from ocrrag_api import create_app
-from ocrrag_api.auth import AuthMode, AuthSettings
+from ocrrag_api.auth import AuthSettings
 from ocrrag_core import Registry
 from ocrrag_plugin_answerer_kuznitsa import KuznitsaAnswerer
 from ocrrag_plugin_answerer_plain import PlainAnswerer
@@ -164,7 +164,7 @@ def build_kuznitsa_app(
     return create_app(
         spec_path=spec_path,
         host=host,
-        auth=AuthSettings(mode=AuthMode.off),
+        auth=AuthSettings.from_env(),
         registry=registry,
         sessions_root=state_dir / "sessions",
         jobs_root=state_dir / "jobs",

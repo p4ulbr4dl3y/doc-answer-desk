@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import sys
 import time
 from pathlib import Path
@@ -56,9 +57,27 @@ def _load_app_factory() -> Any:
     return mod
 
 
+def _demo_token() -> str | None:
+    """The first token from `OCRAG_AUTH_TOKENS_FILE`, when the stand runs in token mode."""
+    path = os.environ.get("OCRAG_AUTH_TOKENS_FILE")
+    if not path:
+        return None
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        fields = line.strip().split()
+        if fields and not fields[0].startswith("#"):
+            return fields[0]
+    return None
+
+
 def _seed_corpus_and_demo_scenarios(api_base: str) -> None:
     """Wait for API readiness, ingest the 4 `.docx` regulations, and seed demo sessions."""
-    with httpx.Client(base_url=api_base, timeout=30.0) as client:
+    token = _demo_token()
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    with httpx.Client(base_url=api_base, timeout=30.0, headers=headers) as client:
         for _ in range(100):
             try:
                 if client.get("/v1/healthz").status_code == 200:
