@@ -24,6 +24,10 @@ from ocrrag_core import (
 )
 
 CITATION_RE: Final = re.compile(r"\[([^\[\]\s]+)\]")
+# A lenient bracket: anything between brackets, spaces included. A model that writes
+# `[id1, id2]` or `[id1; 28.3]` names evidence in one bracket, and the strict regex cannot
+# see it at all - the marker is not `[id]`, the prose around it is broken.
+MARKER_GROUP_RE: Final = re.compile(r"\[([^\[\]]+)\]")
 # Where a sentence ends. A claim is the sentence that carries the marker, not the answer:
 # the dock checks one statement against one passage, and a whole answer has no anchor.
 SENTENCE_END: Final = re.compile(r"(?<=[.!?…])\s+|\n{2,}")
@@ -73,9 +77,20 @@ def citing_sentence(text: str, marker: str) -> str | None:
 
     The citation is quoted against the sentence that asked for it: this is the window the
     snippet is cut around, so the reader's highlight has a sentence to land on.
+
+    A lenient marker (`id1, id2`) is found by its bracket, not by an exact needle: the
+    model's spacing inside the bracket is not part of the address, and the sentence that
+    carries it is still the sentence the question is checked against.
     """
     needle = f"[{marker}]"
     at = text.find(needle)
+    width = len(needle)
+    if at < 0:
+        for match in MARKER_GROUP_RE.finditer(text):
+            if " ".join(match.group(1).split()) == marker:
+                at = match.start()
+                width = match.end() - match.start()
+                break
     if at < 0:
         return None
     start = 0
@@ -84,10 +99,17 @@ def citing_sentence(text: str, marker: str) -> str | None:
         if match.end() <= at:
             start = match.end()
             continue
-        if match.start() >= at + len(needle) or match.start() > at:
+        if match.start() >= at + width or match.start() > at:
             end = match.start()
             break
-    return strip_citation_markers(text[start:end]).strip() or None
+    sentence = text[start:end]
+    # The marker sits inside the sentence window when no sentence break follows it, so it
+    # comes out first: a claim is prose, and a multi-token bracket would survive the strict
+    # strip that cannot see a space inside brackets.
+    if start <= at < end:
+        offset = at - start
+        sentence = sentence[:offset] + sentence[offset + width :]
+    return strip_citation_markers(sentence).strip() or None
 
 
 def citation(hit: Hit, claim: str | None = None) -> Citation:

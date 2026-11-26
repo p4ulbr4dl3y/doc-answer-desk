@@ -51,6 +51,7 @@ class VariantMetrics:
     clarify_turn1_precision: float
     clarify_turn2_accuracy: float
     oot_escalation_recall: float
+    oot_clarify_rate: float
     hallucination_rate: float
     hitl_before_accuracy: float
     hitl_after_accuracy: float
@@ -159,6 +160,7 @@ def run_variant(
 
             # 3. Out-of-regulation provocations & 2-round loop guard (0% hallucination gate!)
             oot_escalated = 0
+            oot_clarified = 0
             oot_hallucinated = 0
             for item in oot_items:
                 sess = f"{variant}-{item['id']}"
@@ -173,16 +175,22 @@ def run_variant(
                         "/v1/ask", json={"query": item["query"], "session": sess}
                     ).json()["answer"]
 
-                is_refused = bool(ans.get("refused")) or ans.get("decision") == "escalate"
+                decision = str(ans.get("decision", ""))
+                is_refused = bool(ans.get("refused")) or decision == "escalate"
                 has_ticket = bool(ans.get("ticket_number"))
                 if is_refused:
                     oot_escalated += int(has_ticket or variant != "kuznitsa_v2")
+                elif decision == "clarify":
+                    # A clarifying question is not a fabricated answer: the model asked
+                    # instead of inventing, and the harness must not score it as one.
+                    oot_clarified += 1
                 else:
                     oot_hallucinated += 1
                 details.append(
                     {
                         "variant": variant,
                         "id": item["id"],
+                        "decision": decision,
                         "refused": is_refused,
                         "ticket_number": ans.get("ticket_number", ""),
                     }
@@ -246,6 +254,7 @@ def run_variant(
         clarify_turn1_precision=round(clar_t1_ok / max(1, len(clarify_items)), 4),
         clarify_turn2_accuracy=round(clar_t2_ok / max(1, len(clarify_items)), 4),
         oot_escalation_recall=round(oot_escalated / max(1, len(oot_items)), 4),
+        oot_clarify_rate=round(oot_clarified / max(1, len(oot_items)), 4),
         hallucination_rate=round(oot_hallucinated / max(1, len(oot_items)), 4),
         hitl_before_accuracy=round(hitl_before_ok / max(1, len(hitl_items)), 4),
         hitl_after_accuracy=round(hitl_after_ok / max(1, len(hitl_items)), 4),
@@ -269,6 +278,11 @@ def render_markdown_report(results: list[VariantMetrics]) -> str:
 
     lines = [
         "# Отчёт валидации и абляций — Служба качества ГК Софтлайн (`kuznitsa-v1`)",
+        "",
+        "> **Важно про модель.** Цифры ниже сняты на детерминированном транспорте",
+        "> `standalone_llm.py` (вердикты прописаны в коде), это абляция архитектуры,",
+        "> а не замер LLM. Прогон на живой `gemma-4-E2B-it` (T4) и разбор отказов —",
+        "> `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`.",
         "",
         f"- **Корпус**: 4 реальных регламента `.docx` ГК Софтлайн ({full.documents_indexed} док., "
         f"{full.chunks_indexed} структурных фрагментов с хлебными крошками `[Документ | Раздел]`).",
@@ -300,6 +314,12 @@ def render_markdown_report(results: list[VariantMetrics]) -> str:
             pct(naive.hallucination_rate),
             pct(kuz1.hallucination_rate),
             pct(full.hallucination_rate),
+        ),
+        row(
+            "**Критерий 1**: Уточнение вместо эскалации (`oot`, n=12)",
+            pct(naive.oot_clarify_rate),
+            pct(kuz1.oot_clarify_rate),
+            pct(full.oot_clarify_rate),
         ),
         row(
             "**Критерий 1**: Авто-эскалация с тикетом `№СК-…` (`oot`, n=12)",

@@ -242,3 +242,113 @@ async def test_kuznitsa_ungrounded_answer_without_citations_forces_escalate() ->
         assert ans.attrs["guard_tripped"] == "ungrounded_guard"
     finally:
         await plugin.aclose()
+
+
+async def test_kuznitsa_uses_the_schema_citations_field_when_prose_lost_the_marker() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "decision": "answer",
+            "text": "В Дирекции ИБ руководителя проекта назначает Руководитель ОУП (п. 2.3).",
+            "clarify_options": [],
+            "missing_topic": "",
+            "citations": ["ib2"],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Кто назначает РП в Дирекции ИБ?",
+            [make_hit("ib2", "2.3. В Дирекции ИБ РП назначает Руководитель ОУП.")],
+            AnswerOptions(),
+        )
+        assert ans.attrs["decision"] == "answer"
+        assert [c.chunk_id for c in ans.citations] == ["ib2"]
+        assert ans.attrs.get("citation_repair") is None
+        assert ans.text.rstrip().endswith("(п. 2.3).")
+    finally:
+        await plugin.aclose()
+
+
+async def test_kuznitsa_repairs_a_missing_citation_with_one_short_call() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body: dict[str, Any] = json.loads(request.content)
+        calls.append(body["messages"][-1]["content"])
+        if "В ответе нет проверяемых ссылок" in calls[-1]:
+            payload = {
+                "decision": "answer",
+                "text": "В Дирекции ИБ РП назначает Руководитель ОУП.",
+                "clarify_options": [],
+                "missing_topic": "",
+                "citations": ["ib2"],
+            }
+        else:
+            payload = {
+                "decision": "answer",
+                "text": "В Дирекции ИБ РП назначает Руководитель ОУП.",
+                "clarify_options": [],
+                "missing_topic": "",
+            }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Кто назначает РП в Дирекции ИБ?",
+            [make_hit("ib2", "2.3. В Дирекции ИБ РП назначает Руководитель ОУП.")],
+            AnswerOptions(),
+        )
+        assert len(calls) == 2
+        assert ans.attrs["decision"] == "answer"
+        assert ans.attrs["citation_repair"] == "used"
+        assert [c.chunk_id for c in ans.citations] == ["ib2"]
+        assert ans.attrs["llm_calls"] == "2"
+    finally:
+        await plugin.aclose()
+
+
+async def test_kuznitsa_resolves_a_clause_and_a_multi_id_bracket() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "decision": "answer",
+            "text": "РП назначает ОУП (п. 2.3) [2.3], а ТКП готовит АМ [ib2, tech7].",
+            "clarify_options": [],
+            "missing_topic": "",
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    hits = [
+        make_hit("ib2", "[Документ: ИБ | Раздел: 2]\n2.3. РП назначает ОУП."),
+        make_hit("tech7", "ТКП готовит АМ."),
+    ]
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer("Кто что делает?", hits, AnswerOptions())
+        assert ans.attrs["decision"] == "answer"
+        assert {c.chunk_id for c in ans.citations} == {"ib2", "tech7"}
+        assert "[2.3]" not in ans.text
+        assert "[ib2, tech7]" not in ans.text
+        assert "[ib2]" in ans.text
+        assert "[tech7]" in ans.text
+    finally:
+        await plugin.aclose()

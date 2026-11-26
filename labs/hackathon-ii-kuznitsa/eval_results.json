@@ -9,11 +9,12 @@
       "clarify_turn1_precision": 0.0,
       "clarify_turn2_accuracy": 0.0,
       "oot_escalation_recall": 0.0,
+      "oot_clarify_rate": 0.0,
       "hallucination_rate": 1.0,
       "hitl_before_accuracy": 0.0,
       "hitl_after_accuracy": 0.0,
       "sft_exported_records": 0,
-      "elapsed_s": 4.56
+      "elapsed_s": 4.05
     },
     {
       "variant": "kuz1_only",
@@ -24,11 +25,12 @@
       "clarify_turn1_precision": 0.0,
       "clarify_turn2_accuracy": 0.0,
       "oot_escalation_recall": 0.0,
+      "oot_clarify_rate": 0.0,
       "hallucination_rate": 1.0,
       "hitl_before_accuracy": 0.0,
       "hitl_after_accuracy": 0.0,
       "sft_exported_records": 0,
-      "elapsed_s": 5.1
+      "elapsed_s": 4.42
     },
     {
       "variant": "kuznitsa_v2",
@@ -39,11 +41,12 @@
       "clarify_turn1_precision": 1.0,
       "clarify_turn2_accuracy": 0.7857,
       "oot_escalation_recall": 1.0,
+      "oot_clarify_rate": 0.0,
       "hallucination_rate": 0.0,
       "hitl_before_accuracy": 0.0,
       "hitl_after_accuracy": 1.0,
       "sft_exported_records": 6,
-      "elapsed_s": 7.59
+      "elapsed_s": 7.77
     }
   ],
   "details": [
@@ -278,72 +281,84 @@
     {
       "variant": "naive_rag",
       "id": "esc-01",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-02",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-03",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-04",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-05",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-06",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-07",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-08",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-09",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-10",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-11",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "naive_rag",
       "id": "esc-12-loop",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
@@ -578,72 +593,84 @@
     {
       "variant": "kuz1_only",
       "id": "esc-01",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-02",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-03",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-04",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-05",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-06",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-07",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-08",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-09",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-10",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-11",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
     {
       "variant": "kuz1_only",
       "id": "esc-12-loop",
+      "decision": "",
       "refused": false,
       "ticket_number": ""
     },
@@ -878,72 +905,84 @@
     {
       "variant": "kuznitsa_v2",
       "id": "esc-01",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0002"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-02",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0003"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-03",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0004"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-04",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0005"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-05",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0006"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-06",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0007"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-07",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0008"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-08",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0009"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-09",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0010"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-10",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0011"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-11",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0012"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-12-loop",
+      "decision": "escalate",
       "refused": true,
       "ticket_number": "СК-0013"
     }

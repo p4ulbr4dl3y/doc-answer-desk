@@ -23,11 +23,12 @@ from ocrrag_core import (
 from ocrrag_core.types import HitsFound, StepStarted
 from ocrrag_lib_answer import (
     append_history,
-    citation_markers,
+    canonicalize_citation_markers,
     escape_structure,
     history_citations,
+    marker_groups,
     normalize_citations_in_text,
-    resolve_citations,
+    resolve_citations_lenient,
     select_hits,
     selection_attrs,
     strip_citation_markers,
@@ -39,6 +40,7 @@ from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
 from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted
+from .repair import repair_citations
 from .settings import KuznitsaSettings
 from .verdict import (
     CLARIFY_FALLBACK,
@@ -366,10 +368,37 @@ class KuznitsaAnswerer:
             )
             guard_tripped = "clarify_loop_guard"
 
-        markers = citation_markers(text)
-        citations = resolve_citations(markers, seen, history=history_cits, text=text)[
-            : opts.max_citations
-        ]
+        markers = marker_groups(text)
+        citations, marker_map = resolve_citations_lenient(
+            [*verdict.citations, *markers], seen, history=history_cits, text=text
+        )
+        citations = citations[: opts.max_citations]
+        repair_used = False
+
+        # A correct answer that lost its address: one short repeat may recover the chunk id
+        # from the fragments the model read. The repair may only pick ids from `seen`, so a
+        # hallucinated citation is impossible; a still-empty verdict falls through to the
+        # hard grounding guard below.
+        if (
+            decision == "answer"
+            and self._settings.enforce_citations
+            and not citations
+            and self._settings.repair_citations
+            and seen
+        ):
+            repair_used = True
+            repaired = await repair_citations(
+                self._client,
+                messages,
+                text,
+                stats=stats,
+                max_tokens=min(self._settings.max_tokens, 600),
+            )
+            if repaired:
+                citations, marker_map = resolve_citations_lenient(
+                    [*repaired, *markers], seen, history=history_cits, text=text
+                )
+                citations = citations[: opts.max_citations]
 
         # Hard grounding guard: an `answer` with zero verified citations cannot pass.
         if decision == "answer" and self._settings.enforce_citations and not citations:
@@ -390,6 +419,7 @@ class KuznitsaAnswerer:
             if "?" not in text:
                 text = f"{text.rstrip('.!')}?"
         else:
+            text = canonicalize_citation_markers(text, marker_map)
             text = normalize_citations_in_text(text, citations)
 
         if not text:
@@ -423,6 +453,10 @@ class KuznitsaAnswerer:
             attrs["missing_topic"] = missing_topic
         if guard_tripped:
             attrs["guard_tripped"] = guard_tripped
+        if verdict.citations:
+            attrs["verdict_citations"] = str(len(verdict.citations))
+        if repair_used:
+            attrs["citation_repair"] = "used"
 
         await append_private_trace(
             self._settings.trace_dir,

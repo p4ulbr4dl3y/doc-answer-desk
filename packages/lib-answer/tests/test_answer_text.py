@@ -9,12 +9,15 @@ from ocrrag_lib_answer import (
     TRUNCATION_MARKER,
     answer_body,
     append_history,
+    canonicalize_citation_markers,
     citation_markers,
     cut_at_boundary,
     format_hits,
     history_citations,
+    marker_groups,
     normalize_citations_in_text,
     resolve_citations,
+    resolve_citations_lenient,
     select_hits,
     strip_citation_markers,
     strip_tool_markup,
@@ -24,12 +27,18 @@ from ocrrag_lib_answer import (
 
 
 def hit(
-    chunk_id: str, text: str, *, score: float = 0.5, page: int = 0, blocks: tuple[str, ...] = ()
+    chunk_id: str,
+    text: str,
+    *,
+    score: float = 0.5,
+    page: int = 0,
+    blocks: tuple[str, ...] = (),
+    doc: str = "d",
 ) -> Hit:
     return Hit(
         chunk=Chunk(
             id=chunk_id,
-            document_id="d",
+            document_id=doc,
             text=text,
             order=0,
             page_from=page,
@@ -464,3 +473,69 @@ def test_format_hits_includes_sanitized_non_empty_source() -> None:
         "source=Организация проектной деятельности Тех дирекции.docx (forged)"
     )
     assert body == "Пункт 2.18 регламента."
+
+
+# --- lenient markers: a model that cites by meaning, not by address ----------
+
+
+def test_a_multi_id_bracket_names_every_chunk_it_lists() -> None:
+    seen = {"a1": hit("a1", "ставка 10%"), "b2": hit("b2", "срок 30 дней")}
+    text = "Ставка 10% и срок 30 дней [a1, b2]."
+
+    assert marker_groups(text) == ["a1, b2"]
+    citations, marker_map = resolve_citations_lenient(marker_groups(text), seen, text=text)
+
+    assert [item.chunk_id for item in citations] == ["a1", "b2"]
+    assert marker_map == {"a1, b2": ("a1", "b2")}
+    # The claim is the sentence the bracket ended, for both citations.
+    assert citations[0].claim == citations[1].claim == "Ставка 10% и срок 30 дней."
+    assert canonicalize_citation_markers(text, marker_map) == "Ставка 10% и срок 30 дней [a1] [b2]."
+
+
+def test_a_clause_number_names_the_chunk_whose_heading_it_is() -> None:
+    seen = {
+        "a1": hit("a1", "[Документ: ТехД | Раздел: 2. Скоринг]\n2.1. Сделка скорится."),
+        "b2": hit("b2", "[Документ: ИБ | Раздел: 3. РП]\n3.2. РП назначает ОУП."),
+    }
+
+    citations, marker_map = resolve_citations_lenient(["3.2"], seen)
+
+    assert [item.chunk_id for item in citations] == ["b2"]
+    assert marker_map == {"3.2": ("b2",)}
+
+
+def test_a_document_id_names_the_best_chunk_of_that_document() -> None:
+    doc = "d0a84128c45ba50e"
+    seen = {
+        "a1": hit("a1", "ставка 10%", doc=doc),
+        "b2": hit("b2", "срок 30 дней", doc=doc),
+    }
+
+    citations, _ = resolve_citations_lenient([doc], seen)
+
+    # First in relevance order: the best chunk that the document id can stand for.
+    assert [item.chunk_id for item in citations] == ["a1"]
+
+
+def test_lenient_resolution_still_refuses_an_id_nobody_saw() -> None:
+    hex_id = "3f9c1d2e7b6a4c50"
+    seen = {hex_id: hit(hex_id, "ставка 10%")}
+
+    for marker in ("1", "3f9c1d2e7b6a4c51", "c7"):
+        citations, marker_map = resolve_citations_lenient([marker], seen)
+        assert citations == []
+        assert marker_map == {}
+
+
+def test_canonicalize_removes_a_marker_shaped_bracket_that_named_nothing() -> None:
+    text = "Срок 30 дней [3f9c1d2e7b6a4c51], ставка 10%."
+
+    cleaned = canonicalize_citation_markers(text, {})
+
+    assert cleaned == "Срок 30 дней, ставка 10%."
+
+
+def test_canonicalize_leaves_a_plain_bracket_and_a_markdown_link_alone() -> None:
+    text = "В 2024 [2024] году см. [регламент](https://example.test/reg)."
+
+    assert canonicalize_citation_markers(text, {}) == text

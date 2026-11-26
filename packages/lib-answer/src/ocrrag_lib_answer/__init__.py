@@ -29,6 +29,11 @@ from .hits import (
     select_hits,
     selection_attrs,
 )
+from .lenient import (
+    canonicalize_citation_markers,
+    marker_groups,
+    resolve_citations_lenient,
+)
 from .messages import append_history, estimate_messages, user_message
 from .prompts import DEFAULT_SYSTEM_PROMPT, default_system_prompt
 from .tables import format_tables_for_prompt
@@ -63,6 +68,7 @@ __all__ = [
     "HitSelection",
     "answer_body",
     "append_history",
+    "canonicalize_citation_markers",
     "citation",
     "citation_markers",
     "citing_sentence",
@@ -74,9 +80,11 @@ __all__ = [
     "format_tables_for_prompt",
     "history_citations",
     "json_schema_body",
+    "marker_groups",
     "normalize_citations_in_text",
     "parse_verdict",
     "resolve_citations",
+    "resolve_citations_lenient",
     "select_hits",
     "selection_attrs",
     "strip_citation_markers",

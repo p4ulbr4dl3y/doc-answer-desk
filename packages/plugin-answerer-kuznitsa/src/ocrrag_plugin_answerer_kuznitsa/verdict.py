@@ -27,6 +27,7 @@ CLARIFY_FALLBACK: Final[str] = (
 _MAX_OPTIONS: Final[int] = 4
 _MAX_OPTION_CHARS: Final[int] = 120
 _MAX_TOPIC_CHARS: Final[int] = 140
+_MAX_CITATIONS: Final[int] = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +38,7 @@ class KuznitsaVerdict:
     text: str
     clarify_options: tuple[str, ...] = ()
     missing_topic: str = ""
+    citations: tuple[str, ...] = ()
 
 
 def _strip_thinking_and_fence(raw: str) -> str:
@@ -72,6 +74,28 @@ def _clean_options(raw_options: Any) -> tuple[str, ...]:
         if norm and norm not in seen:
             seen.append(norm)
         if len(seen) >= _MAX_OPTIONS:
+            break
+    return tuple(seen)
+
+
+def _clean_citations(raw: Any) -> tuple[str, ...]:
+    """Chunk references the model put in the schema field, in its own order.
+
+    A 2B model that loses the marker in prose still knows which fragment it read, and the
+    schema field is where that knowledge survives punctuation. The tokens are kept as
+    written: resolving them against `seen` is the answerer's job, and a token that names
+    nothing must not become a citation of the nearest chunk.
+    """
+    if not isinstance(raw, list):
+        return ()
+    seen: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        norm = " ".join(item.split()).strip(" -•;\t")[:80]
+        if norm and norm not in seen:
+            seen.append(norm)
+        if len(seen) >= _MAX_CITATIONS:
             break
     return tuple(seen)
 
@@ -120,20 +144,23 @@ def parse_kuznitsa_verdict(raw: str) -> KuznitsaVerdict:
         text_val = str(data.get("text") or "").strip()
         options = _clean_options(data.get("clarify_options"))
         topic = " ".join(str(data.get("missing_topic") or "").split())[:_MAX_TOPIC_CHARS]
+        citations = _clean_citations(data.get("citations"))
         if dec_raw == "clarify":
             return KuznitsaVerdict(
                 decision="clarify",
                 text=text_val or CLARIFY_FALLBACK,
                 clarify_options=options,
+                citations=citations,
             )
         if dec_raw == "escalate":
             return KuznitsaVerdict(
                 decision="escalate",
                 text=text_val or ESCALATE_FALLBACK,
                 missing_topic=topic,
+                citations=citations,
             )
         if dec_raw == "answer":
-            return KuznitsaVerdict(decision="answer", text=text_val)
+            return KuznitsaVerdict(decision="answer", text=text_val, citations=citations)
 
     legacy = parse_verdict(raw)
     if legacy is not None:
