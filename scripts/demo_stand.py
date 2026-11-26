@@ -26,6 +26,27 @@ if str(LAB_DIR) not in sys.path:
     sys.path.insert(0, str(LAB_DIR))
 
 
+# Litestar logs each request through `uvicorn.access` with a pre-formatted message and no
+# `record.args`; uvicorn's own `AccessFormatter` unpacks `args` and crashes with a logging
+# traceback on every request. A plain formatter keeps the demo console readable.
+LOG_CONFIG: dict[str, Any] = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "plain",
+            "stream": "ext://sys.stderr",
+        }
+    },
+    "loggers": {
+        name: {"handlers": ["console"], "level": "INFO", "propagate": False}
+        for name in ("uvicorn", "uvicorn.error", "uvicorn.access")
+    },
+}
+
+
 def _load_app_factory() -> Any:
     spec = importlib.util.spec_from_file_location("app_factory", LAB_DIR / "app_factory.py")
     if spec is None or spec.loader is None:
@@ -163,7 +184,7 @@ def main() -> int:
         )
         seeder.start()
 
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info", log_config=LOG_CONFIG)
     return 0
 
 
