@@ -11,6 +11,7 @@ from litestar import Litestar
 from ocrrag_api import create_app
 from ocrrag_api.auth import AuthSettings
 from ocrrag_core import Registry
+from ocrrag_eval import CachingRegistry, ChatCacheTransport
 from ocrrag_plugin_answerer_kuznitsa import KuznitsaAnswerer
 from ocrrag_plugin_answerer_plain import PlainAnswerer
 from standalone_llm import build_standalone_transport
@@ -29,6 +30,9 @@ def build_kuznitsa_app(
     llm_url: str | None = None,
     llm_model: str = "Qwen/Qwen3-8B",
     llm_api_key: str = "EMPTY",
+    chat_cache: str | Path | None = None,
+    embed_cache: str | Path | None = None,
+    rerank_cache: str | Path | None = None,
     host: str = "127.0.0.1",
 ) -> Litestar:
     """Create a complete Litestar app wired with Softline `.docx` regulations & Quality KB."""
@@ -54,7 +58,10 @@ def build_kuznitsa_app(
 
     effective_base_url = llm_url or "http://standalone.local/v1"
     if use_kuznitsa_answerer:
-        transport = None if llm_url else build_standalone_transport(allow_3way=True)
+        if llm_url and chat_cache is not None:
+            transport = ChatCacheTransport(chat_cache)
+        else:
+            transport = None if llm_url else build_standalone_transport(allow_3way=True)
         registry.register_instance(
             "answerer",
             KuznitsaAnswerer(transport=transport, condense_transport=transport),
@@ -160,6 +167,9 @@ def build_kuznitsa_app(
 
     spec_path = state_dir / f"pipeline-{variant}.yaml"
     spec_path.write_text(yaml.safe_dump(spec_dict, allow_unicode=True), encoding="utf-8")
+
+    if embed_cache is not None or rerank_cache is not None:
+        registry = CachingRegistry(registry, embed_cache, rerank_cache)
 
     return create_app(
         spec_path=spec_path,

@@ -150,6 +150,7 @@ def run_variant(
     app_builder: Any = None,
     ingest_timeout_s: float = 45.0,
     checkpoint: _Checkpoint | None = None,
+    app_kwargs: dict[str, Any] | None = None,
 ) -> tuple[VariantMetrics, list[dict[str, Any]]]:
     t0 = time.monotonic()
     details: list[dict[str, Any]] = []
@@ -162,6 +163,7 @@ def run_variant(
             llm_url=llm_url,
             llm_model=llm_model,
             llm_api_key=llm_api_key,
+            **(app_kwargs or {}),
         )
         with TestClient(app) as client:
             _wait_ingest(client, timeout_s=ingest_timeout_s)
@@ -416,12 +418,49 @@ def main() -> int:
         action="store_true",
         help="Reuse the checkpoint: already measured scenarios are not re-asked.",
     )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=None,
+        help="Directory for all three sqlite caches: chat, embeddings and rerank.",
+    )
+    parser.add_argument(
+        "--chat-cache",
+        type=Path,
+        default=None,
+        help="sqlite file of exact LLM completions: reuse a prompt only while it is unchanged.",
+    )
+    parser.add_argument(
+        "--embed-cache",
+        type=Path,
+        default=None,
+        help="sqlite file of cached embeddings: skip re-embedding the corpus on every run.",
+    )
+    parser.add_argument(
+        "--rerank-cache",
+        type=Path,
+        default=None,
+        help="sqlite file of cached (query, chunk) rerank scores.",
+    )
     args = parser.parse_args()
+
+    if args.cache_dir is not None:
+        args.chat_cache = args.chat_cache or args.cache_dir / "chat.sqlite"
+        args.embed_cache = args.embed_cache or args.cache_dir / "embed.sqlite"
+        args.rerank_cache = args.rerank_cache or args.cache_dir / "rerank.sqlite"
+    app_kwargs = {
+        name: getattr(args, name)
+        for name in ("chat_cache", "embed_cache", "rerank_cache")
+        if getattr(args, name) is not None
+    }
 
     dataset = [
         json.loads(ln) for ln in args.golden.read_text(encoding="utf-8").splitlines() if ln.strip()
     ]
     variants: tuple[str, ...] = tuple(v.strip() for v in args.variants.split(",") if v.strip())
+    if args.retrieval == "prod" and variants != ("kuznitsa_v2",):
+        print(f"prod parity only supports kuznitsa_v2; ignoring variants {variants}")
+        variants = ("kuznitsa_v2",)
     app_builder = None
     ingest_timeout_s = 45.0
     if args.retrieval == "prod":
@@ -447,6 +486,7 @@ def main() -> int:
             app_builder=app_builder,
             ingest_timeout_s=ingest_timeout_s,
             checkpoint=checkpoint,
+            app_kwargs=app_kwargs,
         )
         metrics_list.append(m)
         all_details.extend(det)
@@ -471,6 +511,8 @@ def main() -> int:
         "resumed": args.resume and bool(done),
         "scenarios": done,
     }
+    if app_kwargs:
+        meta["caches"] = {name: str(path) for name, path in app_kwargs.items()}
     args.json_out.write_text(
         json.dumps(
             {

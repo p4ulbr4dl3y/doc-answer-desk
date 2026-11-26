@@ -8,6 +8,13 @@ questions, `metrics` the versioned definitions of "worse", `snapshot` the gate.
 from __future__ import annotations
 
 from .caching import CachingRegistry
+from .chat_cache import (
+    ChatCacheStats,
+    ChatCacheStore,
+    ChatCacheTransport,
+    cache_metadata,
+    chat_key,
+)
 from .corpus import CorpusDoc, load_corpus
 from .dataset import (
     AnswerRecord,
@@ -75,6 +82,9 @@ __all__ = [
     "REPLAY_MEDIA_TYPE",
     "AnswerRecord",
     "CachingRegistry",
+    "ChatCacheStats",
+    "ChatCacheStore",
+    "ChatCacheTransport",
     "CorpusDoc",
     "Dataset",
     "EmbedCacheStats",
@@ -102,7 +112,9 @@ __all__ = [
     "applicable_answer_metrics",
     "build_registry",
     "build_span_dataset",
+    "cache_metadata",
     "cache_scope",
+    "chat_key",
     "compare",
     "evaluate",
     "evaluate_answers",

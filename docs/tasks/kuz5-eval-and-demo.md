@@ -5,6 +5,10 @@ scope:
   - labs/hackathon-ii-kuznitsa/**
   - data/golden/kuznitsa-v1.jsonl
   - scripts/eval_kuznitsa.py
+  - packages/eval/src/ocrrag_eval/chat_cache.py
+  - packages/eval/tests/test_chat_cache.py
+  - labs/hackathon-ii-kuznitsa/app_factory.py
+  - labs/hackathon-ii-kuznitsa/parity_app.py
   - scripts/demo_stand.py
   - docs/tasks/kuz5-eval-and-demo.md
   - docs/tasks/README.md

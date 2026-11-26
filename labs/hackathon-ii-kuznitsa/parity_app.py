@@ -22,6 +22,7 @@ from litestar import Litestar
 from ocrrag_api import create_app
 from ocrrag_api.auth import AuthMode, AuthSettings
 from ocrrag_core import Registry
+from ocrrag_eval import CachingRegistry, ChatCacheTransport
 from ocrrag_plugin_answerer_kuznitsa import KuznitsaAnswerer
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +44,9 @@ def build_parity_app(
     dsn: str | None = None,
     dim: int = 1024,
     rerank_top_n: int = 15,
+    chat_cache: str | Path | None = None,
+    embed_cache: str | Path | None = None,
+    rerank_cache: str | Path | None = None,
     host: str = "127.0.0.1",
 ) -> Litestar:
     """Build the app with real embedder, pgvector store and reranker."""
@@ -62,8 +66,9 @@ def build_parity_app(
     from standalone_retrieval import OfficeLocalOcr
 
     registry.register_instance("ocr", OfficeLocalOcr())
+    transport = ChatCacheTransport(chat_cache) if chat_cache is not None else None
     registry.register_instance(
-        "answerer", KuznitsaAnswerer(transport=None, condense_transport=None)
+        "answerer", KuznitsaAnswerer(transport=transport, condense_transport=transport)
     )
 
     spec_dict = {
@@ -171,6 +176,9 @@ def build_parity_app(
 
     spec_path = state_dir / f"pipeline-{variant}.yaml"
     spec_path.write_text(yaml.safe_dump(spec_dict, allow_unicode=True), encoding="utf-8")
+
+    if embed_cache is not None or rerank_cache is not None:
+        registry = CachingRegistry(registry, embed_cache, rerank_cache)
 
     return create_app(
         spec_path=spec_path,
