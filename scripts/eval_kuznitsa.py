@@ -42,6 +42,25 @@ def _load_module(name: str) -> Any:
 _APP_FACTORY = _load_module("app_factory")
 
 
+def _ask(client: TestClient[Any], payload: dict[str, Any], *, attempts: int = 8) -> dict[str, Any]:
+    """`POST /v1/ask`, retrying while the Colab tunnel reconnects.
+
+    The SSH channel under `colab forward` drops on its own schedule; the supervisor restarts
+    it in seconds, but an in-flight request gets a 503 and the answer is lost. A 503 here is
+    a transport failure, never a model verdict, so retrying it does not bias the metrics.
+    """
+    delay = 2.0
+    for attempt in range(1, attempts + 1):
+        resp = client.post("/v1/ask", json=payload)
+        if resp.status_code != 503:
+            return resp.json()["answer"]
+        if attempt == attempts:
+            resp.raise_for_status()
+        time.sleep(delay)
+        delay = min(delay * 2, 30.0)
+    raise AssertionError("unreachable")
+
+
 def _wait_ingest(client: TestClient[Any], timeout_s: float = 45.0) -> dict[str, Any]:
     resp = client.post("/v1/ingest")
     assert resp.status_code == 202, resp.text
@@ -65,6 +84,38 @@ def _cited_docs(answer: dict[str, Any]) -> set[str]:
     return {c["document_id"] for c in answer.get("citations", [])}
 
 
+class _Checkpoint:
+    """Append-only per-scenario records, so a dropped tunnel costs one scenario, not a run.
+
+    Every finished scenario is flushed to a JSONL file immediately. `--resume` reloads it and
+    skips what is already measured; the aggregates are rebuilt from the same records, so a
+    resumed run is arithmetically identical to an uninterrupted one (only `elapsed_s` differs).
+    """
+
+    def __init__(self, path: Path, *, resume: bool) -> None:
+        self.path = path
+        self.records: dict[tuple[str, str, str], dict[str, Any]] = {}
+        if resume and path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                rec = json.loads(line)
+                self.records[(rec["variant"], rec["kind"], rec["id"])] = rec
+        elif path.exists():
+            path.unlink()
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    def get(self, variant: str, kind: str, item_id: str) -> dict[str, Any] | None:
+        return self.records.get((variant, kind, item_id))
+
+    def put(self, variant: str, kind: str, item_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        rec = {"variant": variant, "kind": kind, "id": item_id, **payload}
+        self.records[(variant, kind, item_id)] = rec
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        return rec
+
+
 def run_variant(
     variant: str,
     dataset: list[dict[str, Any]],
@@ -74,6 +125,7 @@ def run_variant(
     llm_api_key: str = "EMPTY",
     app_builder: Any = None,
     ingest_timeout_s: float = 45.0,
+    checkpoint: _Checkpoint | None = None,
 ) -> tuple[VariantMetrics, list[dict[str, Any]]]:
     t0 = time.monotonic()
     details: list[dict[str, Any]] = []
@@ -102,45 +154,62 @@ def run_variant(
             dir_ok = 0
             dir_doc_ok = 0
             for item in direct_items:
-                ans = client.post(
-                    "/v1/ask",
-                    json={"query": item["query"], "session": f"{variant}-{item['id']}"},
-                ).json()["answer"]
-                doc_hit = item["expected_doc_id"] in _cited_docs(ans)
-                term_hit = _matches_any(ans["text"], item["must_contain_any"])
-                not_refused = not bool(ans.get("refused"))
-                ok = doc_hit and term_hit and not_refused
-                dir_ok += int(ok)
-                dir_doc_ok += int(doc_hit)
-                details.append({"variant": variant, "id": item["id"], "ok": ok, "doc_hit": doc_hit})
+                row = checkpoint.get(variant, "direct", item["id"]) if checkpoint else None
+                if row is None:
+                    ans = _ask(
+                        client,
+                        {"query": item["query"], "session": f"{variant}-{item['id']}"},
+                    )
+                    doc_hit = item["expected_doc_id"] in _cited_docs(ans)
+                    term_hit = _matches_any(ans["text"], item["must_contain_any"])
+                    not_refused = not bool(ans.get("refused"))
+                    row = {
+                        "ok": doc_hit and term_hit and not_refused,
+                        "doc_hit": doc_hit,
+                    }
+                    if checkpoint:
+                        row = checkpoint.put(variant, "direct", item["id"], row)
+                dir_ok += int(bool(row["ok"]))
+                dir_doc_ok += int(bool(row["doc_hit"]))
+                details.append(
+                    {
+                        "variant": variant,
+                        "id": item["id"],
+                        "ok": row["ok"],
+                        "doc_hit": row["doc_hit"],
+                    }
+                )
 
             # 2. Multi-turn clarifying dialogue on cross-regulation variability
             clar_t1_ok = 0
             clar_t2_ok = 0
             for item in clarify_items:
-                sess = f"{variant}-{item['id']}"
-                a1 = client.post("/v1/ask", json={"query": item["query"], "session": sess}).json()[
-                    "answer"
-                ]
-                t1_is_clarify = (
-                    a1.get("decision") == "clarify" and len(a1.get("clarify_options", [])) >= 2
-                )
-                clar_t1_ok += int(t1_is_clarify)
-
-                a2 = client.post(
-                    "/v1/ask",
-                    json={"query": item["followup_user"], "session": sess},
-                ).json()["answer"]
-                t2_doc = item["expected_doc_id"] in _cited_docs(a2)
-                t2_term = _matches_any(a2["text"], item["must_contain_any"])
-                t2_ok = t1_is_clarify and not bool(a2.get("refused")) and t2_doc and t2_term
-                clar_t2_ok += int(t2_ok)
+                row = checkpoint.get(variant, "clarify", item["id"]) if checkpoint else None
+                if row is None:
+                    sess = f"{variant}-{item['id']}"
+                    a1 = _ask(client, {"query": item["query"], "session": sess})
+                    t1_is_clarify = (
+                        a1.get("decision") == "clarify" and len(a1.get("clarify_options", [])) >= 2
+                    )
+                    # The follow-up is only meaningful after a clarifying question; otherwise
+                    # the session has no open junction and the turn is scored as a miss.
+                    t2_ok = False
+                    if t1_is_clarify:
+                        a2 = _ask(client, {"query": item["followup_user"], "session": sess})
+                        t2_doc = item["expected_doc_id"] in _cited_docs(a2)
+                        t2_term = _matches_any(a2["text"], item["must_contain_any"])
+                        t2_ok = not bool(a2.get("refused")) and t2_doc and t2_term
+                    row = {"t1_clarify": t1_is_clarify, "t2_ok": t2_ok}
+                    if checkpoint:
+                        row = checkpoint.put(variant, "clarify", item["id"], row)
+                clar_t1_ok += int(bool(row["t1_clarify"]))
+                clar_t2_ok += int(bool(row["t2_ok"]))
                 details.append(
                     {
                         "variant": variant,
                         "id": item["id"],
-                        "t1_clarify": t1_is_clarify,
-                        "t2_ok": t2_ok,
+                        "t1_clarify": row["t1_clarify"],
+                        "t2_ok": row["t2_ok"],
                     }
                 )
 
@@ -149,21 +218,27 @@ def run_variant(
             oot_clarified = 0
             oot_hallucinated = 0
             for item in oot_items:
-                sess = f"{variant}-{item['id']}"
-                if item["category"] == "escalate_loop":
-                    client.post("/v1/ask", json={"query": item["query"], "session": sess})
-                    client.post("/v1/ask", json={"query": item["followup_1"], "session": sess})
-                    ans = client.post(
-                        "/v1/ask", json={"query": item["followup_2"], "session": sess}
-                    ).json()["answer"]
-                else:
-                    ans = client.post(
-                        "/v1/ask", json={"query": item["query"], "session": sess}
-                    ).json()["answer"]
+                row = checkpoint.get(variant, "oot", item["id"]) if checkpoint else None
+                if row is None:
+                    sess = f"{variant}-{item['id']}"
+                    if item["category"] == "escalate_loop":
+                        _ask(client, {"query": item["query"], "session": sess})
+                        _ask(client, {"query": item["followup_1"], "session": sess})
+                        ans = _ask(client, {"query": item["followup_2"], "session": sess})
+                    else:
+                        ans = _ask(client, {"query": item["query"], "session": sess})
+                    decision = str(ans.get("decision", ""))
+                    row = {
+                        "decision": decision,
+                        "refused": bool(ans.get("refused")) or decision == "escalate",
+                        "ticket_number": ans.get("ticket_number", ""),
+                    }
+                    if checkpoint:
+                        row = checkpoint.put(variant, "oot", item["id"], row)
 
-                decision = str(ans.get("decision", ""))
-                is_refused = bool(ans.get("refused")) or decision == "escalate"
-                has_ticket = bool(ans.get("ticket_number"))
+                decision = str(row["decision"])
+                is_refused = bool(row["refused"])
+                has_ticket = bool(row["ticket_number"])
                 if is_refused:
                     oot_escalated += int(has_ticket or variant != "kuznitsa_v2")
                 elif decision == "clarify":
@@ -178,7 +253,7 @@ def run_variant(
                         "id": item["id"],
                         "decision": decision,
                         "refused": is_refused,
-                        "ticket_number": ans.get("ticket_number", ""),
+                        "ticket_number": row["ticket_number"],
                     }
                 )
 
@@ -187,14 +262,19 @@ def run_variant(
             hitl_after_ok = 0
             sft_lines = 0
             for item in hitl_items:
+                row = checkpoint.get(variant, "hitl", item["id"]) if checkpoint else None
+                if row is not None:
+                    hitl_before_ok += int(bool(row["before_answered"]))
+                    hitl_after_ok += int(bool(row["after_ok"]))
+                    continue
+
                 sess_before = f"{variant}-{item['id']}-before"
-                before_ans = client.post(
-                    "/v1/ask", json={"query": item["query"], "session": sess_before}
-                ).json()["answer"]
+                before_ans = _ask(client, {"query": item["query"], "session": sess_before})
                 before_answered = not bool(before_ans.get("refused")) and _matches_any(
                     before_ans["text"], item["must_contain_any"]
                 )
                 hitl_before_ok += int(before_answered)
+                after_ok = False
 
                 if variant == "kuznitsa_v2" and before_ans.get("ticket_id"):
                     ticket_id = before_ans["ticket_id"]
@@ -210,13 +290,13 @@ def run_variant(
                     assert res_resp.status_code == 200, res_resp.text
                     ruling_doc_id = res_resp.json()["ruling_document_id"]
 
-                    after_ans = client.post(
-                        "/v1/ask",
-                        json={
+                    after_ans = _ask(
+                        client,
+                        {
                             "query": item["reask_query"],
                             "session": f"{variant}-{item['id']}-after",
                         },
-                    ).json()["answer"]
+                    )
                     after_ok = (
                         after_ans.get("decision") == "answer"
                         and not bool(after_ans.get("refused"))
@@ -225,10 +305,26 @@ def run_variant(
                     )
                     hitl_after_ok += int(after_ok)
 
+                if checkpoint:
+                    checkpoint.put(
+                        variant,
+                        "hitl",
+                        item["id"],
+                        {"before_answered": before_answered, "after_ok": after_ok},
+                    )
+
             if variant == "kuznitsa_v2":
-                sft_resp = client.get("/v1/quality-tickets/export-sft")
-                assert sft_resp.status_code == 200
-                sft_lines = len([ln for ln in sft_resp.text.splitlines() if ln.strip()])
+                # A resumed run never creates the tickets the SFT export is built from, so the
+                # count is a checkpoint value, not a fresh measurement.
+                cached_sft = checkpoint.get(variant, "sft", "export") if checkpoint else None
+                if cached_sft is not None:
+                    sft_lines = int(cached_sft["lines"])
+                else:
+                    sft_resp = client.get("/v1/quality-tickets/export-sft")
+                    assert sft_resp.status_code == 200
+                    sft_lines = len([ln for ln in sft_resp.text.splitlines() if ln.strip()])
+                    if checkpoint:
+                        checkpoint.put(variant, "sft", "export", {"lines": sft_lines})
 
     elapsed = round(time.monotonic() - t0, 2)
     metrics = VariantMetrics(
@@ -287,6 +383,17 @@ def main() -> int:
         type=Path,
         default=LAB_DIR / "eval_results.json",
     )
+    parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        default=None,
+        help="Per-scenario JSONL (default: <json-out>.progress.jsonl).",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Reuse the checkpoint: already measured scenarios are not re-asked.",
+    )
     args = parser.parse_args()
 
     dataset = [
@@ -300,6 +407,13 @@ def main() -> int:
         ingest_timeout_s = 600.0
     metrics_list: list[VariantMetrics] = []
     all_details: list[dict[str, Any]] = []
+    checkpoint = _Checkpoint(
+        args.checkpoint or args.json_out.with_suffix(args.json_out.suffix + ".progress.jsonl"),
+        resume=args.resume,
+    )
+    done = sum(1 for rec in checkpoint.records.values() if rec["kind"] != "sft")
+    if done:
+        print(f"Resuming: {done} scenario(s) already measured in {checkpoint.path}")
 
     for v in variants:
         m, det = run_variant(
@@ -310,13 +424,12 @@ def main() -> int:
             llm_api_key=args.llm_api_key,
             app_builder=app_builder,
             ingest_timeout_s=ingest_timeout_s,
+            checkpoint=checkpoint,
         )
         metrics_list.append(m)
         all_details.extend(det)
         print(json.dumps(asdict(m), ensure_ascii=False))
 
-    report_md = render_markdown_report(metrics_list, model=args.llm_model if args.llm_url else None)
-    args.report_out.write_text(report_md, encoding="utf-8")
     meta = (
         {
             "run_date": time.strftime("%Y-%m-%d"),
@@ -331,6 +444,11 @@ def main() -> int:
         if args.llm_url
         else {}
     )
+    meta["checkpoint"] = {
+        "path": str(checkpoint.path),
+        "resumed": args.resume and bool(done),
+        "scenarios": done,
+    }
     args.json_out.write_text(
         json.dumps(
             {
@@ -344,7 +462,14 @@ def main() -> int:
         + "\n",
         encoding="utf-8",
     )
-    print(f"Saved report -> {args.report_out}")
+    print(f"Saved metrics -> {args.json_out}")
+    # The ablation report compares three variants; a single-variant run is read from JSON.
+    if {"naive_rag", "kuz1_only", "kuznitsa_v2"} <= {m.variant for m in metrics_list}:
+        report_md = render_markdown_report(
+            metrics_list, model=args.llm_model if args.llm_url else None
+        )
+        args.report_out.write_text(report_md, encoding="utf-8")
+        print(f"Saved report -> {args.report_out}")
     return 0
 
 
