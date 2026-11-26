@@ -1725,9 +1725,9 @@ export interface components {
          * IngestKind
          * @description The kinds a document job can have: what the queue may name, and nothing else.
          *
-         *         `ask` is deliberately absent. A turn is a job, but it is not a queue entry, and the
-         *         type that crosses the wire cannot describe one (ADR-0121): the web vocabulary is
-         *         generated from this enum, so a leak becomes a type error instead of a review comment.
+         *     `ask` is deliberately absent. A turn is a job, but it is not a queue entry, and the
+         *     type that crosses the wire cannot describe one (ADR-0121): the web vocabulary is
+         *     generated from this enum, so a leak becomes a type error instead of a review comment.
          * @enum {string}
          */
         IngestKind: "upload" | "sources" | "paths" | "corpus" | "reread" | "batch";
