@@ -52,6 +52,22 @@ def _next_sequence(rows: Sequence[dict[str, Any]]) -> int:
     return max((sequence_of(str(row.get("id", ""))) for row in rows), default=0) + 1
 
 
+def _shorten_tag(value: str, limit: int = 64) -> str:
+    """Fit a tag value into the attr bound without breaking a word in half.
+
+    A hard cut prints «и цифр» and reads as a typo; a cut at the last space inside the
+    bound plus an ellipsis reads as a shortening. Values that fit pass through, so ids
+    and ticket numbers are unchanged. The bound still holds, ellipsis included.
+    """
+    text = value.strip()
+    if len(text) <= limit:
+        return text
+    cut = text.rfind(" ", 0, limit)
+    if cut <= 0:
+        return text[: limit - 1] + "…"
+    return text[:cut] + "…"
+
+
 class _JsonTicketStore:
     """Owner-only (`0600`/`0700`) single-node JSON archive for Quality Service tickets."""
 
@@ -359,12 +375,12 @@ class QualityTicketService:
         )
         meta_attrs: dict[str, str] = {
             "kind": "quality_ruling",
-            "ticket_number": updated.number[:64],
+            "ticket_number": _shorten_tag(updated.number),
         }
         if reg_id:
-            meta_attrs["linked_document_id"] = reg_id[:64]
+            meta_attrs["linked_document_id"] = _shorten_tag(reg_id)
         if reg_title:
-            meta_attrs["linked_regulation"] = reg_title[:64]
+            meta_attrs["linked_regulation"] = _shorten_tag(reg_title)
 
         staged = await service.stage_upload(
             principal, name=ruling_name, data=md_text.encode("utf-8")

@@ -158,7 +158,14 @@ def page_doubts(page: Page) -> tuple[Doubt, ...]:
         block for block in page.blocks if block.type in BOILERPLATE and block.text.strip()
     ]
 
-    if len(placed) < len(page.blocks):
+    if len(placed) < len(page.blocks) and (
+        # A page whose blocks never had coordinates is consistent, not broken: a .docx
+        # carries no geometry on any block (and no page size either), so there is no
+        # markup to be incomplete about, and flagging every such page is the noise this
+        # report avoids. The doubt is coordinates that exist but cannot be used: some
+        # blocks placed and others not, or boxes with no page size to judge them by.
+        placed or any(block.bbox is not None for block in page.blocks)
+    ):
         reasons.add("boxes")
 
     # Narrowing a dict lookup needs the explicit filter: pyright cannot see that the guard and

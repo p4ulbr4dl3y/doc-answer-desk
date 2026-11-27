@@ -57,6 +57,10 @@ describe('tag facets', () => {
     expect(tagLabel({ key: 'collection', value: '2026' })).toBe('Коллекция: 2026')
     expect(tagLabel({ key: 'year', value: '2025' })).toBe('Год: 2025')
     expect(tagLabel({ key: 'archive', value: '2026' })).toBe('archive: 2026')
+    expect(tagLabel({ key: 'linked_document_id', value: 'be8a863862767683' })).toBe(
+      'Документ: be8a863862767683',
+    )
+    expect(tagLabel({ key: 'type', value: 'quality_ruling' })).toBe('Тип: разъяснение')
   })
 })
 

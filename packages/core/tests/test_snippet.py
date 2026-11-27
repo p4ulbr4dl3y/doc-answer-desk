@@ -132,6 +132,17 @@ def test_a_window_over_a_table_says_it_is_a_table() -> None:
     assert has_table_row(match_window(prose, claim="долг")) is False
 
 
+def test_a_document_prefix_is_not_a_table_row() -> None:
+    """The `[Документ: X | Раздел: Y]` prefix carries `| ` mid-line: prose, not a row."""
+    window = (
+        "[Документ: Проектная деятельность ДБРЦТ "
+        "| Раздел: 17. Управление изменениями]\n"
+        "согласование с командой проекта."
+    )
+
+    assert has_table_row(window) is False
+
+
 def test_a_citation_window_keeps_a_table_row_with_abbreviations_whole() -> None:
     # A period inside a cell (`К. об.`, `руб.`) is not a sentence boundary; splitting a row on
     # it turns one row into partial cells and drops its neighbouring rows.

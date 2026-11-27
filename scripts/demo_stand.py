@@ -73,6 +73,49 @@ def _demo_token() -> str | None:
     return None
 
 
+def _shorten(value: str, limit: int = 64) -> str:
+    """Demo-local copy of `quality_tickets._shorten_tag`: word-boundary cut + ellipsis."""
+    text = value.strip()
+    if len(text) <= limit:
+        return text
+    cut = text.rfind(" ", 0, limit)
+    return (text[:cut] if cut > 0 else text[: limit - 1]) + "…"
+
+
+def _restore_ruling_attrs(client: httpx.Client, tickets: list) -> None:
+    """Re-apply ruling tags lost by an API restart.
+
+    The store is in-process: a restart rebuilds it from the connector mounts, and the
+    `published/*.md` files carry no tags. The tickets persist on disk, so re-merge the
+    four tags the resolve path wrote (`kind`, `ticket_number`, `linked_document_id`,
+    `linked_regulation`) instead of re-publishing a resolved ticket.
+    """
+    try:
+        docs = client.get("/v1/documents?limit=100").json().get("documents", [])
+    except httpx.HTTPError:
+        return
+    by_id = {d.get("document_id"): d.get("attrs", {}) for d in docs}
+    for ticket in tickets:
+        doc_id = ticket.get("ruling_document_id")
+        if ticket.get("status") != "resolved" or not doc_id:
+            continue
+        have = by_id.get(doc_id)
+        if have is None:
+            continue
+        want = {"kind": "quality_ruling", "ticket_number": _shorten(ticket.get("number", ""))}
+        if ticket.get("regulation_document_id"):
+            want["linked_document_id"] = _shorten(ticket["regulation_document_id"])
+        if ticket.get("regulation_title"):
+            want["linked_regulation"] = _shorten(ticket["regulation_title"])
+        missing = {k: v for k, v in want.items() if v and have.get(k) != v}
+        if missing:
+            try:
+                client.patch(f"/v1/documents/{doc_id}", json={"attrs": missing})
+                print(f"[demo_stand] Restored ruling tags on {doc_id}: {sorted(missing)}.")
+            except httpx.HTTPError:
+                pass
+
+
 def _seed_corpus_and_demo_scenarios(api_base: str) -> None:
     """Wait for API readiness, ingest the 4 `.docx` regulations, and seed demo sessions."""
     token = _demo_token()
@@ -102,6 +145,7 @@ def _seed_corpus_and_demo_scenarios(api_base: str) -> None:
 
         tickets = client.get("/v1/quality-tickets").json().get("items", [])
         if tickets:
+            _restore_ruling_attrs(client, tickets)
             return
 
         # 1. Seed a sample 2-turn clarifying dialogue on cross-regulation variability.

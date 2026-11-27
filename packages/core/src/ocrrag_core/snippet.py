@@ -477,8 +477,12 @@ def has_table_row(text: str) -> bool:
     A row prints as values divided by a mark (`plain.table_rows`), and a window cut across
     one reads as a sentence made of nouns and numbers. The caller needs to know which of the
     two it is before it prints the row as prose (ADR-0098).
+
+    A row is a line that starts with the mark: the document prefix the pipeline prepends
+    (`[Документ: X | Раздел: Y]`) carries the same mark mid-line, and reading it as a
+    table row labels prose as «Строка таблицы».
     """
-    return ROW_MARK in text
+    return any(line.startswith(ROW_MARK) for line in text.splitlines())
 
 
 __all__ = [

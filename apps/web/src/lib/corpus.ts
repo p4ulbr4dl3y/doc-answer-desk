@@ -80,6 +80,14 @@ const TAG_KEY_NAMES: Record<string, string> = {
   author: 'Автор',
   customer: 'Заказчик',
   counterparty: 'Контрагент',
+  linked_document_id: 'Документ',
+  linked_regulation: 'Регламент',
+  ticket_number: 'Тикет',
+}
+
+/** Wire values a reader must not see in English. */
+const TAG_VALUE_NAMES: Record<string, string> = {
+  quality_ruling: 'разъяснение',
 }
 
 /** The key as a reader reads it: a Russian word where there is one, the raw key otherwise. */
@@ -94,7 +102,8 @@ export function tagName(tag: Tag): string {
  * still tell them apart.
  */
 export function tagLabel(tag: Tag): string {
-  return tag.value ? `${tagName(tag)}: ${tag.value}` : tagName(tag)
+  const value = TAG_VALUE_NAMES[tag.value.toLowerCase()] ?? tag.value
+  return value ? `${tagName(tag)}: ${value}` : tagName(tag)
 }
 
 export function sameTag(left: Tag, right: Tag): boolean {

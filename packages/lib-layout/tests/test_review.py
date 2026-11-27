@@ -112,6 +112,13 @@ def test_flags_a_block_without_coordinates_its_page_has_no_geometry() -> None:
     assert page_doubts(_page([_block(id="x", bbox=None), *_rows(3)])) == ("boxes",)
 
 
+def test_leaves_a_digital_page_without_any_coordinates_alone() -> None:
+    """A .docx has no boxes on any block: consistent, nothing to mark up with, no doubt."""
+    digital = _page([_block(id=f"d{index}", bbox=None) for index in range(4)])
+
+    assert page_doubts(digital) == ()
+
+
 def test_flags_an_empty_page_before_anything_else() -> None:
     assert page_doubts(_page([])) == ("empty",)
 

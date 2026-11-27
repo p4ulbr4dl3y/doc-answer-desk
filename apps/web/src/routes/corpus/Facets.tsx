@@ -87,9 +87,9 @@ export function FacetBar({
               type="button"
               aria-pressed={on}
               onClick={() => onTag(facet)}
-              className={chipClass(on)}
+              className={chipClass(on, 'max-w-full text-left')}
             >
-              {tagLabel(facet)}
+              <span className="min-w-0 break-words">{tagLabel(facet)}</span>
               <FacetCount count={facet.count} on={on} />
             </button>
           )
@@ -121,7 +121,7 @@ export function FacetBar({
  */
 function FacetCount({ count, on }: { count: number; on: boolean }) {
   return (
-    <span className={`numeric ml-1.5 font-mono ${on ? 'text-sheet/70' : 'text-ink-faint'}`}>
+    <span className={`numeric ml-1.5 shrink-0 font-mono ${on ? 'text-sheet/70' : 'text-ink-faint'}`}>
       {count}
     </span>
   )
