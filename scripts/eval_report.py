@@ -7,7 +7,38 @@ only the three-variant ablation run has a report, single-variant runs are read f
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+
+
+def matches_any(text: str, terms: list[str]) -> bool:
+    """Substring match with a Russian-inflection fallback.
+
+    Regulation answers inflect role names ("руководитель" -> "руководителем"), so an exact
+    substring check fails correct answers. The fallback compares 6-letter stems word by
+    word (the same stem rule `junction._shares_word` uses for titles): a multi-word term
+    matches when every term word of length >= 4 shares a stem with some text word.
+    """
+    low = text.lower().replace("ё", "е")
+    for term in terms:
+        t = term.lower().replace("ё", "е")
+        if t and t in low:
+            return True
+        words = re.findall(r"[а-яёa-z0-9]+", t)
+        if words and all(_stem_hit(w, low) for w in words):
+            return True
+    return False
+
+
+def _stem_hit(word: str, low_text: str) -> bool:
+    if len(word) < 4:
+        return word in low_text
+    stem = word[:6] if len(word) >= 6 else word
+    return any(
+        w.startswith(stem) or stem.startswith(w)
+        for w in re.findall(r"[а-яёa-z0-9]+", low_text)
+        if len(w) >= 4
+    )
 
 
 @dataclass

@@ -1,10 +1,15 @@
 {
+  "checkpoint": {
+    "path": "/tmp/kuz-ablation.json.progress.jsonl",
+    "resumed": false,
+    "scenarios": 0
+  },
   "summary": [
     {
       "variant": "naive_rag",
       "chunks_indexed": 208,
       "documents_indexed": 4,
-      "direct_accuracy": 0.875,
+      "direct_accuracy": 0.9167,
       "direct_doc_hit_rate": 1.0,
       "clarify_turn1_precision": 0.0,
       "clarify_turn2_accuracy": 0.0,
@@ -14,13 +19,13 @@
       "hitl_before_accuracy": 0.0,
       "hitl_after_accuracy": 0.0,
       "sft_exported_records": 0,
-      "elapsed_s": 4.08
+      "elapsed_s": 3.45
     },
     {
       "variant": "kuz1_only",
       "chunks_indexed": 269,
       "documents_indexed": 4,
-      "direct_accuracy": 0.9583,
+      "direct_accuracy": 1.0,
       "direct_doc_hit_rate": 1.0,
       "clarify_turn1_precision": 0.0,
       "clarify_turn2_accuracy": 0.0,
@@ -30,13 +35,13 @@
       "hitl_before_accuracy": 0.0,
       "hitl_after_accuracy": 0.0,
       "sft_exported_records": 0,
-      "elapsed_s": 4.43
+      "elapsed_s": 3.72
     },
     {
       "variant": "kuznitsa_v2",
       "chunks_indexed": 269,
       "documents_indexed": 4,
-      "direct_accuracy": 0.9167,
+      "direct_accuracy": 0.9583,
       "direct_doc_hit_rate": 0.9583,
       "clarify_turn1_precision": 1.0,
       "clarify_turn2_accuracy": 0.7857,
@@ -46,7 +51,7 @@
       "hitl_before_accuracy": 0.0,
       "hitl_after_accuracy": 1.0,
       "sft_exported_records": 6,
-      "elapsed_s": 6.92
+      "elapsed_s": 6.91
     }
   ],
   "details": [
@@ -113,7 +118,7 @@
     {
       "variant": "naive_rag",
       "id": "dir-ibpre-05",
-      "ok": false,
+      "ok": true,
       "doc_hit": true
     },
     {
@@ -425,7 +430,7 @@
     {
       "variant": "kuz1_only",
       "id": "dir-ibpre-05",
-      "ok": false,
+      "ok": true,
       "doc_hit": true
     },
     {
@@ -737,7 +742,7 @@
     {
       "variant": "kuznitsa_v2",
       "id": "dir-ibpre-05",
-      "ok": false,
+      "ok": true,
       "doc_hit": true
     },
     {
@@ -907,84 +912,84 @@
       "id": "esc-01",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0002"
+      "ticket_number": "СК-0003"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-02",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0003"
+      "ticket_number": "СК-0004"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-03",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0004"
+      "ticket_number": "СК-0005"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-04",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0005"
+      "ticket_number": "СК-0006"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-05",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0006"
+      "ticket_number": "СК-0007"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-06",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0007"
+      "ticket_number": "СК-0008"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-07",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0008"
+      "ticket_number": "СК-0009"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-08",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0009"
+      "ticket_number": "СК-0010"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-09",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0010"
+      "ticket_number": "СК-0011"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-10",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0011"
+      "ticket_number": "СК-0012"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-11",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0012"
+      "ticket_number": "СК-0013"
     },
     {
       "variant": "kuznitsa_v2",
       "id": "esc-12-loop",
       "decision": "escalate",
       "refused": true,
-      "ticket_number": "СК-0013"
+      "ticket_number": "СК-0014"
     }
   ]
 }

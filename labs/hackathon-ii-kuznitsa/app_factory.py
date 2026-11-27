@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import json
 from pathlib import Path
 from typing import Literal
 
@@ -57,6 +58,18 @@ def build_kuznitsa_app(
     registry.register_instance("store", RussianHybridStore(dim=512))
 
     effective_base_url = llm_url or "http://standalone.local/v1"
+    # Vendors fronted by a gateway (e.g. OpenCode Go) may require routing headers.
+    # `ChatClient` merges these into every request; harmless for plain servers.
+    llm_headers = {
+        "x-opencode-session": os.environ.get("OCRAG_LLM_SESSION", "kuznitsa-eval"),
+        "User-Agent": os.environ.get("OCRAG_LLM_USER_AGENT", "kuznitsa-eval/1.0"),
+    }
+    try:
+        llm_extra_body = json.loads(os.environ.get("OCRAG_LLM_EXTRA_BODY_JSON", "{}"))
+    except ValueError:
+        llm_extra_body = {}
+    if not isinstance(llm_extra_body, dict):
+        llm_extra_body = {}
     if use_kuznitsa_answerer:
         if llm_url and chat_cache is not None:
             transport = ChatCacheTransport(chat_cache)
@@ -73,6 +86,8 @@ def build_kuznitsa_app(
                 "base_url": effective_base_url,
                 "api_key": llm_api_key,
                 "model": llm_model,
+                "headers": llm_headers,
+                "extra_body": llm_extra_body,
                 "max_clarify_rounds": 2,
                 "max_history_tokens": 4096,
                 "max_hits": 24,
@@ -91,6 +106,8 @@ def build_kuznitsa_app(
                 "base_url": effective_base_url,
                 "api_key": llm_api_key,
                 "model": llm_model,
+                "headers": llm_headers,
+                "extra_body": llm_extra_body,
             },
         }
 

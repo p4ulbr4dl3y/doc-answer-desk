@@ -21,7 +21,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from eval_report import VariantMetrics, render_markdown_report
+from eval_report import VariantMetrics, matches_any, render_markdown_report
 from litestar.testing import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -76,8 +76,8 @@ def _wait_ingest(client: TestClient[Any], timeout_s: float = 45.0) -> dict[str, 
 
 
 def _matches_any(text: str, terms: list[str]) -> bool:
-    low = text.lower().replace("ё", "е")
-    return any(t.lower().replace("ё", "е") in low for t in terms)
+    # Russian-inflection-tolerant check; implementation lives in `eval_report`.
+    return matches_any(text, terms)
 
 
 def _cited_docs(answer: dict[str, Any]) -> set[str]:

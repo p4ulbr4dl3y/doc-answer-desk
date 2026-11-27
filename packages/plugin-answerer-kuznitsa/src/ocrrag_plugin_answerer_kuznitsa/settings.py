@@ -134,8 +134,16 @@ class KuznitsaSettings(Spec):
     # When the question names one document by its title stems, keep only that document's
     # fragments: a follow-up often carries the topic in history and retrieval wanders.
     document_focus: bool = True
-    focus_unit_prefixes: tuple[str, ...] = ("технич", "дбрцт", "дирекц")
+    # "Тех" covers ТехД, Technical directorate inflections and the abbreviated title word:
+    # "технич" never matches the short "Тех" the chunker writes into breadcrumbs.
+    focus_unit_prefixes: tuple[str, ...] = ("тех", "дбрцт", "дирекц")
     max_clarify_rounds: int = Field(default=2, ge=1, le=5)
+    # One repeat of the verdict when the model re-asks after the employee already answered
+    # the clarification: the follow-up names the unit, the fragments are on screen, and a
+    # second `clarify` is a decision error, not missing evidence. The repeat forbids
+    # `clarify` and lets the model choose `answer` or `escalate`; a repeated `clarify`
+    # is kept as-is, never forced into an answer.
+    repair_followup_clarify: bool = True
 
     condense_base_url: str | None = None
     condense_model: str | None = None

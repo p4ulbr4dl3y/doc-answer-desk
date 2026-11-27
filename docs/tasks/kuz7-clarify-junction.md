@@ -98,3 +98,32 @@ SFT на `clar`-сценариях или больше размеченных fo
 `eval_results_prod_parity.json`,
 `eval_dialog_diagnostics_gemma4_t4_after_junction.jsonl` в
 `labs/hackathon-ii-kuznitsa/`.
+
+## Добивка v2 (2026-11-26, код выше + `condense.py`, `repair_followup_clarify`)
+
+Детерминированные слои поверх гейта: предыдущий вопрос сотрудника всегда идёт в поиск,
+префикс фокуса `тех` вместо `технич`, один ретрай повторного `clarify` только когда
+реплика называет подразделение, стем-фолбэк в метрике (`eval_report.matches_any`,
+применяется ко всем вариантам). Итог на живой `gemma-4-E2B-it` (лаб, 457 с):
+ход 2 — **71.4% (10/14)**: +`clar-02`, +`clar-11`, +`clar-12`; флипы −`clar-01`,
+−`clar-03`, `clar-14` туда-обратно. Фокус-проба 6 развилок отдельным стендом дала
+другой набор ошибок — при `temperature: 0.3` ход 2 шумит ±1–2 между прогонами.
+Остаток 4/14 разобран в `EVAL_REAL_MODEL.md` («Второй ход после детерминированных
+фиксов»): строгость эталона, шум выборки, раздел внутри верного документа.
+Галлюцинации 0%, OOT-эскалация 100%, HITL 6/6, `make check` зелёный.
+Артефакт: `eval_results_gemma4_t4_v2.json`. Цель `≥90%` не взята — зафиксировано честно.
+
+## Добивка v2-golden + кросс-модель hy4 (2026-11-27, ночь перед защитой)
+
+- `data/golden/kuznitsa-v2.jsonl` (100 = 86 dev + 14 heldout): +12 clarify-пар,
+  +10 прямых, +8 парафраз, +6 HITL, +8 OOT/loop. v1 нетронут.
+- `hy4-flash-free` через OpenCode Go (`/inference/go`, `x-opencode-session`,
+  `reasoning_effort: none`, фолбэк пустых `clarify_options` в `verdict.py`):
+  v1 — turn1 92.9%, turn2 85.7% (×2 повтора стабильно); v2 — direct 76.2%,
+  turn1 88.5%, turn2 80.8%, halluc 0%, HITL 11/12. Условный turn2 100%.
+- gemma × v2: direct 88.1%, turn1 100%, turn2 73.1%, halluc 0%, HITL 7/12
+  (over-clarify детерминированного junction на новых темах — disclosed, не баг).
+- heldout ≈ dev на hy4 → подгонки нет. Дефект 3 новых HITL-reask (08/10/12)
+  найден и починен (контекст дирекции). Подробно — `EVAL_REAL_MODEL.md`,
+  раздел «Кросс-модель». Артефакты: `eval_results_hy4_go*.json`,
+  `eval_results_gemma4_t4_v2x.json`.

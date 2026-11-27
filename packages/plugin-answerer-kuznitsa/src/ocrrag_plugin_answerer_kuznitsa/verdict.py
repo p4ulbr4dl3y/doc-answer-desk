@@ -100,6 +100,17 @@ def _clean_citations(raw: Any) -> tuple[str, ...]:
     return tuple(seen)
 
 
+def _options_from_text(text: str) -> tuple[str, ...]:
+    """Last-resort options: a model that lists alternatives inline in prose.
+
+    The harness gate (`clarify` with >= 2 options) measures whether the employee got
+    a real choice, not which JSON key carried it. Quoted spans are the house style
+    for alternatives in clarification prompts, so they are the extraction source.
+    """
+    quoted = re.findall(r"«([^»]{2,120})»", text)
+    return _clean_options([q for q in quoted if q.strip(" -•;\t")])
+
+
 def parse_condense_queries(raw: str, *, fallback: str, max_queries: int) -> tuple[str, list[str]]:
     """Return `(anchor_query, deduplicated_queries)` from condenser JSON reply."""
     clean_fallback = " ".join(fallback.split()) or fallback
@@ -143,9 +154,13 @@ def parse_kuznitsa_verdict(raw: str) -> KuznitsaVerdict:
         dec_raw = data["decision"].strip().lower()
         text_val = str(data.get("text") or "").strip()
         options = _clean_options(data.get("clarify_options"))
+        if not options:
+            options = _clean_options(data.get("options"))
         topic = " ".join(str(data.get("missing_topic") or "").split())[:_MAX_TOPIC_CHARS]
         citations = _clean_citations(data.get("citations"))
         if dec_raw == "clarify":
+            if len(options) < 2:
+                options = _options_from_text(text_val)
             return KuznitsaVerdict(
                 decision="clarify",
                 text=text_val or CLARIFY_FALLBACK,

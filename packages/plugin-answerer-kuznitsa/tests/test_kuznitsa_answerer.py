@@ -55,6 +55,32 @@ def test_parse_condense_and_verdict_helpers() -> None:
     assert verdict.clarify_options == ("Техническая дирекция", "Дирекция ИБ")
 
 
+def test_parse_clarify_options_fallback_to_inline_quotes() -> None:
+    # A model may list alternatives inline in prose while leaving the schema array
+    # empty (observed on Tencent hy4 via gateway). The gate measures the choice
+    # the employee got, not the JSON key that carried it.
+    verdict = parse_kuznitsa_verdict(
+        json.dumps(
+            {
+                "decision": "clarify",
+                "text": "Уточните, пожалуйста, какой регламент применяется: "
+                "«Организация проектной деятельности», "
+                "«Проектная деятельность ДБРЦТ» или "
+                "«Проектная деятельность Дирекции ИБ»?",
+                "clarify_options": [],
+                "missing_topic": "",
+            },
+            ensure_ascii=False,
+        )
+    )
+    assert verdict.decision == "clarify"
+    assert verdict.clarify_options == (
+        "Организация проектной деятельности",
+        "Проектная деятельность ДБРЦТ",
+        "Проектная деятельность Дирекции ИБ",
+    )
+
+
 def test_count_prior_clarifications_stops_at_grounded_turn() -> None:
     plugin_hit = make_hit("c1", "Пункт 1.1")
     from ocrrag_lib_answer.citations import citation
@@ -587,5 +613,191 @@ async def test_focus_unit_prefixes_is_configurable_via_settings() -> None:
         assert [c.chunk_id for c in ans.citations] == ["f1"]
         assert "Регламент Филиала Сибирь" in seen_chunks[-1]
         assert "Регламент Филиала Урал" not in seen_chunks[-1]
+    finally:
+        await plugin.aclose()
+
+
+def test_focus_matches_abbreviated_tech_title() -> None:
+    hits = [
+        _document_hit("t1", "d1", "Организация проектной деятельности Тех дирекции", "1.1. АМ."),
+        _document_hit("p1", "d2", "Проектная деятельность Дирекции ИБ", "2.1. ОУП."),
+    ]
+    assert focus_documents("Кто назначает РП в Технических дирекциях?", hits) == frozenset({"d1"})
+    # Without the Tech stem in the title there is still no focus, not a wrong one.
+    bare = [
+        _document_hit("t1", "d1", "Организация проектной деятельности", "1.1. АМ."),
+        _document_hit("p1", "d2", "Проектная деятельность Дирекции ИБ", "2.1. ОУП."),
+    ]
+    assert focus_documents("Кто назначает РП в Технических дирекциях?", bare) is None
+
+
+async def test_followup_clarify_is_repaired_once() -> None:
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            payload = {
+                "decision": "clarify",
+                "text": "Уточните, пожалуйста, этап?",
+                "clarify_options": ["пресейл", "реализация"],
+                "missing_topic": "",
+                "citations": [],
+            }
+        else:
+            payload = {
+                "decision": "answer",
+                "text": "Размещение организует Аккаунт-менеджер [t1].",
+                "clarify_options": [],
+                "missing_topic": "",
+                "citations": ["t1"],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Технические дирекции",
+            [_document_hit("t1", "d1", "Организация проектной деятельности", "14.1. АМ.")],
+            AnswerOptions(
+                history=(
+                    Turn(role="user", text="Кто организует размещение заказов?"),
+                    Turn(role="assistant", text="Уточните дирекцию?"),
+                )
+            ),
+        )
+        assert ans.attrs["decision"] == "answer"
+        assert ans.attrs["guard_tripped"] == "followup_clarify_repair"
+        assert [c.chunk_id for c in ans.citations] == ["t1"]
+    finally:
+        await plugin.aclose()
+
+
+async def test_repeated_clarify_is_kept_when_repair_still_asks() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "decision": "clarify",
+            "text": "Уточните, пожалуйста, этап?",
+            "clarify_options": ["пресейл", "реализация"],
+            "missing_topic": "",
+            "citations": [],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Технические дирекции",
+            [_document_hit("t1", "d1", "Организация проектной деятельности", "14.1. АМ.")],
+            AnswerOptions(
+                history=(
+                    Turn(role="user", text="Кто организует размещение заказов?"),
+                    Turn(role="assistant", text="Уточните дирекцию?"),
+                )
+            ),
+        )
+        assert ans.attrs["decision"] == "clarify"
+        assert "guard_tripped" not in ans.attrs
+    finally:
+        await plugin.aclose()
+
+
+async def test_previous_user_question_joins_followup_search() -> None:
+    calls: list[list[str]] = []
+
+    async def search_many(queries, k=None, flt=None, *, anchor=None, exclude=()):
+        calls.append(list(queries))
+        return [
+            _document_hit("p1", "d2", "Проектная деятельность Дирекции ИБ", "2.1. ОУП."),
+        ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        text = json.dumps(body.get("messages", []), ensure_ascii=False)
+        if "самодостаточные поисковые запросы" in text:
+            payload = {
+                "standalone_query": "ДБРЦТ",
+                "focus": "ДБРЦТ",
+                "hyde": "",
+            }
+        else:
+            payload = {
+                "decision": "answer",
+                "text": "Рисками управляет РП [p1].",
+                "clarify_options": [],
+                "missing_topic": "",
+                "citations": ["p1"],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(
+        KuznitsaSettings(base_url="http://test", model="m"), PluginDeps(search_many=search_many)
+    )
+    try:
+        await plugin.answer(
+            "ДБРЦТ",
+            [make_hit("x", "нет крошки")],
+            AnswerOptions(
+                history=(
+                    Turn(role="user", text="Кто отвечает за мониторинг и управление рисками?"),
+                    Turn(role="assistant", text="Уточните дирекцию?"),
+                )
+            ),
+        )
+        assert calls, "condense+search must run for a follow-up"
+        assert any("мониторинг" in q for q in calls[-1]), calls
+    finally:
+        await plugin.aclose()
+
+
+async def test_followup_repair_skipped_when_unit_still_unnamed() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "decision": "clarify",
+            "text": "Уточните, пожалуйста, этап?",
+            "clarify_options": ["пресейл", "реализация"],
+            "missing_topic": "",
+            "citations": [],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Затрудняюсь ответить, любое подразделение",
+            [_document_hit("t1", "d1", "Организация проектной деятельности", "14.1. АМ.")],
+            AnswerOptions(
+                history=(
+                    Turn(role="user", text="Кто назначает РП на этапе реализации?"),
+                    Turn(role="assistant", text="Уточните дирекцию?"),
+                )
+            ),
+        )
+        assert ans.attrs["decision"] == "clarify"
+        assert "guard_tripped" not in ans.attrs
     finally:
         await plugin.aclose()

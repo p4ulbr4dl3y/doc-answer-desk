@@ -104,7 +104,7 @@ _STOP_STEMS: Final[frozenset[str]] = frozenset(
 _MIN_SHARED_PREFIX: Final[int] = 6
 # Words that name a directorate or a business unit. A question that mentions one of them
 # cannot be answered from a document that belongs to another.
-DEFAULT_FOCUS_UNITS: Final[tuple[str, ...]] = ("технич", "дбрцт", "дирекц")
+DEFAULT_FOCUS_UNITS: Final[tuple[str, ...]] = ("тех", "дбрцт", "дирекц")
 
 
 def _shares_word(left: str, right: str) -> bool:

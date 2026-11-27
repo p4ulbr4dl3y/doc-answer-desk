@@ -1,0 +1,343 @@
+{
+  "run_date": "2026-11-27",
+  "model": "gemma-4-E2B-it",
+  "harness": "scripts/eval_kuznitsa.py --llm-url",
+  "stand": "parity_app.py (Giga + pgvector + ru-reranker via tunnel)",
+  "checkpoint": {
+    "path": "labs/hackathon-ii-kuznitsa/eval_results_prod_parity_v2.json.progress.jsonl",
+    "resumed": false,
+    "scenarios": 0
+  },
+  "summary": [
+    {
+      "variant": "kuznitsa_v2",
+      "chunks_indexed": 269,
+      "documents_indexed": 4,
+      "direct_accuracy": 1.0,
+      "direct_doc_hit_rate": 1.0,
+      "clarify_turn1_precision": 1.0,
+      "clarify_turn2_accuracy": 0.7143,
+      "oot_escalation_recall": 1.0,
+      "oot_clarify_rate": 0.0,
+      "hallucination_rate": 0.0,
+      "hitl_before_accuracy": 0.0,
+      "hitl_after_accuracy": 1.0,
+      "sft_exported_records": 6,
+      "elapsed_s": 737.04
+    }
+  ],
+  "details": [
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-tech-01",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-tech-02",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-tech-03",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-tech-04",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-tech-05",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-tech-06",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibpre-01",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibpre-02",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibpre-03",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibpre-04",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibpre-05",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibpre-06",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-dbrct-01",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-dbrct-02",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-dbrct-03",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-dbrct-04",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-dbrct-05",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-dbrct-06",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibproj-01",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibproj-02",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibproj-03",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibproj-04",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibproj-05",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "dir-ibproj-06",
+      "ok": true,
+      "doc_hit": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-01",
+      "t1_clarify": true,
+      "t2_ok": false
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-02",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-03",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-04",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-05",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-06",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-07",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-08",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-09",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-10",
+      "t1_clarify": true,
+      "t2_ok": false
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-11",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-12",
+      "t1_clarify": true,
+      "t2_ok": false
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-13",
+      "t1_clarify": true,
+      "t2_ok": true
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "clar-14",
+      "t1_clarify": true,
+      "t2_ok": false
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-01",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0001"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-02",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0002"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-03",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0003"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-04",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0004"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-05",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0005"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-06",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0006"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-07",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0007"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-08",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0008"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-09",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0009"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-10",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0010"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-11",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0011"
+    },
+    {
+      "variant": "kuznitsa_v2",
+      "id": "esc-12-loop",
+      "decision": "escalate",
+      "refused": true,
+      "ticket_number": "СК-0012"
+    }
+  ]
+}
