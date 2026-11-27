@@ -44,3 +44,19 @@ export function stringifySearch(search: Record<string, unknown>): string {
   const text = params.toString()
   return text ? `?${text}` : ''
 }
+
+/**
+ * Every value stays the string the URL carries. The library default runs `JSON.parse` on
+ * each value, so a chat question `?q=5` became the number 5, the string-only validator
+ * dropped it, and the dialogue opened a session that was never asked. A repeated key
+ * (`?docs=a&docs=b`) is the one place a list appears; the validators coerce the rest.
+ */
+export function parseSearch(searchStr: string): Record<string, unknown> {
+  const params = new URLSearchParams(searchStr.startsWith('?') ? searchStr.slice(1) : searchStr)
+  const search: Record<string, unknown> = {}
+  for (const key of new Set(params.keys())) {
+    const values = params.getAll(key)
+    search[key] = values.length > 1 ? values : values[0]
+  }
+  return search
+}

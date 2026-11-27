@@ -9,6 +9,7 @@ import {
   documentSearch,
   intValue,
   limitValue,
+  parseSearch,
   queueSearch,
   searchSearch,
   stringifySearch,
@@ -225,5 +226,23 @@ describe('stringifySearch', () => {
 
   it('drops empty values instead of writing them into the link', () => {
     expect(stringifySearch({ q: '', docs: [], k: undefined })).toBe('')
+  })
+})
+
+describe('parseSearch', () => {
+  it('keeps a question that looks like JSON as the text the user typed', () => {
+    for (const text of ['5', 'true', 'null', '[1]', '{"a":1}']) {
+      const search = parseSearch(stringifySearch({ q: text }))
+      expect(chatSearch(search).q).toBe(text)
+    }
+  })
+
+  it('round-trips the chat knobs through the link', () => {
+    const link = stringifySearch({ q: 'оплата', docs: ['doc-1', 'doc-2'], k: 12 })
+    expect(chatSearch(parseSearch(link))).toEqual({ q: 'оплата', docs: ['doc-1', 'doc-2'], k: 12 })
+  })
+
+  it('reads a repeated key as a list', () => {
+    expect(chatSearch(parseSearch('?docs=a&docs=b')).docs).toEqual(['a', 'b'])
   })
 })

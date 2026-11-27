@@ -9,7 +9,7 @@
 import { parseTag } from '@/lib/corpus'
 import { BOUNDS } from '@/lib/wire'
 import { listValue } from './search-params'
-export { stringifySearch } from './search-params'
+export { parseSearch, stringifySearch } from './search-params'
 
 /**
  * One request, one corpus, in the normal case: a few hundred documents is a page a browser

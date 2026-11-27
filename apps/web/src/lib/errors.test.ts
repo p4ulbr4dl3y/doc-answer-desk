@@ -259,3 +259,12 @@ describe('the e2e fixture speaks the envelope the client parses', () => {
     expect(error.message).toBe('revision 3 is stale')
   })
 })
+
+describe('describeError tells a proxy limit from the application limit', () => {
+  it('says the stand refused a file the application would take', () => {
+    const app = toApiError(413, { error: { code: 'PayloadTooLarge', message: 'too big' } }, null)
+    const proxy = toApiError(413, '<html><title>413 Request Entity Too Large</title></html>', null)
+    expect(describeError(app)).toBe('Файл слишком большой.')
+    expect(describeError(proxy)).toContain('прокси')
+  })
+})

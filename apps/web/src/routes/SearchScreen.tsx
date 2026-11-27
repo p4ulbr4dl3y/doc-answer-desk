@@ -10,6 +10,7 @@ import { documentsLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
 import { DEFAULT_SEARCH_K, MAX_SEARCH_K } from '@/lib/search'
 import { usePageTitle } from '@/hooks/usePageTitle'
+import { KEEP_PLACE } from '@/lib/nav'
 import { SearchHitRow } from '@/features/search/components/SearchHitRow'
 
 export function SearchScreen() {
@@ -49,8 +50,15 @@ export function SearchScreen() {
   }, [results.isPending, q])
   const seconds = progress && progress.q === q && results.isPending ? progress.seconds : 0
 
-  function update(patch: SearchSearch) {
-    void navigate({ to: '/search', search: (prev) => ({ ...prev, ...patch }), replace: true })
+  function update(patch: SearchSearch, keepPlace = false) {
+    void navigate({
+      to: '/search',
+      search: (prev) => ({ ...prev, ...patch }),
+      replace: true,
+      // «Показать ещё» grows the list under the reader; the router's default scroll reset
+      // threw them back above the field they had already scrolled past.
+      ...(keepPlace ? KEEP_PLACE : {}),
+    })
   }
 
   function submit(event: FormEvent) {
@@ -260,7 +268,7 @@ export function SearchScreen() {
                 // The label ends on the card's padding line, where every other right edge
                 // in the card ends; the target keeps its size and grows into the padding.
                 className="-mr-3 md:-mr-2.5"
-                onClick={() => update({ k: Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) })}
+                onClick={() => update({ k: Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) }, true)}
               >
                 {results.isFetching ? 'Загружаю…' : 'Показать ещё'}
               </Button>

@@ -18,6 +18,7 @@ import {
   documentSearch,
   queueSearch,
   searchSearch,
+  parseSearch,
   stringifySearch,
 } from '@/lib/search'
 
@@ -139,6 +140,7 @@ export const router = createRouter({
   defaultPreload: 'intent',
   defaultErrorComponent: ScreenError,
   defaultNotFoundComponent: NotFound,
+  parseSearch,
   stringifySearch,
 })
 

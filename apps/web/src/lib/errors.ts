@@ -178,6 +178,11 @@ const BY_CODE: Record<string, string> = {
   DeadlineExceeded: 'Ответ не успел прийти. Попробуйте ещё раз.',
   PermanentError: 'Этот файл не удалось прочитать — повтор не поможет.',
   PayloadTooLarge: 'Файл слишком большой.',
+  // A 413 without the application's envelope came from a proxy in front of it, whose own
+  // body limit is smaller than the application's (nginx defaults to 1 MB). «Файл слишком
+  // большой» about a 2 MB file the screen had just accepted read as a broken upload.
+  HTTP413:
+    'Сервер стенда не пропустил файл: его прокси ограничивает размер загрузки сильнее, чем приложение. Сообщите администратору стенда.',
   UnsupportedMediaType: 'Этот формат не поддерживается.',
   MethodNotAllowed: 'Это действие здесь недоступно.',
 }
