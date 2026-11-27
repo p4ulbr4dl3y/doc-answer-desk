@@ -1198,7 +1198,10 @@ async def test_an_insisted_swap_ships_the_regulations_own_sentence() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         verdict = {
             "decision": "answer",
-            "text": "За планирование поставок отвечает АМ, при его отсутствии — Менеджер по поставке [ib72].",
+            "text": (
+                "За планирование поставок отвечает АМ, при его отсутствии — "
+                "Менеджер по поставке [ib72]."
+            ),
             "clarify_options": [],
             "missing_topic": "",
         }
@@ -1224,3 +1227,24 @@ async def test_an_insisted_swap_ships_the_regulations_own_sentence() -> None:
     assert "Менеджер по поставке, при его отсутствии – АМ" in ans.text
     assert "отвечает АМ, при его" not in ans.text
     assert [c.chunk_id for c in ans.citations] == ["ib72"]
+
+
+def test_a_rare_title_word_pins_the_regulation_a_common_one_does_not() -> None:
+    """«проекта» is in three titles of four and «пресейл» in one: the heldout paraphrase
+    «... Расчётом проекта в ИБ-пресейле» used to tie and got a needless «which regulation?»."""
+    titles = {
+        "pre": "Пресейловая деятельность Дирекции ИБ",
+        "pib": "Проектная деятельность Дирекции ИБ",
+        "db": "Проектная деятельность ДБРЦТ (Департамента бизнес-решений)",
+        "tech": "Организация проектной деятельности Тех дирекции",
+    }
+    hits = [make_hit(k, f"[Документ: {v} | Раздел: 1]\nтекст") for k, v in titles.items()]
+    hits = [
+        h.model_copy(update={"chunk": h.chunk.model_copy(update={"document_id": h.chunk.id})})
+        for h in hits
+    ]
+    pinned = "Что пишет пресейл-архитектор в файл с Расчётом проекта в ИБ-пресейле?"
+    assert focus_documents(pinned, hits) == frozenset({"pre"})
+    # A unit that two regulations share stays a real junction between exactly those two.
+    assert focus_documents("Кто назначает РП в Дирекции ИБ?", hits) == frozenset({"pre", "pib"})
+    assert focus_documents("Кто назначает руководителя проекта?", hits) is None

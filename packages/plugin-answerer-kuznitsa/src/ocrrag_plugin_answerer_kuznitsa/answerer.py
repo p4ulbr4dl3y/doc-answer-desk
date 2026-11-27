@@ -334,7 +334,10 @@ class KuznitsaAnswerer:
             and self._client is not None
             and named_units(
                 chain_user_words(opts.history, query),
-                prefixes=self._settings.junction_unit_prefixes,
+                prefixes=(
+                    *self._settings.junction_unit_prefixes,
+                    *self._settings.focus_unit_prefixes,
+                ),
             )
         ):
             repaired_verdict = await repair_followup_clarify(
@@ -360,7 +363,10 @@ class KuznitsaAnswerer:
         invented = self._settings.number_check and unsupported_numbers(
             text, [h.chunk.text for h in selection.hits], own_words
         )
-        if decision == "answer" and self._settings.junction_check and not invented:
+        # The question already pinned one regulation by its title words («в ИБ-пресейле»,
+        # «в ДБРЦТ»): the other documents in the fragments are noise, not alternatives.
+        pinned = focus is not None and len(focus) == 1
+        if decision == "answer" and self._settings.junction_check and not invented and not pinned:
             junction = clarify_options(
                 f"{own_words} {effective_query}",
                 selection.hits,
