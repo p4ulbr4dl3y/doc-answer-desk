@@ -35,8 +35,15 @@ from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
 from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted, emit_typewriter
+from .checks import evidence_texts, make_judge_client, unsupported_numbers, verify_answer
 from .condense import condense_and_search
-from .junction import clarify_options, clarify_question, focus_documents, named_units
+from .junction import (
+    clarify_options,
+    clarify_question,
+    focus_documents,
+    is_definition_question,
+    named_units,
+)
 from .records import answer_attrs, trace_record
 from .repair import repair_citations, repair_followup_clarify
 from .settings import KuznitsaSettings
@@ -45,6 +52,7 @@ from .verdict import (
     ESCALATE_FALLBACK,
     DecisionKind,
     append_private_trace,
+    chain_user_words,
     count_prior_clarifications,
     parse_kuznitsa_verdict,
 )
@@ -80,6 +88,7 @@ class KuznitsaAnswerer:
         self._condense_transport = condense_transport or transport
         self._client: ChatClient | None = None
         self._condense_client: ChatClient | None = None
+        self._judge_client: ChatClient | None = None
         self._search: SearchFn | None = None
         self._search_many: MultiSearchFn | None = None
 
@@ -120,12 +129,15 @@ class KuznitsaAnswerer:
             transport=self._condense_transport,
         )
 
+        self._judge_client = make_judge_client(self._settings, self._transport)
+
     async def aclose(self) -> None:
-        for client in (self._client, self._condense_client):
+        for client in (self._client, self._condense_client, self._judge_client):
             if client is not None:
                 await client.aclose()
         self._client = None
         self._condense_client = None
+        self._judge_client = None
 
     def with_trace_meta(self, meta: Mapping[str, Any]) -> None:
         self._settings = self._settings.model_copy(update={"trace_meta": dict(meta)})
@@ -279,20 +291,19 @@ class KuznitsaAnswerer:
         raw_clean, stripped_markup = strip_tool_markup(reply.content.strip())
         verdict = parse_kuznitsa_verdict(raw_clean)
         guard_tripped = ""
-        # The employee already answered the clarification, yet the model asks again.
-        # Fragments for the named unit are on screen, so a second `clarify` is a decision
-        # error, not missing evidence: repeat once with `clarify` forbidden. A model that
-        # still asks keeps its `clarify`; the loop guard still caps the rounds. The repair
-        # only runs when the follow-up names the missing key (a unit): a still-vague user
-        # ("любое подразделение") must keep clarifying until the loop guard escalates.
+        # A `clarify` after the employee named the unit (in their own words, not the
+        # condensed query, which copies units from our own options), or when the question
+        # pins one document, is a decision error: repeat once with `clarify` forbidden.
+        # A vague reply («любое подразделение») keeps clarifying until the loop guard.
         if (
             verdict.decision == "clarify"
-            and prior_clarifies >= 1
+            and (prior_clarifies >= 1 or (focus is not None and len(focus) == 1))
             and not clarify_exhausted
             and self._settings.repair_followup_clarify
             and self._client is not None
             and named_units(
-                f"{query} {effective_query}", prefixes=self._settings.junction_unit_prefixes
+                chain_user_words(opts.history, query),
+                prefixes=self._settings.junction_unit_prefixes,
             )
         ):
             repaired_verdict = await repair_followup_clarify(
@@ -303,18 +314,24 @@ class KuznitsaAnswerer:
             )
             if repaired_verdict is not None:
                 verdict = repaired_verdict
-                guard_tripped = "followup_clarify_repair"
+                guard_tripped = (
+                    "followup_clarify_repair" if prior_clarifies >= 1 else "focused_clarify_repair"
+                )
         decision: DecisionKind = verdict.decision
         text = verdict.text
         options = verdict.clarify_options
         missing_topic = verdict.missing_topic
 
-        # A committed answer to a question that names no directorate or stage is not
-        # decidable from fragments spanning several documents, no matter how confident the
-        # model sounds. Ask instead; the loop guard below still caps the number of rounds.
-        if decision == "answer" and self._settings.junction_check:
+        # An answer that names no unit while the fragments span several documents is not
+        # decidable: ask instead. An answer with figures no fragment holds is an invention,
+        # not a junction - the number check below escalates it.
+        own_words = chain_user_words(opts.history, query)
+        invented = self._settings.number_check and unsupported_numbers(
+            text, [h.chunk.text for h in selection.hits], own_words
+        )
+        if decision == "answer" and self._settings.junction_check and not invented:
             junction = clarify_options(
-                f"{query} {effective_query}",
+                f"{own_words} {effective_query}",
                 selection.hits,
                 prefixes=self._settings.junction_unit_prefixes,
                 exempt_markers=self._settings.junction_exempt_markers,
@@ -324,6 +341,24 @@ class KuznitsaAnswerer:
                 options = junction
                 text = clarify_question(junction)
                 guard_tripped = "junction_guard"
+
+        # Budget spent and the employee's own words never named a unit: every round asked for
+        # one and got none, so any answer is a guess - even when the condensed query already
+        # pinned one document (it took the unit from our own options). Hand off instead.
+        if (
+            decision == "answer"
+            and clarify_exhausted
+            and self._settings.junction_check
+            and not named_units(
+                own_words,
+                prefixes=(
+                    *self._settings.junction_unit_prefixes,
+                    *self._settings.focus_unit_prefixes,
+                ),
+            )
+            and not is_definition_question(own_words)
+        ):
+            decision = "clarify"
 
         # Hard loop-guard: never exceed `max_clarify_rounds` consecutive clarifications.
         if decision == "clarify" and clarify_exhausted:
@@ -367,6 +402,31 @@ class KuznitsaAnswerer:
                     [*repaired, *markers], seen, history=history_cits, text=text
                 )
                 citations = citations[: opts.max_citations]
+
+        if decision == "answer" and citations and (s := self._settings).verify_answer:
+            check = await verify_answer(
+                client=self._client,
+                judge_client=self._judge_client,
+                messages=messages,
+                question=own_words,
+                text=text,
+                evidence=evidence_texts(citations, seen),
+                shown=[h.chunk.text for h in selection.hits],
+                check_numbers=s.number_check,
+                check_relevance=s.relevance_check,
+                stats=stats,
+                max_tokens=min(s.max_tokens, 600),
+            )
+            guard_tripped = check.guard or guard_tripped
+            if check.action == "replace" and check.verdict is not None:
+                text, rv = check.verdict.text, check.verdict.citations
+                citations, marker_map = resolve_citations_lenient(
+                    [*rv, *marker_groups(text)], seen, history=history_cits, text=text
+                )
+                citations = citations[: opts.max_citations]
+            elif check.action == "escalate":
+                decision, options = "escalate", ()
+                text = check.verdict.text if check.verdict else ESCALATE_FALLBACK
 
         # Hard grounding guard: an `answer` with zero verified citations cannot pass.
         if decision == "answer" and self._settings.enforce_citations and not citations:

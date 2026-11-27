@@ -305,7 +305,14 @@ class SessionLog:
             if isinstance(event, UserMessage):
                 turns.append(Turn(role="user", text=event.text))
             elif isinstance(event, AssistantMessage):
-                turns.append(Turn(role="assistant", text=event.text, citations=event.citations))
+                turns.append(
+                    Turn(
+                        role="assistant",
+                        text=event.text,
+                        citations=event.citations,
+                        decision=(event.attrs or {}).get("decision", ""),
+                    )
+                )
         if limit <= 0:
             return ()
         return tuple(turns[-limit:])

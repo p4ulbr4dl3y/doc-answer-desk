@@ -190,12 +190,20 @@ def _split_unit(
 
 
 def _doc_context_title(doc: Document) -> str:
-    if doc.title and doc.title.strip():
-        return doc.title.strip()
     src = (doc.source_name or doc.source or "").strip()
+    stem = ""
     if src and not src.startswith(("upload:", "http://", "https://")):
-        return PurePosixPath(src.replace("\\", "/")).stem.strip()
-    return ""
+        stem = " ".join(PurePosixPath(src.replace("\\", "/")).stem.split())
+    title = " ".join((doc.title or "").split())
+    if title:
+        # A first heading is often the generic half of the file name: «Организация проектной
+        # деятельности» in «Организация проектной деятельности Тех дирекции.docx». The
+        # breadcrumb is what tells a reader (and the answerer's unit gates) which
+        # directorate a fragment belongs to, so the longer name that extends the heading wins.
+        if stem and len(stem) > len(title) and stem.lower().startswith(title.lower()):
+            return stem
+        return title
+    return stem
 
 
 def _apply_context_prefix(

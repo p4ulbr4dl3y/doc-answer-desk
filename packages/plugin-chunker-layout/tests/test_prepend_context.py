@@ -72,3 +72,27 @@ async def test_prepend_context_adds_doc_and_section_within_token_budget() -> Non
     for ch in chunks:
         assert ch.attrs["doc_title"] == "Организация проектной деятельности Тех дирекции"
         assert len(ch.text) // 2 <= opts.max_tokens
+
+
+def test_breadcrumb_prefers_the_file_name_that_extends_a_generic_heading() -> None:
+    from ocrrag_plugin_chunker_layout._packing import _doc_context_title
+
+    def doc(title: str, source: str) -> Document:
+        return Document(id="d", source=source, content_hash="a" * 64, title=title, pages=())
+
+    # The first heading drops the directorate; the file name keeps it.
+    assert (
+        _doc_context_title(
+            doc(
+                "Организация проектной деятельности",
+                "regulations/Организация проектной деятельности Тех дирекции.docx",
+            )
+        )
+        == "Организация проектной деятельности Тех дирекции"
+    )
+    # A heading that is not the start of the file name stays: it is the document's own name.
+    assert _doc_context_title(doc("Регламент закупок", "scan_0042.pdf")) == "Регламент закупок"
+    # No heading: the file stem is the only name there is.
+    assert _doc_context_title(doc("", "Пресейл ИБ.docx")) == "Пресейл ИБ"
+    # An upload carries no meaningful path.
+    assert _doc_context_title(doc("Акт", "upload:abc")) == "Акт"

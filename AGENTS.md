@@ -26,7 +26,7 @@ docs/{contracts,adr,tasks}/
 ```
 
 ## Законы
-- Контракт = код + fixture + conformance. Менять только с версией `port@N+1` и ADR.
+- Контракт = код + fixture + conformance. Аддитивное поле с дефолтом меняется прямо, с тестом; ломающее — с ADR.
 - Ядро не импортирует плагины/адаптеры. Плагин не импортирует другой плагин.
 - Порт = `Protocol`, не ABC. Данные = pydantic `frozen`, `extra="forbid"`.
 - Каждый плагин проходит conformance своего порта.
@@ -38,7 +38,7 @@ docs/{contracts,adr,tasks}/
 ```
 make check    # lint + arch + size + types + unit + conformance + docs-check  (перед PR)
 make arch     # scripts/arch_check.py (--list: все правила и коды)
-make size     # scripts/size_check.py (файлы >500 строк не растут)
+make size     # scripts/size_check.py — справочно, не входит в make check
 make test-all # + integration + e2e
 make bench    # необязательные bench-тесты (тайминги не PR-гейт)
 make eval     # качество на golden-set

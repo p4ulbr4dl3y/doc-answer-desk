@@ -202,6 +202,12 @@ def count_prior_clarifications(history: Sequence[Turn]) -> int:
     for turn in reversed(history):
         if turn.role != "assistant":
             continue
+        if turn.decision:
+            # The journal recorded what the turn decided: no need to guess from the prose.
+            if turn.decision == "clarify":
+                rounds += 1
+                continue
+            break
         txt = turn.text.strip()
         lower = txt.lower()
         is_escalation_msg = "обращение" in lower and "служб" in lower and "качеств" in lower
@@ -215,6 +221,21 @@ def count_prior_clarifications(history: Sequence[Turn]) -> int:
         else:
             break
     return rounds
+
+
+def chain_user_words(history: Sequence[Turn], query: str) -> str:
+    """The employee's own words in the current clarification chain, oldest first.
+
+    The chain starts after the last grounded answer (an assistant turn with citations):
+    a unit named for an earlier, answered question must not settle a new one.
+    """
+    words: list[str] = [query]
+    for turn in reversed(history):
+        if turn.role == "assistant" and (turn.citations or turn.decision == "answer"):
+            break
+        if turn.role == "user" and turn.text.strip():
+            words.append(turn.text.strip())
+    return " ".join(reversed(words))
 
 
 def _write_trace_sync(trace_dir: str, payload: Mapping[str, Any]) -> None:

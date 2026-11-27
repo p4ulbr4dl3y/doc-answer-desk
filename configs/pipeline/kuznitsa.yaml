@@ -94,7 +94,9 @@ stages:
       enforce_citations: true
       max_clarify_rounds: 2
       num_queries: 3
-      temperature: 0.3
+      # The verdict is a classification (answer | clarify | escalate): sampling noise only
+      # makes the same question flip between runs. Repairs already run at 0.
+      temperature: 0.0
       max_tokens: 1200
       max_hits: 12
       max_hit_chars: 3200

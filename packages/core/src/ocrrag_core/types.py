@@ -617,6 +617,10 @@ class Turn(Spec):
     role: Literal["user", "assistant"]
     text: str
     citations: tuple[Citation, ...] = ()
+    # What an assistant turn decided (`answer` | `clarify` | `escalate`), when the answerer
+    # recorded it. An agent counts its clarification rounds by this, not by guessing from
+    # the prose; empty for user turns and for journals written before the field existed.
+    decision: str = ""
 
 
 class StoreFilter(Spec):

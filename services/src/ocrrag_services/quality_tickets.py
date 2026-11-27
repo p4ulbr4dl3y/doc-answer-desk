@@ -5,19 +5,21 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import smtplib
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import anyio
-from ocrrag_core import Answer, ConfigError, StoreUnavailable, Turn
+from ocrrag_core import Answer, ConfigError, Turn
 from ocrrag_lib_fsutil import ensure_private_dir, write_private_text
 
 from .principal import Principal
 from .quality_letters import format_email_body, format_ruling_markdown
+from .quality_tickets_json import JsonTicketStore
 from .quality_tickets_models import (
     DEFAULT_QUALITY_EMAIL_FROM,
     DEFAULT_QUALITY_EMAIL_TO,
@@ -32,7 +34,6 @@ from .quality_tickets_models import (
     TicketAlreadyResolved,
     TicketStatus,
     TicketTurnView,
-    sequence_of,
 )
 
 if TYPE_CHECKING:
@@ -42,14 +43,15 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-def _next_sequence(rows: Sequence[dict[str, Any]]) -> int:
-    """One past the highest number ever issued, not the length of the list.
+def _single_line(value: str) -> str:
+    """Collapse every run of whitespace, line breaks included, into one space."""
+    return " ".join(value.split())
 
-    `len(rows) + 1` was the first version and it re-numbered a ticket the moment one was
-    dropped from the store: two different questions ended up as `№СК-0003`, and the number is
-    what a person quotes on the phone.
-    """
-    return max((sequence_of(str(row.get("id", ""))) for row in rows), default=0) + 1
+
+def _question_key(question: str) -> str:
+    """Case-, punctuation- and spacing-insensitive identity of a question."""
+    words = re.findall(r"[0-9a-zа-я]+", question.lower().replace("ё", "е"))
+    return " ".join(words)
 
 
 def _shorten_tag(value: str, limit: int = 64) -> str:
@@ -66,124 +68,6 @@ def _shorten_tag(value: str, limit: int = 64) -> str:
     if cut <= 0:
         return text[: limit - 1] + "…"
     return text[:cut] + "…"
-
-
-class _JsonTicketStore:
-    """Owner-only (`0600`/`0700`) single-node JSON archive for Quality Service tickets."""
-
-    def __init__(self, root: Path) -> None:
-        self._root = root
-        self._store_path = root / "tickets.json"
-        self._lock = anyio.Lock()
-
-    def _load_sync(self) -> list[dict[str, Any]]:
-        if not self._store_path.is_file():
-            return []
-        try:
-            raw = json.loads(self._store_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            # A half-written store is not an empty one. Reading it as empty numbered the next
-            # ticket `№СК-0001` over a record that still existed, and the overwrite that
-            # followed — the resolve save — took the archive with it. A transient error is
-            # the honest answer: the caller may retry, and nobody gets a duplicate number.
-            raise StoreUnavailable(
-                f"quality ticket store {self._store_path} is unreadable: {exc}"
-            ) from exc
-        if not isinstance(raw, list):
-            raise StoreUnavailable(f"quality ticket store {self._store_path} is not a list")
-        return raw
-
-    def _save_sync(self, rows: list[dict[str, Any]]) -> None:
-        ensure_private_dir(self._root)
-        write_private_text(
-            self._store_path,
-            json.dumps(rows, ensure_ascii=False, indent=2) + "\n",
-        )
-
-    async def create_ticket(
-        self,
-        build_ticket: Callable[[int], QualityTicket],
-        deliver: Callable[[QualityTicket], Awaitable[EmailDelivery]],
-    ) -> QualityTicket:
-        async with self._lock:
-            rows = await anyio.to_thread.run_sync(self._load_sync)
-            seq = _next_sequence(rows)
-            ticket = build_ticket(seq)
-            delivery = await deliver(ticket)
-            if delivery != ticket.email_delivery:
-                ticket = ticket.model_copy(update={"email_delivery": delivery})
-            rows.append(ticket.model_dump(mode="json"))
-            await anyio.to_thread.run_sync(self._save_sync, rows)
-            return ticket
-
-    async def list_tickets(
-        self,
-        *,
-        status: TicketStatus | None,
-        limit: int,
-    ) -> QualityTicketPage:
-        rows = await anyio.to_thread.run_sync(self._load_sync)
-        parsed = [QualityTicket.model_validate(r) for r in reversed(rows)]
-        open_count = sum(1 for t in parsed if t.status == "open")
-        resolved_count = sum(1 for t in parsed if t.status == "resolved")
-        filtered = [t for t in parsed if status is None or t.status == status][:limit]
-        return QualityTicketPage(
-            items=tuple(filtered),
-            open_count=open_count,
-            resolved_count=resolved_count,
-        )
-
-    async def get_ticket(self, ticket_id: str) -> QualityTicket:
-        rows = await anyio.to_thread.run_sync(self._load_sync)
-        norm = ticket_id.strip().lower()
-        for raw in rows:
-            ticket = QualityTicket.model_validate(raw)
-            if ticket.id.lower() == norm or ticket.number.lower() == norm:
-                return ticket
-        raise QualityTicketNotFound(ticket_id)
-
-    async def check_open_for_resolve(self, ticket_id: str) -> QualityTicket:
-        norm = ticket_id.strip().lower()
-        async with self._lock:
-            rows = await anyio.to_thread.run_sync(self._load_sync)
-            current: QualityTicket | None = None
-            for raw in rows:
-                cand = QualityTicket.model_validate(raw)
-                if cand.id.lower() == norm or cand.number.lower() == norm:
-                    current = cand
-                    break
-            if current is None:
-                raise QualityTicketNotFound(ticket_id)
-            if current.status == "resolved" and current.ruling_document_id:
-                raise TicketAlreadyResolved(current.number)
-            return current
-
-    async def commit_resolved(self, updated: QualityTicket) -> QualityTicket:
-        norm = updated.id.strip().lower()
-        row = updated.model_dump(mode="json")
-        async with self._lock:
-            fresh = await anyio.to_thread.run_sync(self._load_sync)
-            replaced = False
-            for idx, raw in enumerate(fresh):
-                cand = QualityTicket.model_validate(raw)
-                if cand.id.lower() == norm or cand.number.lower() == norm:
-                    if cand.status == "resolved" and cand.ruling_document_id:
-                        raise TicketAlreadyResolved(cand.number)
-                    fresh[idx] = row
-                    replaced = True
-                    break
-            if not replaced:
-                fresh.append(row)
-            await anyio.to_thread.run_sync(self._save_sync, fresh)
-        return updated
-
-    async def list_resolved(self) -> list[QualityTicket]:
-        rows = await anyio.to_thread.run_sync(self._load_sync)
-        return [
-            ticket
-            for raw in rows
-            if (ticket := QualityTicket.model_validate(raw)).status == "resolved"
-        ]
 
 
 def _pg_store_for(log_store: object | None) -> PgQualityTicketStore | None:
@@ -224,9 +108,15 @@ class QualityTicketService:
             or os.environ.get("OCRAG_QUALITY_EMAIL")
             or DEFAULT_QUALITY_EMAIL_TO
         )
-        self._store: _JsonTicketStore | PgQualityTicketStore = _pg_store_for(
-            log
-        ) or _JsonTicketStore(self._root)
+        self._store: JsonTicketStore | PgQualityTicketStore = _pg_store_for(log) or JsonTicketStore(
+            self._root
+        )
+        # One publish per ticket at a time. The store's own check-then-commit leaves a window
+        # in which two specialists both pass the check and both ingest a ruling; the loser's
+        # 409 then arrived after its document was already in the corpus. Serializing here
+        # closes it for a single API process; several nodes still need a row lock in the store.
+        self._resolve_locks: dict[str, anyio.Lock] = {}
+        self._create_lock = anyio.Lock()
 
     def _deliver_email_sync(self, ticket: QualityTicket) -> EmailDelivery:
         ensure_private_dir(self._outbox_dir)
@@ -251,28 +141,64 @@ class QualityTicketService:
         if not smtp_host:
             return "outbox"
         smtp_port = int(os.environ.get("OCRAG_QUALITY_SMTP_PORT", "587"))
-        msg = EmailMessage()
-        msg["Subject"] = ticket.email_subject
-        msg["From"] = os.environ.get("OCRAG_QUALITY_EMAIL_FROM", DEFAULT_QUALITY_EMAIL_FROM)
-        msg["To"] = ticket.email_to
-        msg.set_content(ticket.email_body)
         try:
+            msg = EmailMessage()
+            msg["Subject"] = _single_line(ticket.email_subject)
+            msg["From"] = os.environ.get("OCRAG_QUALITY_EMAIL_FROM", DEFAULT_QUALITY_EMAIL_FROM)
+            msg["To"] = ticket.email_to
+            msg.set_content(ticket.email_body)
             with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as client:
                 smtp_user = os.environ.get("OCRAG_QUALITY_SMTP_USER", "")
                 smtp_pass = os.environ.get("OCRAG_QUALITY_SMTP_PASSWORD", "")
-                if smtp_user and smtp_pass:
+                # The letter carries the employee's question and the dialogue: encrypt it
+                # whenever the server offers TLS, not only when we log in.
+                client.ehlo()
+                if client.has_extn("starttls"):
                     client.starttls()
+                    client.ehlo()
+                elif smtp_user and smtp_pass:
+                    raise smtplib.SMTPNotSupportedError("server refuses STARTTLS before login")
+                if smtp_user and smtp_pass:
                     client.login(smtp_user, smtp_pass)
                 client.send_message(msg)
             return "smtp"
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
+            # The letter is already in the outbox; a header the mail library refuses must
+            # not turn the employee's escalation into a 500.
             log.warning("quality_tickets: SMTP delivery failed, kept in outbox: %s", exc)
             return "outbox"
 
+    async def find_open_duplicate(self, subject: str, question: str) -> QualityTicket | None:
+        """This employee's open ticket that already asks the same question, or `None`.
+
+        The same unanswered question asked again (a retry after a timeout, the employee
+        asking twice) is one piece of work for the Service: a second number and a second
+        letter only split the answer across two tickets. Only the caller's own tickets are
+        matched: the returned ticket carries its dialogue, which is not another employee's
+        to read.
+        """
+        key = _question_key(question)
+        if not key:
+            return None
+        page = await self._store.list_tickets(status="open", limit=200)
+        for ticket in page.items:
+            if ticket.created_by == subject and _question_key(ticket.question) == key:
+                return ticket
+        return None
+
     async def create(self, principal: Principal, data: QualityTicketCreateRequest) -> QualityTicket:
         principal.require("ask")
+        async with self._create_lock:
+            existing = await self.find_open_duplicate(principal.subject, data.question)
+            if existing is not None:
+                return existing
+            return await self._create_new(principal, data)
+
+    async def _create_new(
+        self, principal: Principal, data: QualityTicketCreateRequest
+    ) -> QualityTicket:
         now_iso = datetime.now(UTC).isoformat()
-        topic = (data.topic.strip() or " ".join(data.question.split())[:100]).strip()
+        topic = _single_line(data.topic) or _single_line(data.question)[:100]
 
         def build(seq: int) -> QualityTicket:
             ticket_id = f"sk-{seq:04d}"
@@ -338,7 +264,18 @@ class QualityTicketService:
     ) -> QualityTicket:
         principal.require("feedback:read")
         principal.require("ingest")
+        key = ticket_id.strip().lower()
+        lock = self._resolve_locks.setdefault(key, anyio.Lock())
+        async with lock:
+            return await self._resolve_locked(principal, service, ticket_id, data)
 
+    async def _resolve_locked(
+        self,
+        principal: Principal,
+        service: PipelineService,
+        ticket_id: str,
+        data: QualityTicketResolveRequest,
+    ) -> QualityTicket:
         reg_title = data.regulation_title.strip()
         reg_id = data.regulation_document_id.strip()
         if reg_id and not reg_title:
@@ -437,6 +374,28 @@ class QualityTicketService:
         return "\n".join(lines) + ("\n" if lines else "")
 
 
+def original_question(history: Sequence[Turn], query: str) -> str:
+    """The employee's question that opened the current clarification chain.
+
+    The chain runs back from the current turn to the last grounded answer (an assistant
+    turn with citations). Its first user turn is the question; later user turns are replies
+    to clarifying questions («Технические дирекции», «Затрудняюсь ответить»).
+    """
+    first = " ".join(query.split())
+    asked_back = False
+    for turn in reversed(history):
+        if turn.role == "assistant":
+            if turn.citations or turn.decision in ("answer", "escalate"):
+                break
+            asked_back = True
+        elif turn.text.strip() and asked_back:
+            # Only a message the assistant answered with a clarifying question opens the
+            # chain; an earlier unanswered message is not the question being escalated.
+            first = " ".join(turn.text.split())
+            asked_back = False
+    return first
+
+
 async def maybe_escalate_ticket(
     tickets: QualityTicketService | None,
     principal: Principal,
@@ -451,18 +410,33 @@ async def maybe_escalate_ticket(
     if answer.attrs.get("ticket_number"):
         return answer
 
-    dialogue = tuple(TicketTurnView(role=t.role, text=t.text) for t in history[-6:])
-    topic = answer.attrs.get("missing_topic", "").strip() or " ".join(query.split())[:100]
-    ticket = await tickets.create(
-        principal,
-        QualityTicketCreateRequest(
-            question=query,
-            topic=topic,
-            assistant_note=answer.text,
-            session_id=session_id,
-            dialogue=dialogue,
-        ),
-    )
+    question = original_question(history, query)
+    turns = list(history)
+    if question != " ".join(query.split()):
+        # After clarifications the current reply is «Затрудняюсь ответить»: the Service needs
+        # the question that was asked, and the reply belongs with the rest of the dialogue.
+        turns.append(Turn(role="user", text=query))
+    dialogue = tuple(TicketTurnView(role=t.role, text=t.text) for t in turns[-6:])
+    topic = answer.attrs.get("missing_topic", "").strip() or question[:100]
+    try:
+        ticket = await tickets.create(
+            principal,
+            QualityTicketCreateRequest(
+                question=question[:4000],
+                topic=topic[:200],
+                assistant_note=answer.text[:4000],
+                session_id=session_id,
+                dialogue=dialogue,
+            ),
+        )
+    except Exception as exc:
+        # The answer is already decided: «обратитесь в Службу качества» must reach the
+        # employee even when the ticket store or the mail relay is down. The turn records
+        # that the hand-off is pending instead of failing as a whole.
+        log.exception("quality_tickets: escalation ticket was not created")
+        return answer.model_copy(
+            update={"attrs": {**answer.attrs, "ticket_error": type(exc).__name__}}
+        )
     enriched_attrs = {
         **answer.attrs,
         "ticket_id": ticket.id,
