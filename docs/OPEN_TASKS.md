@@ -17,7 +17,7 @@
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
 
-## review (57)
+## review (58)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -29,6 +29,7 @@
 | [h1-routing-thresholds](tasks/h1-routing-thresholds.md) | arena |
 | [hackathon-submission](tasks/hackathon-submission.md) | arena |
 | [k1-quality-knobs](tasks/k1-quality-knobs.md) | arena |
+| [k5-case-review-fixes](tasks/k5-case-review-fixes.md) | hackathon |
 | [kuz1-docx-structure](tasks/kuz1-docx-structure.md) | arena |
 | [kuz2-dialog-answerer](tasks/kuz2-dialog-answerer.md) | arena |
 | [kuz3-quality-loop](tasks/kuz3-quality-loop.md) | arena |
