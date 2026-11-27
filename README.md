@@ -25,7 +25,7 @@ make demo
 # или: bash labs/hackathon-ii-kuznitsa/demo.sh
 ```
 
-Поднимает API (`:8000`) и веб (`:5173`), сеет корпус (4 регламента, 270 чанков) и очередь обращений. Видео тура (2:41, один фрагмент): ссылка в ЛК. Живой сценарий защиты на 5 минут - [DEMO.md](labs/hackathon-ii-kuznitsa/DEMO.md), раскадровка видео - [docs/08-demo-script.md](docs/08-demo-script.md).
+Поднимает API (`:8000`) и веб (`:5173`), сеет корпус (4 регламента, 270 чанков) и очередь обращений. Видео тура (2:41, один фрагмент): ссылка в ЛК (дубль - https://drive.google.com/open?id=1V-1i0HE9CHPrwFdVkcKGm0joguVoScFH). Живой сценарий защиты на 5 минут - [DEMO.md](labs/hackathon-ii-kuznitsa/DEMO.md), раскадровка видео - [docs/08-demo-script.md](docs/08-demo-script.md).
 
 | Вопрос | Что увидит жюри |
 |---|---|
