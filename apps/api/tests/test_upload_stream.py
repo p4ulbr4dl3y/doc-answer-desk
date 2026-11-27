@@ -26,6 +26,13 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
+from ocrrag_lib_fsutil import modes_enforced
+
+# Windows has no POSIX permission bits (ACLs decide): these tests assert what the
+# platform cannot hold, so they run where the modes are real.
+POSIX_MODES = pytest.mark.skipif(
+    not modes_enforced(), reason="POSIX permission bits are not enforced on Windows"
+)
 
 SPEC = """
 version: "2"
@@ -83,7 +90,7 @@ async def test_spill_upload_chunks_to_private_file(tmp_path: Path) -> None:
     try:
         assert spilled.size == len(payload)
         assert spilled.path.read_bytes() == payload
-        assert stat.S_IMODE(spilled.path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(spilled.path.stat().st_mode) == 0o600 or not modes_enforced()
         assert spilled.path.parent == tmp_path / "uploads"
     finally:
         spilled.path.unlink(missing_ok=True)
@@ -96,6 +103,7 @@ async def test_spill_upload_refuses_past_limit_and_cleans_up(tmp_path: Path) -> 
     assert list(root.iterdir()) == []
 
 
+@POSIX_MODES
 def test_staging_root_is_owner_only(tmp_path: Path) -> None:
     root = staging_root(tmp_path / "uploads")
     assert stat.S_IMODE(root.stat().st_mode) == 0o700

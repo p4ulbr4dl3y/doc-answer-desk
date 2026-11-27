@@ -26,6 +26,7 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
+from ocrrag_lib_fsutil import modes_enforced
 from ocrrag_plugin_answerer_plain.answerer import PlainAnswerer
 from ocrrag_plugin_answerer_plain.settings import (
     PlainSettings,
@@ -35,6 +36,12 @@ from ocrrag_plugin_answerer_plain.settings import (
 )
 from ocrrag_plugin_answerer_plain.settings import (
     checked_trace_path as _checked_trace_path,
+)
+
+# Windows has no POSIX permission bits (ACLs decide): these tests assert what the
+# platform cannot hold, so they run where the modes are real.
+POSIX_MODES = pytest.mark.skipif(
+    not modes_enforced(), reason="POSIX permission bits are not enforced on Windows"
 )
 
 SPEC = """
@@ -106,6 +113,7 @@ async def _plain_answerer(trace: Path) -> PlainAnswerer:
 # --- 21: traces are private (F-12) -------------------------------------------
 
 
+@POSIX_MODES
 async def test_21_plain_trace_is_created_0600(tmp_path: Path) -> None:
     trace = tmp_path / "trace.jsonl"
     plugin = await _plain_answerer(trace)
@@ -121,6 +129,7 @@ async def test_21_plain_trace_is_created_0600(tmp_path: Path) -> None:
     assert record["query"] == "какой штраф"
 
 
+@POSIX_MODES
 async def test_21_trace_write_keeps_0600_across_appends(tmp_path: Path) -> None:
     trace = tmp_path / "plain.jsonl"
     _append_plain_trace(trace, {"query": "q"})
@@ -129,6 +138,7 @@ async def test_21_trace_write_keeps_0600_across_appends(tmp_path: Path) -> None:
     assert stat.S_IMODE(trace.stat().st_mode) == 0o600
 
 
+@POSIX_MODES
 async def test_21_preexisting_0644_trace_is_tightened(tmp_path: Path) -> None:
     trace = tmp_path / "old.jsonl"
     trace.write_text("{}\n", encoding="utf-8")
@@ -137,6 +147,7 @@ async def test_21_preexisting_0644_trace_is_tightened(tmp_path: Path) -> None:
     assert stat.S_IMODE(trace.stat().st_mode) == 0o600
 
 
+@POSIX_MODES
 async def test_21_setup_refuses_a_shared_trace_directory(tmp_path: Path) -> None:
     shared = tmp_path / "shared"
     shared.mkdir()
@@ -184,7 +195,7 @@ async def test_22_upload_is_read_in_chunks(tmp_path: Path) -> None:
         assert spilled.digest == hashlib.sha256(payload).hexdigest()
         assert body.max_read <= UPLOAD_CHUNK_BYTES
         assert body.closed
-        assert stat.S_IMODE(spilled.path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(spilled.path.stat().st_mode) == 0o600 or not modes_enforced()
     finally:
         spilled.path.unlink(missing_ok=True)
 

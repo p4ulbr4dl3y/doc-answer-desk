@@ -17,6 +17,7 @@ from ocrrag_core import (
     apply_page_versions,
 )
 from ocrrag_core.conformance import check_layout_store
+from ocrrag_lib_fsutil import modes_enforced
 from ocrrag_lib_layout import (
     FileLayoutStore as LayoutStore,
 )
@@ -25,6 +26,12 @@ from ocrrag_lib_layout import (
     LayoutInvalid,
     LayoutNotFound,
     versions_for_pages,
+)
+
+# Windows has no POSIX permission bits (ACLs decide): these tests assert what the
+# platform cannot hold, so they run where the modes are real.
+POSIX_MODES = pytest.mark.skipif(
+    not modes_enforced(), reason="POSIX permission bits are not enforced on Windows"
 )
 
 
@@ -214,6 +221,7 @@ def test_the_file_on_disk_names_its_format(tmp_path: Path) -> None:
     assert payload["versions"][0]["page"]["index"] == 0
 
 
+@POSIX_MODES
 def test_the_versions_file_audit_log_and_directory_are_owner_only(
     tmp_path: Path, leaky_umask: None
 ) -> None:
@@ -226,6 +234,7 @@ def test_the_versions_file_audit_log_and_directory_are_owner_only(
     assert _mode(root) == 0o700
 
 
+@POSIX_MODES
 def test_rewriting_a_permissive_versions_file_and_audit_tightens_them(
     tmp_path: Path, leaky_umask: None
 ) -> None:

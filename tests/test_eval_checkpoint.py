@@ -53,8 +53,8 @@ def test_checkpoint_round_trip_keeps_every_kind(tmp_path: Path) -> None:
     # Stateful phases must be re-executed against the fresh application on resume.
     assert resumed.get("kuznitsa_v2", "sft", "export") is None
     assert resumed.get("kuznitsa_v2", "hitl", "hitl-01") is None
-    assert '"kind": "hitl"' not in path.read_text()
-    assert '"kind": "sft"' not in path.read_text()
+    assert '"kind": "hitl"' not in path.read_text(encoding="utf-8")
+    assert '"kind": "sft"' not in path.read_text(encoding="utf-8")
     # Unknown scenarios stay unknown, so they are asked again.
     assert resumed.get("kuznitsa_v2", "direct", "dir-tech-02") is None
 
@@ -85,8 +85,8 @@ def test_a_fresh_run_starts_from_an_empty_checkpoint(tmp_path: Path) -> None:
     assert fresh.records == {}
     fresh.put("v", "direct", "y", {"ok": False})
     # The stale file was replaced, not appended to.
-    assert path.read_text().strip().count("\n") == 0
-    assert '"id": "y"' in path.read_text()
+    assert path.read_text(encoding="utf-8").strip().count("\n") == 0
+    assert '"id": "y"' in path.read_text(encoding="utf-8")
 
 
 def test_a_swapped_rule_fails_the_content_check_though_it_names_the_role() -> None:

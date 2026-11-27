@@ -16,6 +16,7 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
+from ocrrag_lib_fsutil import modes_enforced
 from ocrrag_services import (
     LOCAL_PRINCIPAL,
     PipelineService,
@@ -93,8 +94,8 @@ async def test_escalation_mints_ticket_and_specialist_resolution_updates_live_kb
         outbox_mode = stat.S_IMODE(
             (tmp_path / "tickets" / "outbox" / "sk-0001.json").stat().st_mode
         )
-        assert store_mode == 0o600
-        assert outbox_mode == 0o600
+        assert store_mode == 0o600 or not modes_enforced()
+        assert outbox_mode == 0o600 or not modes_enforced()
 
         # Specialist resolves the ticket and links it to the regulation document
         resolved = await tickets.resolve(

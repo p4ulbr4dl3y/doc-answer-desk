@@ -28,8 +28,15 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
+from ocrrag_lib_fsutil import modes_enforced
 from ocrrag_services.keys import AuditEvent, Bucket, KeyConflict, KeyInvalid, KeyStore
 from ocrrag_services.keys.audit import AUDIT_TAIL_BYTES, read_audit_tail
+
+# Windows has no POSIX permission bits (ACLs decide): these tests assert what the
+# platform cannot hold, so they run where the modes are real.
+POSIX_MODES = pytest.mark.skipif(
+    not modes_enforced(), reason="POSIX permission bits are not enforced on Windows"
+)
 
 SPEC = """
 version: "2"
@@ -537,6 +544,7 @@ async def test_a_slow_fsync_does_not_stall_the_event_loop(
     assert await KeyStore.open(tmp_path / "keys.json").list()
 
 
+@POSIX_MODES
 async def test_the_keys_file_audit_log_and_directory_are_owner_only(
     tmp_path: Path, leaky_umask: None
 ) -> None:
@@ -550,6 +558,7 @@ async def test_the_keys_file_audit_log_and_directory_are_owner_only(
     assert _mode(root) == 0o700
 
 
+@POSIX_MODES
 async def test_rewriting_a_permissive_keys_file_and_audit_tightens_them(
     tmp_path: Path, leaky_umask: None
 ) -> None:

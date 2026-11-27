@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from ocrrag_core import AnswerDelta, AnswerOptions, Hit, PluginDeps, Turn
 from ocrrag_core.types import Chunk
+from ocrrag_lib_fsutil import modes_enforced
 from ocrrag_plugin_answerer_kuznitsa import (
     KuznitsaAnswerer,
     KuznitsaSettings,
@@ -195,7 +196,7 @@ async def test_kuznitsa_condenses_followup_and_answers_with_verified_citation(
         trace_file = trace_dir / "kuznitsa-traces.jsonl"
         assert trace_file.is_file()
         mode = stat.S_IMODE(trace_file.stat().st_mode)
-        assert mode == 0o600
+        assert mode == 0o600 or not modes_enforced()
     finally:
         await plugin.aclose()
 

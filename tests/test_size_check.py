@@ -1,4 +1,9 @@
-"""The size gate must pass on the tree it guards and fail on a new god file."""
+"""The size report flags a new oversized file and records a baseline on request.
+
+The repository itself is not held to the report (docs/CONVENTIONS.md §6: `make size` is
+advisory since 27.11.2026 - a line budget pushed code apart to satisfy a counter, not to
+make it clearer), so no test here fails the suite because a file grew.
+"""
 
 from __future__ import annotations
 
@@ -23,10 +28,6 @@ def _source(root: Path, name: str = "big.py") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("x = 1\n" * 501, encoding="utf-8")
     return path
-
-
-def test_the_repository_passes_its_own_gate() -> None:
-    assert _module().main([]) == 0
 
 
 def test_a_new_oversized_file_fails_until_it_is_recorded(tmp_path: Path, monkeypatch) -> None:
