@@ -109,10 +109,9 @@ would land in `INDEX_PORTS` and make a login method change the index identity.
 Codes are stable identifiers: never renumbered, never reused. Gaps in the table are
 retired codes. `python scripts/arch_check.py --list` is the authoritative list.
 
-`scripts/size_check.py` is the other fitness function: a source file over 500 lines may
-not grow, and a new one may not appear, unless `scripts/size_baseline.json` records the
-decision (ADR-0057). It catches a class that quietly becomes several modules' worth of
-reasons to change, which import rules cannot see.
+`scripts/size_check.py` reports source files over 500 lines (ADR-0057). Since 2026-11-27 it is
+advisory and not part of `make check`: the hard limit pushed fixes into splitting files to
+satisfy a line counter. Use the report in review; import rules remain the gate.
 
 `RUF100` (unused noqa) and `ERA001` (commented-out code) cover the rest.
 

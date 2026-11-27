@@ -1108,3 +1108,19 @@ async def test_an_invented_deadline_never_ships() -> None:
         assert ans.refused is True
     finally:
         await plugin.aclose()
+
+
+def test_clarification_rounds_are_counted_by_recorded_decision() -> None:
+    # The model escalated with a question mark: the prose looks like a clarification,
+    # the journal knows it was not.
+    history = (
+        Turn(role="user", text="Кто назначает РП?"),
+        Turn(role="assistant", text="Уточните подразделение?", decision="clarify"),
+        Turn(role="user", text="Не знаю"),
+        Turn(role="assistant", text="Такого правила нет. Передать в СК?", decision="escalate"),
+    )
+    assert count_prior_clarifications(history) == 0
+    assert count_prior_clarifications(history[:2]) == 1
+    # A journal written before the field existed still counts from the prose.
+    legacy = (Turn(role="assistant", text="Уточните подразделение?"),)
+    assert count_prior_clarifications(legacy) == 1

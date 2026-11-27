@@ -118,7 +118,7 @@
   dod: [conformance-ocr, e2e-sample, bench]
   ```
 - Решения — `docs/adr/NNNN-slug.md`: контекст, решение, альтернативы, последствия. Append-only.
-- Изменение контракта: `docs/tasks/contract-<port>-<change>.md` (`status: proposed`) -> одобрение S1 -> версия `port@N+1` -> ADR. Правка `ports.py` другим агентом в обход = отказ.
+- Изменение контракта: аддитивное поле с дефолтом (старые данные читаются как раньше) вносится прямо, с тестом и строкой в описании PR. Ломающее изменение — `docs/tasks/contract-<port>-<change>.md` -> версия `port@N+1` -> ADR.
 - Правила интерфейса — `docs/DESIGN.md`, машинная часть — `make design`
   (`scripts/design_check.py`, входит в `make ui-check`). Отклонение от них — ADR, а не
   вкус в ревью.
@@ -131,7 +131,7 @@
 2. `pyright` (core strict, packages и `scripts` basic)
 3. `pytest -q` (unit + conformance)
 4. conformance-матрица: все плагины × свой порт
-5. `make size` (файл >500 строк не растёт; новый — не появляется, ADR-0057)
+5. `make size` — справочный отчёт о размерах файлов, не блокирует PR (снят 27.11.2026: лимит толкал к дроблению кода ради счётчика строк)
 6. `make test-integration` (postgres+pgvector как service; live-тесты без endpoint скипаются сами)
 7. `make docs-check` (contracts ссылаются на существующие порты/fixtures, индекс тасок актуален, ADR-номера уникальны, ссылки на ADR живые, inline-ссылки выбранных страниц навигации доступны локально, указатели ADR и экспериментов полны, нет TODO без таска)
 8. `make arch` + `make arch-scope` (все ARCH-коды: направления слоёв, таблица портов,

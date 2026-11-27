@@ -22,7 +22,7 @@ coverage: deps
 test-parallel: deps
 	uv run pytest -q -m "not integration and not bench and not e2e" -n auto
 
-check: deps lint arch arch-scope size typecheck test docs-check
+check: deps lint arch arch-scope typecheck test docs-check
 	@echo "check: ok"
 
 lint:

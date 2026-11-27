@@ -202,6 +202,12 @@ def count_prior_clarifications(history: Sequence[Turn]) -> int:
     for turn in reversed(history):
         if turn.role != "assistant":
             continue
+        if turn.decision:
+            # The journal recorded what the turn decided: no need to guess from the prose.
+            if turn.decision == "clarify":
+                rounds += 1
+                continue
+            break
         txt = turn.text.strip()
         lower = txt.lower()
         is_escalation_msg = "обращение" in lower and "служб" in lower and "качеств" in lower
@@ -225,7 +231,7 @@ def chain_user_words(history: Sequence[Turn], query: str) -> str:
     """
     words: list[str] = [query]
     for turn in reversed(history):
-        if turn.role == "assistant" and turn.citations:
+        if turn.role == "assistant" and (turn.citations or turn.decision == "answer"):
             break
         if turn.role == "user" and turn.text.strip():
             words.append(turn.text.strip())

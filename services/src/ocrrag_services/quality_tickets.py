@@ -385,7 +385,7 @@ def original_question(history: Sequence[Turn], query: str) -> str:
     asked_back = False
     for turn in reversed(history):
         if turn.role == "assistant":
-            if turn.citations:
+            if turn.citations or turn.decision in ("answer", "escalate"):
                 break
             asked_back = True
         elif turn.text.strip() and asked_back:
