@@ -292,3 +292,40 @@ def test_docx_normal_style_headings_and_filename_stem_enrichment() -> None:
     assert "3. Раздел номер 3" in all_titles
     assert "3.1. Внутренняя приемка работ" in all_titles
     assert all(not t.endswith(".") for t in all_titles)
+
+
+def _with_rendered_breaks() -> bytes:
+    """Three Word pages and no hard break: the page starts are Word's own saved layout."""
+    from docx.oxml import OxmlElement
+
+    doc = docx.Document()
+    for text in ("Page one, first.", "Page one, second.", "Page two starts here.", "Spans pages:"):
+        doc.add_paragraph(text)
+    doc.add_paragraph("Page three.")
+
+    def mark(paragraph, *, at_start: bool) -> None:
+        run = paragraph.runs[0]._r
+        marker = OxmlElement("w:lastRenderedPageBreak")
+        if at_start:
+            run.insert(0, marker)
+        else:
+            run.append(marker)
+
+    paragraphs = doc.paragraphs
+    mark(paragraphs[2], at_start=True)  # the page begins with this paragraph
+    mark(paragraphs[3], at_start=False)  # the page begins inside this one
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def test_word_saved_page_starts_are_the_pages() -> None:
+    """Without these marks a regulation with no hard break was one page split by sections,
+    and «стр. 6» could be ten lines while «стр. 7» was two pages of Word."""
+    pages = parse_docx(_with_rendered_breaks(), "doc")
+    texts = [[block.text for block in page.blocks] for page in pages]
+    assert texts == [
+        ["Page one, first.", "Page one, second."],
+        ["Page two starts here.", "Spans pages:"],
+        ["Page three."],
+    ]
