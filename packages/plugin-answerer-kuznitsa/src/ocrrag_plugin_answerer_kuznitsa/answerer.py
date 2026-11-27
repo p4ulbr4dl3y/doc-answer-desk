@@ -35,7 +35,13 @@ from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
 from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted, emit_typewriter
-from .checks import evidence_texts, make_judge_client, unsupported_numbers, verify_answer
+from .checks import (
+    evidence_texts,
+    make_judge_client,
+    prune_weak_citations,
+    unsupported_numbers,
+    verify_answer,
+)
 from .condense import condense_and_search
 from .junction import (
     clarify_options,
@@ -47,6 +53,14 @@ from .junction import (
 from .records import answer_attrs, trace_record
 from .repair import repair_citations, repair_followup_clarify
 from .settings import KuznitsaSettings
+from .smalltalk import (
+    OVERRIDE_REPLY,
+    SMALLTALK_REPLY,
+    UNDECIDED_INSTRUCTION,
+    is_instruction_override,
+    is_smalltalk,
+    is_undecided_reply,
+)
 from .verdict import (
     CLARIFY_FALLBACK,
     ESCALATE_FALLBACK,
@@ -146,6 +160,13 @@ class KuznitsaAnswerer:
         if self._client is None or self._condense_client is None:
             raise PermanentError(f"{self.name}: answer() called before setup()")
 
+        if is_smalltalk(query, opts.history):
+            return await self._smalltalk(query, opts)
+        if is_instruction_override(query):
+            return await self._smalltalk(
+                query, opts, reply=OVERRIDE_REPLY, guard="instruction_override_guard"
+            )
+
         steps: list[AgentStep] = []
         effective_hits = list(hits)
         stats = _Stats()
@@ -201,6 +222,40 @@ class KuznitsaAnswerer:
             focus=focus,
         )
 
+    async def _smalltalk(
+        self,
+        query: str,
+        opts: AnswerOptions,
+        *,
+        reply: str = SMALLTALK_REPLY,
+        guard: str = "smalltalk_guard",
+    ) -> Answer:
+        """A greeting or a lone number: say what the assistant is for, open no ticket."""
+        await append_private_trace(
+            self._settings.trace_dir,
+            {
+                **self._settings.trace_meta,
+                "query": query,
+                "decision": "clarify",
+                "guard": guard,
+            },
+        )
+        return Answer(
+            text=reply,
+            citations=(),
+            grounding="answerer",
+            refused=False,
+            steps=(),
+            attrs={
+                "llm_calls": "0",
+                "decision": "clarify",
+                "clarify_rounds": str(count_prior_clarifications(opts.history)),
+                "citations": "none",
+                "verdict": guard,
+                "model": self._settings.model,
+            },
+        )
+
     async def _synthesize(
         self,
         *,
@@ -223,6 +278,8 @@ class KuznitsaAnswerer:
         history_cits = history_citations(opts.history)
         prior_clarifies = count_prior_clarifications(opts.history)
         clarify_exhausted = prior_clarifies >= self._settings.max_clarify_rounds
+        # «Затрудняюсь ответить» to our own question: asking it again is the one useless move.
+        undecided = is_undecided_reply(query, opts.history)
 
         # Zero evidence in corpus -> deterministic escalation without risking hallucination.
         if not selection.hits and not history_cits:
@@ -274,6 +331,8 @@ class KuznitsaAnswerer:
                 "Решение 'clarify' ЗАПРЕЩЕНО — выбери 'answer' (если фрагментов достаточно) "
                 "или 'escalate' (для передачи вопроса в Службу качества)."
             )
+        if undecided:
+            turn_content += UNDECIDED_INSTRUCTION
         messages.append({"role": "user", "content": turn_content})
 
         progress = None if self._settings.json_verdict else opts.progress
@@ -303,7 +362,10 @@ class KuznitsaAnswerer:
             and self._client is not None
             and named_units(
                 chain_user_words(opts.history, query),
-                prefixes=self._settings.junction_unit_prefixes,
+                prefixes=(
+                    *self._settings.junction_unit_prefixes,
+                    *self._settings.focus_unit_prefixes,
+                ),
             )
         ):
             repaired_verdict = await repair_followup_clarify(
@@ -329,7 +391,17 @@ class KuznitsaAnswerer:
         invented = self._settings.number_check and unsupported_numbers(
             text, [h.chunk.text for h in selection.hits], own_words
         )
-        if decision == "answer" and self._settings.junction_check and not invented:
+        # The question already pinned one regulation by its title words («в ИБ-пресейле»,
+        # «в ДБРЦТ»): the other documents in the fragments are noise, not alternatives.
+        pinned = focus is not None and len(focus) == 1
+        # A per-variant answer to «затрудняюсь ответить» spans the regulations on purpose.
+        if (
+            decision == "answer"
+            and self._settings.junction_check
+            and not invented
+            and not pinned
+            and not undecided
+        ):
             junction = clarify_options(
                 f"{own_words} {effective_query}",
                 selection.hits,
@@ -348,6 +420,7 @@ class KuznitsaAnswerer:
         if (
             decision == "answer"
             and clarify_exhausted
+            and not undecided
             and self._settings.junction_check
             and not named_units(
                 own_words,
@@ -360,8 +433,9 @@ class KuznitsaAnswerer:
         ):
             decision = "clarify"
 
-        # Hard loop-guard: never exceed `max_clarify_rounds` consecutive clarifications.
-        if decision == "clarify" and clarify_exhausted:
+        # Hard loop-guard: never exceed `max_clarify_rounds` consecutive clarifications, and
+        # never ask the same question of an employee who just said they cannot choose.
+        if decision == "clarify" and (clarify_exhausted or undecided):
             decision = "escalate"
             options = ()
             missing_topic = missing_topic or effective_query[:140]
@@ -403,6 +477,9 @@ class KuznitsaAnswerer:
                 )
                 citations = citations[: opts.max_citations]
 
+        if decision == "answer":
+            citations = prune_weak_citations(text, citations, seen)
+
         if decision == "answer" and citations and (s := self._settings).verify_answer:
             check = await verify_answer(
                 client=self._client,
@@ -416,6 +493,8 @@ class KuznitsaAnswerer:
                 check_relevance=s.relevance_check,
                 stats=stats,
                 max_tokens=min(s.max_tokens, 600),
+                check_roles=s.role_check,
+                evidence_ids=[c.chunk_id for c in citations],
             )
             guard_tripped = check.guard or guard_tripped
             if check.action == "replace" and check.verdict is not None:

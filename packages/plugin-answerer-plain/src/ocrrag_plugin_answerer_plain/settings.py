@@ -16,7 +16,7 @@ from ocrrag_lib_answer import (
     default_system_prompt,
     json_schema_body,
 )
-from ocrrag_lib_fsutil import ensure_private_dir, open_private
+from ocrrag_lib_fsutil import ensure_private_dir, modes_enforced, open_private
 from pydantic import Field, model_validator
 
 
@@ -209,7 +209,8 @@ def checked_trace_path(raw: str) -> None:
         mode = parent.stat().st_mode
     except OSError:
         return
-    if mode & 0o022:
+    # On Windows the bits are always 0777 and say nothing: the profile's ACL decides.
+    if mode & 0o022 and modes_enforced():
         raise ConfigError(
             f"trace_path directory {parent} is group/world-writable; "
             "traces hold prompts and answers, point trace_path at a private directory"

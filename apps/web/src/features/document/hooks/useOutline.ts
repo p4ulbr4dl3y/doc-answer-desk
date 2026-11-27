@@ -200,17 +200,35 @@ export function useOutlineReadingLine({
    * that scrolls the page it describes is a map that turns the map. So the rail scrolls
    * itself, by the difference between the row and its own box.
    */
+  //
+  // It follows only a reader who was following it. A reader who scrolled the rail away from
+  // the heading it showed is browsing the map; snapping the rail back on the next wheel tick
+  // over the text threw them to the top of a 30-entry list.
+  const followedRowRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
     const box = outlineBoxRef.current
     const row = outlineRowRef.current
     if (!box || !row) return
     const boxRect = box.getBoundingClientRect()
+    const inView = (node: HTMLElement) => {
+      const rect = node.getBoundingClientRect()
+      return rect.bottom > boxRect.top && rect.top < boxRect.top + box.clientHeight
+    }
+    if (inView(row)) {
+      followedRowRef.current = row
+      return
+    }
+    const followed = followedRowRef.current
+    if (followed && followed !== row && followed.isConnected && box.contains(followed)) {
+      if (!inView(followed)) return
+    }
     const rowRect = row.getBoundingClientRect()
     const above = rowRect.top - boxRect.top
     if (above < 0) box.scrollTop += above
     else if (above + rowRect.height > box.clientHeight) {
       box.scrollTop += above + rowRect.height - box.clientHeight
     }
+    followedRowRef.current = row
   }, [outlineCurrent])
 
   function jumpToBlock(id: string) {

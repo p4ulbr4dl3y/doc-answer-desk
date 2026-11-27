@@ -26,6 +26,7 @@ from .plain import (
     CELL_DIVIDER,
     ROW_MARK,
     plain_text,
+    strip_context_prefix,
     table_head,
     table_rows,
     tables_of,
@@ -200,7 +201,7 @@ def citation_snippet(
     Without a claim - the core's auto-citations, where no sentence asked for the chunk -
     the head of the chunk is the window, cut at a word rather than mid-word.
     """
-    body = plain_text(text)
+    body = plain_text(strip_context_prefix(text))
     if not body:
         return ""
     if len(body) <= limit:
@@ -301,7 +302,7 @@ def match_window(
     the window is the head of the chunk, which is the honest thing to show: nothing matched
     and the row belongs under "ближайшее по смыслу".
     """
-    body = plain_text(text)
+    body = plain_text(strip_context_prefix(text))
     if not body:
         return ""
     if len(body) <= limit:

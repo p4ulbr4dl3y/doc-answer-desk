@@ -65,6 +65,13 @@ uv run ocrrag ask "<вопрос>" --spec configs/pipeline/mac-mlx.yaml    # CLI
 `top_n=15`; store — локальный pgvector (`mac_chunks`), DSN по умолчанию `localhost:5432/ocrrag`.
 `/readyz` проверяет store, но не модельные endpoints — их состояние смотри `mlx_rig.sh check`.
 
+## Windows + CUDA стек
+Те же три модели, что в пресете Colab, на `llama-server` с CUDA; API на живых моделях и веб:
+`powershell -ExecutionPolicy Bypass -File labs/win_stand.ps1 up|status|down` (пути к
+`llama-server.exe` и GGUF - `OCRAG_LLAMA_SERVER`, `OCRAG_GGUF_DIR`). Сервисы - отдельные
+процессы с логами в `~/.local/ocrrag-stand/logs`. `make demo` на заглушке работает и в Git Bash.
+Postgres-бэкенды на Windows идут через selector loop (`ocrrag_lib_pgstate.loop`).
+
 ## Production: Colab T4 + локальный Mac
 Развёрнутая спека — `configs/pipeline/production-colab.yaml`: три модели RAG-стека на T4
 (Gemma 4 E2B it, Giga-Embeddings, реранкер), Postgres + Paddle + Unlimited-OCR-2 на Mac.

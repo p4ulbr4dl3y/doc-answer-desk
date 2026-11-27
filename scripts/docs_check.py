@@ -88,10 +88,14 @@ def check_adrs(errors: list[str]) -> None:
         text = path.read_text(encoding="utf-8")
         for referenced in re.findall(r"docs/adr/(\d{4}-[a-z0-9-]+\.md)", text):
             if not (DOCS / "adr" / referenced).exists():
-                errors.append(f"{path.relative_to(ROOT)}: references missing docs/adr/{referenced}")
+                errors.append(
+                    f"{path.relative_to(ROOT).as_posix()}: references missing docs/adr/{referenced}"
+                )
         for match in re.finditer(r"(?m)^\s*(?:[-*]\s*)?(?:<!--\s*)?(TODO|FIXME)\b", text):
             line = text.count("\n", 0, match.start()) + 1
-            errors.append(f"{path.relative_to(ROOT)}:{line}: {match.group(1)} without a task")
+            errors.append(
+                f"{path.relative_to(ROOT).as_posix()}:{line}: {match.group(1)} without a task"
+            )
 
 
 def check_navigation_links(root: Path, pages: tuple[str, ...], errors: list[str]) -> None:
@@ -238,7 +242,7 @@ def check_index_coverage(
         return
     for path in sorted(source.glob("*.md")):
         if path.name not in excluded and path.resolve() not in linked:
-            errors.append(f"{index_name}: missing entry for {path.relative_to(root)}")
+            errors.append(f"{index_name}: missing entry for {path.relative_to(root).as_posix()}")
 
 
 def render_open_tasks(tasks: list[dict[str, object]]) -> str:
@@ -292,7 +296,9 @@ def main(argv: list[str]) -> int:
         (TASKS / "README.md", render_index(tasks)),
         (DOCS / "OPEN_TASKS.md", render_open_tasks(tasks)),
     ):
-        check_generated_file(path, str(path.relative_to(ROOT)), content, write=write, errors=errors)
+        check_generated_file(
+            path, path.relative_to(ROOT).as_posix(), content, write=write, errors=errors
+        )
     check_navigation_links(ROOT, NAVIGATION, errors)
     check_index_coverage(ROOT, "docs/ADR_INDEX.md", "docs/adr", set(), errors)
 

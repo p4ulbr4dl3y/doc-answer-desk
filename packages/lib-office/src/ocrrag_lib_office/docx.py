@@ -366,6 +366,25 @@ def _split_unpaged_sections(
     return reindexed
 
 
+def _rendered_break(elem: Any) -> str:
+    """Where Word's own pagination put a page start in this element, if anywhere.
+
+    Word writes `<w:lastRenderedPageBreak/>` at every page start it laid out when the file
+    was saved. A docx has no other record of its pages: without these marks a regulation
+    with no hard breaks was one "page", split at its numbered sections, and «стр. 6» was a
+    ten-line chapter while «стр. 7» was two pages of Word. `"before"` - the element starts
+    the page; `"inside"` - the page starts within it, so the next element is on a new page.
+    """
+    seen_text = False
+    for node in elem.iter():
+        tag = local_tag(node)
+        if tag == "t" and node.text and node.text.strip():
+            seen_text = True
+        elif tag == "lastRenderedPageBreak":
+            return "inside" if seen_text else "before"
+    return ""
+
+
 def parse_docx(
     data: bytes,
     doc_id: str,
@@ -389,6 +408,15 @@ def parse_docx(
     multi_para_doc = sum(1 for p in doc.paragraphs if p.text and p.text.strip()) >= 3
     seen_body_para = False
     top_section_block_indices: list[int] = []
+    # Word's own page starts, when the file carries them (a file saved by another editor
+    # does not, and keeps the section split below).
+    rendered_pages = any(
+        local_tag(node) == "lastRenderedPageBreak" for node in doc.element.body.iter()
+    )
+
+    def new_page() -> None:
+        if pages_blocks[-1]:
+            pages_blocks.append([])
 
     def emit(kind: BlockType, text_val: str, tables: tuple[TableData, ...] = ()) -> None:
         nonlocal total_blocks
@@ -411,6 +439,9 @@ def parse_docx(
 
     for child in doc.element.body:
         lt = local_tag(child)
+        rendered = _rendered_break(child) if rendered_pages else ""
+        if rendered == "before":
+            new_page()
         if lt == "p":
             p = Paragraph(child, doc)
             text, figures, textboxes, has_break = extract_paragraph_content(child, rels, report)
@@ -449,6 +480,10 @@ def parse_docx(
             for sub_td in nested:
                 if sub_td.rows:
                     emit("table", sub_td.text(), tables=(sub_td,))
+        # A paragraph or a table that runs over a page edge stays on the page it starts on;
+        # what follows it is on the next one.
+        if rendered == "inside":
+            new_page()
 
     # Drop trailing empty page if a section break stood at the very end of the body
     if len(pages_blocks) > 1 and not pages_blocks[-1]:

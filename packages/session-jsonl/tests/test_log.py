@@ -10,6 +10,7 @@ from pathlib import Path
 import anyio
 import pytest
 from ocrrag_core import Citation, EscalationInfo, Turn
+from ocrrag_lib_fsutil import modes_enforced
 from ocrrag_session_jsonl import (
     FALLBACK_TITLE_CHARS,
     FORMAT_VERSION,
@@ -28,6 +29,12 @@ from ocrrag_session_jsonl import (
     ToolResultEvent,
     UserMessage,
     effective_title,
+)
+
+# Windows has no POSIX permission bits (ACLs decide): these tests assert what the
+# platform cannot hold, so they run where the modes are real.
+POSIX_MODES = pytest.mark.skipif(
+    not modes_enforced(), reason="POSIX permission bits are not enforced on Windows"
 )
 
 
@@ -383,6 +390,7 @@ def test_a_journal_with_neither_title_nor_question_stays_nameless():
     assert effective_title([started], started.title) == ""
 
 
+@POSIX_MODES
 async def test_a_journal_and_its_directory_are_owner_only(
     tmp_path: Path, leaky_umask: None
 ) -> None:
@@ -395,6 +403,7 @@ async def test_a_journal_and_its_directory_are_owner_only(
     assert _mode(root) == 0o700
 
 
+@POSIX_MODES
 async def test_appending_tightens_an_existing_permissive_journal(
     tmp_path: Path, leaky_umask: None
 ) -> None:

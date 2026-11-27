@@ -23,6 +23,7 @@ from .citations import (
     _without_markers,
     citation,
     citing_sentence,
+    strip_citation_markers,
 )
 
 _MARKER_TOKEN_RE: Final = re.compile(r"[,;\s]+")
@@ -43,6 +44,9 @@ def marker_groups(text: str) -> list[str]:
     prose = FENCE_RE.sub(" ", text)
     prose = MD_LINK_RE.sub(r"\1", prose)
     return [" ".join(group.split()) for group in MARKER_GROUP_RE.findall(prose)]
+
+
+_ANSWER_CLAIM_CHARS: Final = 600
 
 
 def resolve_citations_lenient(
@@ -83,6 +87,12 @@ def resolve_citations_lenient(
             if target in used:
                 continue
             claim = citing_sentence(text, marker) if text else None
+            if claim is None and text:
+                # A citation listed beside the prose (a JSON `citations` field) has no
+                # sentence of its own: the whole answer is what it supports. Without a claim
+                # the window was the chunk's head, and the reader saw the paragraph before
+                # the rule instead of the rule.
+                claim = strip_citation_markers(text).strip()[:_ANSWER_CLAIM_CHARS] or None
             result.append(citation(hit, claim))
             used.add(target)
         if named:

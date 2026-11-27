@@ -60,6 +60,7 @@ from .routes.quality_tickets import (
     create_quality_ticket,
     export_quality_tickets_sft,
     get_quality_ticket,
+    get_quality_ticket_dialogue,
     list_quality_tickets,
     resolve_quality_ticket,
 )
@@ -93,6 +94,7 @@ ROUTE_GROUPS: Final[tuple[RouteGroup, ...]] = (
             create_quality_ticket,
             export_quality_tickets_sft,
             get_quality_ticket,
+            get_quality_ticket_dialogue,
             resolve_quality_ticket,
         ),
         BEARER,

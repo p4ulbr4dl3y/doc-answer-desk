@@ -7,6 +7,7 @@ bind address is the trust boundary - the same reasoning `AuthSettings.check_bind
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -123,7 +124,7 @@ def test_the_store_dsn_is_read_from_the_spec(tmp_path: Path) -> None:
     """The store is the one backend whose DSN lives in the spec, and the spec is what the
     production deployment actually mounts."""
     weak = _spec(tmp_path, "postgresql://ocrrag:ocrrag@db:5432/ocrrag")
-    with pytest.raises(ConfigError, match=str(weak)):
+    with pytest.raises(ConfigError, match=re.escape(str(weak))):
         assert_databases_are_not_public_secrets(EXPOSED, weak, env={})
 
     assert_databases_are_not_public_secrets(EXPOSED, _spec(tmp_path, STRONG), env={})

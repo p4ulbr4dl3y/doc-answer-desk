@@ -201,7 +201,16 @@ def focus_documents(
         > 1
     }
 
-    scores: dict[str, int] = {}
+    # A title word is worth as much as it is rare among *all* the titles found: «проекта»
+    # names three regulations of four and «пресейл» one, so «пресейл-архитектор ... файл
+    # Расчёта проекта в ИБ-пресейле» belongs to the pre-sale regulation, not to a tie that
+    # sends the employee a needless «which regulation?».
+    all_words = [_words(title) for title in titles.values()]
+
+    def rarity(word: str) -> float:
+        return 1.0 / max(1, sum(any(_shares_word(word, w) for w in words) for words in all_words))
+
+    scores: dict[str, float] = {}
     for doc, words in candidates.items():
         distinctive = [
             word
@@ -214,7 +223,9 @@ def focus_documents(
             if word in shared and any(_shares_word(word, q) for q in query_words)
         ]
         if distinctive:
-            scores[doc] = 2 * len(distinctive) + len(generic)
+            scores[doc] = 2 * sum(rarity(w) for w in distinctive) + 0.5 * sum(
+                rarity(w) for w in generic
+            )
 
     ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
     # The named unit already vetoed the other directorates' documents. When no single title

@@ -19,6 +19,7 @@ from ocrrag_services import (
     QualityTicketResolveRequest,
     QualityTicketService,
     TicketStatus,
+    TicketTurnView,
 )
 
 from ..openapi import INGEST_ERRORS, SESSION_ERRORS
@@ -76,6 +77,19 @@ async def get_quality_ticket(
 ) -> QualityTicket:
     try:
         return await _tickets(state).get_ticket(principal, ticket_id)
+    except QualityTicketNotFound as exc:
+        raise NotFoundException(detail=f"quality ticket not found: {exc}") from exc
+
+
+@get("/quality-tickets/{ticket_id:str}/dialogue", responses=SESSION_ERRORS)
+async def get_quality_ticket_dialogue(
+    ticket_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=64)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> tuple[TicketTurnView, ...]:
+    """The dialogue behind a ticket, read-only: the specialist reads it, never writes into it."""
+    try:
+        return await _tickets(state).dialogue(principal, ticket_id)
     except QualityTicketNotFound as exc:
         raise NotFoundException(detail=f"quality ticket not found: {exc}") from exc
 

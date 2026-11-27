@@ -178,3 +178,33 @@ def test_a_single_giant_table_row_cut_past_an_abbreviation_never_emits_four_dots
 
     assert not snippet.endswith("....")
     assert "...." not in snippet
+
+
+# The chunker writes `[Документ: X | Раздел: Y]` on a chunk's first line for the embedder
+# and the model. A search row without a matched word showed that line and cut the passage
+# itself to «21.1.1…»; the reader's windows start at the passage.
+PREFIXED = "[Документ: Проектная деятельность ДБРЦТ | Раздел: 21. Анкетирование заказчика]\n" + (
+    "21.1.1. Руководитель проекта направляет заказчику анкету о качестве проекта. " * 6
+)
+
+
+def test_windows_skip_the_chunkers_context_line() -> None:
+    from ocrrag_core import strip_context_prefix
+
+    assert strip_context_prefix(PREFIXED).startswith("21.1.1.")
+    for window in (
+        match_window(PREFIXED),
+        match_window(PREFIXED, claim="погода"),
+        match_window(PREFIXED, claim="анкету"),
+        citation_snippet(PREFIXED),
+    ):
+        assert "[Документ:" not in window
+        assert "21.1.1." in window
+
+
+def test_a_bracket_inside_the_text_is_not_a_context_line() -> None:
+    from ocrrag_core import strip_context_prefix
+
+    text = "Ссылка [Документ: приложение 2] в середине строки."
+    assert strip_context_prefix(text) == text
+    assert strip_context_prefix("[Раздел: 3]") == ""

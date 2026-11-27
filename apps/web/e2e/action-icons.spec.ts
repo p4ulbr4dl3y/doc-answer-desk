@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 
 import { routeApi, routeNeedsToken } from './fixtures/api'
 import { DOCUMENT_ID } from './fixtures/corpus'
-import { expect, test } from './test'
+import { expect, horizontalOverflow, test } from './test'
 
 /** A sign saves space only if the finger still has a target and the reader still has a name. */
 async function expectTarget(button: Locator, minimum: number) {
@@ -93,7 +93,7 @@ for (const width of [320, 390, 1440]) {
     expect(await page.evaluate(() => (window as Window & { __askCalls?: number }).__askCalls)).toBe(
       1,
     )
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await horizontalOverflow(page)).toBe(0)
   })
 }
 

@@ -1,4 +1,3 @@
-import { useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 
 import { can, useDocuments, useMe } from '@/api/queries'
@@ -34,7 +33,6 @@ const FILTERS: readonly { value: 'all' | TicketStatus; label: string }[] = [
  */
 export function QualityDeskScreen() {
   usePageTitle('Служба качества')
-  const navigate = useNavigate()
   const me = useMe()
   const canRead = can(me.data, 'feedback:read')
   const canResolve = canRead && can(me.data, 'ingest')
@@ -145,12 +143,6 @@ export function QualityDeskScreen() {
                 ticket={active}
                 documents={regulations}
                 canResolve={canResolve}
-                onOpenDialogue={(sessionId) =>
-                  void navigate({
-                    to: '/chat/$sessionId',
-                    params: { sessionId },
-                  })
-                }
               />
             ) : null}
           </div>
@@ -187,7 +179,7 @@ function QueueColumn({
       </p>
       <ol
         ref={listRef}
-        className={`divide-y divide-rule lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto lg:overscroll-contain ${
+        className={`divide-y divide-rule lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto ${
           more ? 'scroll-shade' : ''
         }`}
       >

@@ -12,9 +12,15 @@ from pathlib import Path
 import pytest
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
 from ocrrag_core.conformance import check_blob_store, check_page_cache
-from ocrrag_lib_fsutil import open_private
+from ocrrag_lib_fsutil import modes_enforced, open_private
 from ocrrag_lib_storage import BlobStore, PageCache, UploadStore, safe_name, sniff_media_type
 from ocrrag_lib_storage import uploads as uploads_module
+
+# Windows has no POSIX permission bits (ACLs decide): these tests assert what the
+# platform cannot hold, so they run where the modes are real.
+POSIX_MODES = pytest.mark.skipif(
+    not modes_enforced(), reason="POSIX permission bits are not enforced on Windows"
+)
 
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
@@ -274,6 +280,7 @@ async def test_a_page_removed_behind_the_cache_is_a_miss(tmp_path: Path) -> None
     assert await cache.get(digest, 1, 100) == b"next"
 
 
+@POSIX_MODES
 async def test_an_uploaded_blob_and_its_directory_are_owner_only(
     tmp_path: Path, leaky_umask: None
 ) -> None:
@@ -285,6 +292,7 @@ async def test_an_uploaded_blob_and_its_directory_are_owner_only(
     assert _mode(store.path_for(digest).parent) == 0o700
 
 
+@POSIX_MODES
 async def test_rewriting_a_page_tightens_its_mode(tmp_path: Path, leaky_umask: None) -> None:
     cache = PageCache(tmp_path / "cache")
     digest = "a" * 64
@@ -298,6 +306,7 @@ async def test_rewriting_a_page_tightens_its_mode(tmp_path: Path, leaky_umask: N
     assert path.read_bytes() == b"second"
 
 
+@POSIX_MODES
 async def test_reuploading_a_permissive_blob_tightens_it(tmp_path: Path, leaky_umask: None) -> None:
     store = UploadStore(tmp_path / "uploads")
     digest = await store.put(PDF)
@@ -309,6 +318,7 @@ async def test_reuploading_a_permissive_blob_tightens_it(tmp_path: Path, leaky_u
     assert _mode(path) == 0o600, "an existing 0644 blob must not stay world-readable"
 
 
+@POSIX_MODES
 def test_replace_keeps_the_temporary_files_private_mode(tmp_path: Path, leaky_umask: None) -> None:
     target = tmp_path / "blob"
     target.write_bytes(b"old")

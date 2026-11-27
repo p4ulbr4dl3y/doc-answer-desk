@@ -11,6 +11,7 @@ const hooks = vi.hoisted(() => ({
   useDocuments: vi.fn(),
   useQualityTickets: vi.fn(),
   useResolveQualityTicket: vi.fn(),
+  useQualityTicketDialogue: vi.fn(),
 }))
 
 vi.mock('@/api/queries', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/api/qualityTickets', () => ({
   getQualityTicket: vi.fn(),
   useQualityTickets: hooks.useQualityTickets,
   useResolveQualityTicket: hooks.useResolveQualityTicket,
+  useQualityTicketDialogue: hooks.useQualityTicketDialogue,
 }))
 
 // The export is a request with the token (`routes/quality/SftExport`), not an `<a href>`:
@@ -118,6 +120,13 @@ describe('QualityDeskScreen', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    hooks.useQualityTicketDialogue.mockReturnValue({
+      data: undefined,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
     hooks.useResolveQualityTicket.mockReturnValue({
       mutateAsync,
       isPending: false,
@@ -209,5 +218,33 @@ describe('QualityDeskScreen', () => {
     render(<QualityDeskScreen />)
     expect(screen.queryByRole('button', { name: 'Опубликовать в базе знаний' })).toBeNull()
     expect(screen.getByText(/право.*загрузки/i)).toBeInTheDocument()
+  })
+
+  it('reads the whole dialogue in place and never opens the employee chat', async () => {
+    // The old link opened /chat/<session> with a live composer: a specialist could ask in
+    // the employee's name. The transcript now unfolds in the ticket, read-only.
+    hooks.useMe.mockReturnValue({ isPending: false, data: SPECIALIST })
+    hooks.useQualityTickets.mockReturnValue(page([makeTicket()], 1, 0))
+    hooks.useQualityTicketDialogue.mockImplementation((_id: string, enabled: boolean) => ({
+      data: enabled
+        ? [
+            { role: 'user', text: 'Каков срок согласования нестандартного SLA?' },
+            { role: 'assistant', text: 'Уточните провайдера.' },
+            { role: 'user', text: 'Внешнее облако' },
+          ]
+        : undefined,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    }))
+
+    render(<QualityDeskScreen />)
+    expect(screen.queryByText(/Открыть диалог/)).toBeNull()
+    expect(screen.queryByText('Внешнее облако')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Показать весь диалог' }))
+    expect(screen.getByText('Внешнее облако')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /вопрос/i })).toBeNull()
+    expect(navigate).not.toHaveBeenCalled()
   })
 })

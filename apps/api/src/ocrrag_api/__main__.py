@@ -10,11 +10,11 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-import uvicorn
 from ocrrag_services import DEFAULT_SESSIONS_ROOT
 
 from .app import create_app
 from .auth import AuthSettings
+from .serve import serve
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -25,7 +25,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         auth=AuthSettings.from_env(),
         host=args.host,
     )
-    uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level)
+    serve(app, host=args.host, port=args.port, log_level=args.log_level)
     return 0
 
 

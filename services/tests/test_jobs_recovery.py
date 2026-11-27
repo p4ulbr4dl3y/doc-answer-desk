@@ -12,6 +12,7 @@ from typing import cast
 import anyio
 import pytest
 from ocrrag_core import ConfigError, PermanentError
+from ocrrag_lib_fsutil import modes_enforced
 from ocrrag_services import LOCAL_PRINCIPAL, PipelineService, Principal
 from ocrrag_services.jobs import (
     JOURNAL_VERSION,
@@ -28,6 +29,12 @@ from ocrrag_services.jobs.journal import _dump
 from ocrrag_services.jobs.journal_delta import _replay_delta_log
 from ocrrag_services.jobs.model import _unit_error
 from ocrrag_services.jobs.store import FileLedger
+
+# Windows has no POSIX permission bits (ACLs decide): these tests assert what the
+# platform cannot hold, so they run where the modes are real.
+POSIX_MODES = pytest.mark.skipif(
+    not modes_enforced(), reason="POSIX permission bits are not enforced on Windows"
+)
 
 ALICE = Principal(subject="alice", scopes=frozenset({"*"}), kind="token")
 BOB = Principal(subject="bob", scopes=frozenset({"*"}), kind="token")
@@ -333,6 +340,7 @@ async def test_a_delta_already_in_the_snapshot_is_not_replayed(tmp_path: Path) -
     assert payload["journal_seq"] == 3
 
 
+@POSIX_MODES
 async def test_a_job_journal_and_directory_are_owner_only(
     tmp_path: Path, leaky_umask: None
 ) -> None:
@@ -343,6 +351,7 @@ async def test_a_job_journal_and_directory_are_owner_only(
     assert _mode(tmp_path) == 0o700
 
 
+@POSIX_MODES
 async def test_rewriting_a_permissive_journal_tightens_it(
     tmp_path: Path, leaky_umask: None
 ) -> None:

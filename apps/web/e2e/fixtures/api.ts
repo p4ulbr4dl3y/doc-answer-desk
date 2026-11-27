@@ -361,6 +361,22 @@ export async function routeApi(page: Page, options: ApiOptions = {}): Promise<vo
     { path: new RegExp(`^${DOC}/pages$`), handler: documentsPages },
     { path: new RegExp(`^${DOC}/review$`), handler: json(REVIEW) },
     {
+      // Find-in-document is answered by the server (`GET …/find`): the corpus fixture has
+      // no text index, so every query is the honest «В этом документе совпадений нет».
+      path: new RegExp(`^${DOC}/find$`),
+      handler: (route, [id]) => {
+        const query = new URL(route.request().url()).searchParams.get('q') ?? ''
+        return json({
+          document_id: id,
+          namespace: NAMESPACE,
+          query,
+          terms: query ? [query] : [],
+          matches: [],
+          total: 0,
+        })(route)
+      },
+    },
+    {
       path: new RegExp(`^${DOC}/reread$`),
       method: 'POST',
       handler: json({ job_id: 'j-reread', state: 'queued' }),

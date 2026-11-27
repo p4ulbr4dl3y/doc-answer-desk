@@ -37,6 +37,7 @@ ALICE_ASK = "alice-ask-token"
 BOB_ASK = "bob-ask-token"
 REVIEWER_ONLY = "reviewer-only-token"
 SPECIALIST_FULL = "specialist-full-token"
+SPECIALIST_ASK = "specialist-ask-token"
 
 TOKENS = "\n".join(
     [
@@ -44,6 +45,7 @@ TOKENS = "\n".join(
         f"{BOB_ASK} scopes=ask",
         f"{REVIEWER_ONLY} scopes=feedback:read",
         f"{SPECIALIST_FULL} scopes=feedback:read,ingest",
+        f"{SPECIALIST_ASK} scopes=feedback:read,ask",
         "",
     ]
 )
@@ -185,6 +187,66 @@ def test_quality_tickets_enforce_authentication_and_scopes(
             "quality_ticket_export",
         }.issubset(actions)
         assert "700 руб." not in audit_text
+
+
+def test_a_specialist_reads_the_tickets_dialogue_but_cannot_write_into_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """«Открыть диалог» opened the employee's chat with a live composer: the specialist could
+    ask on the employee's behalf. The transcript is now read through the ticket, and the
+    session stays its owner's for every write and every direct read."""
+    session = "alice-dialogue-1"
+    with _client(tmp_path, monkeypatch) as client:
+        asked = client.post(
+            "/v1/ask",
+            headers=_bearer(ALICE_ASK),
+            json={"query": "Каков лимит командировочных?", "session": session},
+        )
+        assert asked.status_code == 200
+        created = client.post(
+            "/v1/quality-tickets",
+            headers=_bearer(ALICE_ASK),
+            json={"question": "Каков лимит командировочных?", "session_id": session},
+        )
+        assert created.status_code == 201
+        ticket_id = created.json()["id"]
+        url = f"/v1/quality-tickets/{ticket_id}/dialogue"
+
+        # Unauthenticated, another employee: nothing, and no hint the ticket exists.
+        assert client.get(url).status_code == 401
+        assert client.get(url, headers=_bearer(BOB_ASK)).status_code == 404
+
+        # The specialist and the employee read the same whole transcript.
+        for token in (REVIEWER_ONLY, ALICE_ASK):
+            read = client.get(url, headers=_bearer(token))
+            assert read.status_code == 200
+            turns = read.json()
+            assert turns[0] == {"role": "user", "text": "Каков лимит командировочных?"}
+            assert turns[-1]["role"] == "assistant"
+            assert read.headers.get("cache-control") == "no-store"
+
+        # The session itself is not the specialist's: no direct read, no question in it.
+        for token in (REVIEWER_ONLY, SPECIALIST_ASK):
+            assert client.get(f"/v1/sessions/{session}", headers=_bearer(token)).status_code in {
+                403,
+                404,
+            }
+        assert (
+            client.post(
+                "/v1/ask", headers=_bearer(REVIEWER_ONLY), json={"query": "x", "session": session}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/v1/ask",
+                headers=_bearer(SPECIALIST_ASK),
+                json={"query": "Вопрос от чужого имени", "session": session},
+            ).status_code
+            == 404
+        )
+        events = client.get(f"/v1/sessions/{session}", headers=_bearer(ALICE_ASK)).json()
+        assert "Вопрос от чужого имени" not in json.dumps(events, ensure_ascii=False)
 
 
 def test_quality_ticket_create_and_resolve_are_rate_limited_as_writes() -> None:

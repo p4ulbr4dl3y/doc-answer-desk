@@ -1,0 +1,8 @@
+# Shell scripts run under bash on every platform. A Windows checkout with core.autocrlf
+# gave them CRLF, `set -o pipefail` became `pipefail<CR>`, and the script died on line one.
+*.sh text eol=lf
+
+# Corpora and fixtures are compared byte for byte (content hashes, chunk ids, baselines):
+# a CRLF checkout changed their hashes and failed the eval gate on Windows. Never converted.
+data/** -text
+**/tests/data/** -text

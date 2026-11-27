@@ -87,7 +87,7 @@ test('employee sees clarify chips, escalation ticket and letter disclosure in ch
   await expect(page.getByText('№СК-0004')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Спросить глубже' })).toHaveCount(0)
 
-  await page.getByRole('button', { name: /Письмо в Службу качества/ }).click()
+  await page.getByRole('button', { name: 'Показать письмо' }).click()
   await expect(page.getByText(/Тема: Срок согласования нестандартного SLA/)).toBeVisible()
 })
 

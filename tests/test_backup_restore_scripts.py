@@ -14,6 +14,13 @@ from pathlib import Path
 
 import pytest
 
+# `backup.sh`/`restore.sh` drive docker compose on the Linux host that runs the stack. The
+# fake `docker` here is a POSIX shell stub put first on PATH; Git Bash on Windows resolves
+# the Windows tools instead, so the run says nothing about the scripts themselves.
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="host scripts for the Linux docker compose deployment"
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 PASSWORDS = (
     "OCRAG_ADMIN_PASSWORD",
@@ -112,7 +119,11 @@ def _run(root: Path, env: dict[str, str], *args: str) -> subprocess.CompletedPro
 
 
 def _calls(log: Path) -> list[list[str]]:
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return (
+        [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        if log.exists()
+        else []
+    )
 
 
 @pytest.mark.parametrize("missing", PASSWORDS)
@@ -168,7 +179,7 @@ def test_restore_order_and_archive_bind_path(
     assert "--exit-on-error" in calls[3][-1]
     assert calls[5][calls[5].index("-v") + 1] == f"{archive}:/tmp/restore.tgz:ro"
     assert calls[6][-2:] == ["up", "-d"]
-    assert "test-only-secret" not in result.stdout + result.stderr + log.read_text()
+    assert "test-only-secret" not in result.stdout + result.stderr + log.read_text(encoding="utf-8")
 
 
 def test_restore_failure_never_restarts_services(
@@ -268,7 +279,7 @@ def test_backup_creates_private_unique_pairs_without_overwriting(
     calls = _calls(log)
     assert len(calls) == 4
     assert all("--exclude=./cache" in call for call in calls if "tar" in call)
-    assert "test-only-secret" not in first.stdout + first.stderr + log.read_text()
+    assert "test-only-secret" not in first.stdout + first.stderr + log.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(

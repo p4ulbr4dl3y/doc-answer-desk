@@ -1701,7 +1701,11 @@ def _scopes_in(text: str) -> list[str]:
 
 
 def _git(args: list[str]) -> str:
-    result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
+    # git speaks UTF-8; without `encoding` Windows decodes it as cp1251, the reader thread
+    # dies on the first Cyrillic task title and `stdout` comes back as None.
+    result = subprocess.run(
+        ["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False
+    )
     if result.returncode != 0:
         raise SystemExit(f"arch_check: git {' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout
@@ -1753,6 +1757,7 @@ def _resolve_ref(base: str) -> str:
             cwd=ROOT,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=False,
         )
         if result.returncode == 0:

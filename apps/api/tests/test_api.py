@@ -954,6 +954,20 @@ def test_a_malformed_session_id_is_a_validation_error(tmp_path: Path) -> None:
     assert path.json()["error"]["code"] == "ValidationError"
 
 
+def test_a_body_that_is_not_utf8_is_a_validation_error(tmp_path: Path) -> None:
+    # A cp1251 console sends «При» as three single bytes; msgspec raises the bare
+    # UnicodeDecodeError for them, which used to reach the client as a 500.
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/ask",
+            content=b'{"query":"\xcf\xf0\xe8"}',
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ValidationError"
+
+
 def test_ask_can_be_filtered_by_document(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         _ingest_all(client)
@@ -2589,3 +2603,15 @@ def test_document_find_outline_and_relevance_sort_routes(tmp_path: Path) -> None
         assert find_json["total"] >= 1
         assert find_json["matches"]
         assert find_json["terms"]
+
+
+def test_a_server_side_decode_error_stays_a_server_error(tmp_path: Path) -> None:
+    """Only the request body makes a UnicodeDecodeError the client's fault; the same error
+    from the server's own code must not be reported as «your body is not UTF-8»."""
+    from ocrrag_api.routes.errors import _undecodable_body
+
+    try:
+        b"\xcf\xf0\xe8".decode("utf-8")
+    except UnicodeDecodeError as exc:
+        response = _undecodable_body(None, exc)  # type: ignore[arg-type]
+    assert response.status_code == 500

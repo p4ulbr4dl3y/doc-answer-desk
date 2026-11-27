@@ -28,6 +28,7 @@ from ocrrag_lib_answer import strip_citation_markers, strip_tool_markup
 from ocrrag_lib_llm import ChatClient
 
 from ._chat import _Stats
+from .faithfulness import Inversion, content_stems, find_inversion, source_quote
 from .settings import KuznitsaSettings
 from .verdict import KuznitsaVerdict, parse_kuznitsa_verdict
 
@@ -200,11 +201,20 @@ async def verify_answer(
     check_relevance: bool,
     stats: _Stats,
     max_tokens: int,
+    check_roles: bool = True,
+    evidence_ids: Sequence[str] = (),
 ) -> CheckOutcome:
-    """Run the number check, then the relevance judge; at most one repair in total."""
+    """Run the role, number and relevance checks in that order; at most one repair in total."""
     feedback = ""
     guard = ""
-    if check_numbers:
+    inversion = find_inversion(text, evidence) if check_roles else None
+    if inversion is not None:
+        guard = "role_guard"
+        feedback = (
+            "в ответе перепутаны роли относительно регламента: там сказано "
+            f"«{inversion.source_sentence}»"
+        )
+    if not feedback and check_numbers:
         missing = unsupported_numbers(text, evidence, question)
         if missing:
             guard = "number_guard"
@@ -223,6 +233,8 @@ async def verify_answer(
     repaired = await repair_with_feedback(
         client, messages, text, feedback, stats=stats, max_tokens=max_tokens
     )
+    if inversion is not None:
+        return _settle_inversion(repaired, inversion, evidence, evidence_ids, feedback)
     if repaired is not None and repaired.decision == "escalate":
         return CheckOutcome("escalate", guard, repaired, feedback)
     if repaired is not None and repaired.decision == "answer" and repaired.text.strip():
@@ -237,6 +249,83 @@ async def verify_answer(
     if guard == "number_guard":
         return CheckOutcome("escalate", guard, None, feedback)
     return CheckOutcome("keep", guard, None, feedback)
+
+
+def _settle_inversion(
+    repaired: KuznitsaVerdict | None,
+    inversion: Inversion,
+    evidence: Sequence[str],
+    evidence_ids: Sequence[str],
+    feedback: str,
+) -> CheckOutcome:
+    """Keep a repair that no longer swaps the roles; otherwise quote the regulation itself.
+
+    A swapped rule is a false statement with a true citation, the one error the employee
+    cannot catch by opening the source. The repaired answer is re-checked against the same
+    fragments, and when the model insists, the answer becomes the fragment's own sentence:
+    a verbatim rule is less fluent than a paraphrase, but it cannot say the opposite.
+    """
+    if repaired is not None and repaired.decision == "escalate":
+        return CheckOutcome("escalate", "role_guard", repaired, feedback)
+    if (
+        repaired is not None
+        and repaired.decision == "answer"
+        and repaired.text.strip()
+        and find_inversion(repaired.text, evidence) is None
+    ):
+        return CheckOutcome("replace", "role_guard", repaired, feedback)
+    holder = next(
+        (
+            cid
+            for cid, text in zip(evidence_ids, evidence, strict=False)
+            if inversion.source_sentence in text
+        ),
+        "",
+    )
+    quote = KuznitsaVerdict(
+        decision="answer",
+        text=f"{source_quote(inversion)} [{holder}]" if holder else source_quote(inversion),
+        citations=(holder,) if holder else (),
+    )
+    return CheckOutcome("replace", "role_guard_quote", quote, feedback)
+
+
+# A citation that shares less than this share of the best citation's words with the answer
+# supports nothing in it.
+_WEAK_CITATION: Final = 0.5
+
+
+def prune_weak_citations(
+    text: str, citations: Sequence[Citation], seen: Mapping[str, Hit]
+) -> list[Citation]:
+    """Drop the listed citations that the answer does not rest on.
+
+    A model that lists ids beside its prose (`citations` in the JSON verdict) adds the
+    neighbours it read: «Приступать к работам без договора запрещается» came with the rule
+    and two chunks about other clauses, and the reader opened a source that did not say it.
+    A citation whose id the prose carries is the model's own claim and always stays; a
+    listed one stays when it shares at least half as many of the answer's words as the
+    best-supported citation does.
+    """
+    if len(citations) < 2:
+        return list(citations)
+    words = content_stems(text)
+    if not words:
+        return list(citations)
+
+    def share(citation: Citation) -> float:
+        hit = seen.get(citation.chunk_id)
+        body = hit.chunk.text if hit is not None else citation.snippet
+        return len(words & content_stems(body)) / len(words)
+
+    shares = [share(c) for c in citations]
+    floor = _WEAK_CITATION * max(shares)
+    kept = [
+        c
+        for c, value in zip(citations, shares, strict=True)
+        if f"[{c.chunk_id}]" in text or value >= floor
+    ]
+    return kept or list(citations)
 
 
 def evidence_texts(citations: Sequence[Citation], seen: Mapping[str, Hit]) -> list[str]:

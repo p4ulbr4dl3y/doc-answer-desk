@@ -59,7 +59,7 @@ test('login stores no bearer and reload restores through the refresh cookie', as
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Ключ доступа' })).toBeVisible()
   await page.getByLabel('Ключ доступа').fill(SECRET)
-  await page.getByRole('button', { name: 'Продолжить' }).click()
+  await page.getByRole('button', { name: 'Войти по ключу' }).click()
   await expect(page.getByRole('textbox')).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('ocrrag.token'))).toBeNull()
 

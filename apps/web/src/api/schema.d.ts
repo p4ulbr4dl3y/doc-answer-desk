@@ -17,8 +17,8 @@ export interface paths {
          * Ask
          * @description One turn, buffered: the shape a terminal and a test want.
          *
-         *     A dialogue still gets its ending in the journal — the use case closes a failed or
-         *     cancelled turn — but a caller that waits for the answer has no way to lose it, so
+         *     A dialogue still gets its ending in the journal � the use case closes a failed or
+         *     cancelled turn � but a caller that waits for the answer has no way to lose it, so
          *     there is no reason to queue it. It does have to respect the queue's one rule: a
          *     dialogue asks one question at a time, whichever transport the second one arrives on,
          *     which is what `inline_turn` claims for the length of the answer.
@@ -99,7 +99,7 @@ export interface paths {
          * ReadAudit
          * @description The operations journal, newest first: one row per journaled operation.
          *
-         *     `action` and `request_id` narrow the tail (`ingest`, `search`, `ask`, … or one
+         *     `action` and `request_id` narrow the tail (`ingest`, `search`, `ask`, � or one
          *     `X-Request-Id`); the key audit keeps its own route and shape at `GET /keys/audit`.
          */
         get: operations["readAudit"];
@@ -146,8 +146,8 @@ export interface paths {
          *
          *     Without this route "sign out" was a client-side gesture: the tab forgot its key, the
          *     cookie lived on for up to ninety days, and the next page load traded it for the key
-         *     again (F-25). No credential is required — a tab that already lost its key must still
-         *     be able to sign out, and the only thing a caller can do here is drop its own cookie —
+         *     again (F-25). No credential is required � a tab that already lost its key must still
+         *     be able to sign out, and the only thing a caller can do here is drop its own cookie �
          *     and no CSRF token either: a forged call signs the reader out and nothing more, while
          *     a sign-out that fails because a helper cookie expired leaves the session alive. The
          *     key itself is not revoked: it is the reader's API key and may be in use elsewhere;
@@ -412,7 +412,7 @@ export interface paths {
          * PageLayout
          * @description One page's revision: what an editor must echo back, and whether the page is human.
          *
-         *     The blocks are not repeated here — `/pages` already returns the corrected page, and two
+         *     The blocks are not repeated here � `/pages` already returns the corrected page, and two
          *     copies of one page are two chances to disagree.
          */
         get: operations["pageLayout"];
@@ -448,10 +448,10 @@ export interface paths {
         put?: never;
         /**
          * RecognizeRegion
-         * @description Read one rectangle of a page — the figure whose labels nobody read (ADR-0044).
+         * @description Read one rectangle of a page � the figure whose labels nobody read (ADR-0044).
          *
          *     A `POST` that writes nothing: the answer is text a person has not accepted yet, and it
-         *     becomes part of the page only through `PUT …/layout`. It needs `ingest` (OCR work for a
+         *     becomes part of the page only through `PUT �/layout`. It needs `ingest` (OCR work for a
          *     page someone is about to write) and `search` (the answer is document text, and a token
          *     allowed to index is not automatically allowed to read the corpus).
          */
@@ -478,8 +478,8 @@ export interface paths {
          *     No body: the page and its scan name everything the call needs. `effort=thorough` asks
          *     for the engine's best reading instead of its own choice (ADR-0094), and is a `400`
          *     on a pipeline whose `/v1/info` says `ocr_thorough: false`. A page a person corrected
-         *     is refused (`400`) — the machine reading under a correction is what its fingerprint
-         *     vouches for — and a page that is not there is a `404`, like the image route.
+         *     is refused (`400`) � the machine reading under a correction is what its fingerprint
+         *     vouches for � and a page that is not there is a `404`, like the image route.
          *
          *     Why a request and not a job: this is one OCR call. The whole document is the slow thing,
          *     and that one is a job. Scopes `ingest` and `search`: the call rewrites the machine's
@@ -530,8 +530,8 @@ export interface paths {
          * @description Rebuild one document's chunks from its stored pages, corrections included.
          *
          *     A correction edits the page and every citation at once; the chunk rows are the part of
-         *     the document that has to be rebuilt. Re-reading the source would not help an upload —
-         *     the same bytes hash to the document that is already indexed — so this reads the pages
+         *     the document that has to be rebuilt. Re-reading the source would not help an upload �
+         *     the same bytes hash to the document that is already indexed � so this reads the pages
          *     the store holds and writes the chunks again. `ingest` is the right, like any write.
          */
         post: operations["reindexDocument"];
@@ -581,8 +581,8 @@ export interface paths {
          * @description The pages of this document a person should check, with the reason and the revision.
          *
          *     A queue, not a report of everything: the rule predicts the harm a fallback reading does,
-         *     so «no band» on a dense single column is not listed. `revision` is what a `PUT` must echo
-         *     back — 0 while the page is still the machine's.
+         *     so �no band� on a dense single column is not listed. `revision` is what a `PUT` must echo
+         *     back � 0 while the page is still the machine's.
          */
         get: operations["documentReview"];
         put?: never;
@@ -874,7 +874,7 @@ export interface paths {
          * @description Take one file back: a waiting file never starts, the one being read is aborted.
          *
          *     The job goes on to its next file. Asking twice is not an error; a file that was already
-         *     read or failed is a conflict — a read document is removed in the corpus, not here.
+         *     read or failed is a conflict � a read document is removed in the corpus, not here.
          */
         delete: operations["skipJobUnit"];
         options?: never;
@@ -1076,6 +1076,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/quality-tickets/{ticket_id}/dialogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GetQualityTicketDialogue
+         * @description The dialogue behind a ticket, read-only: the specialist reads it, never writes into it.
+         */
+        get: operations["getQualityTicketDialogue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/quality-tickets/{ticket_id}/resolve": {
         parameters: {
             query?: never;
@@ -1151,8 +1171,8 @@ export interface paths {
          * @description Sessions this caller may see, newest first, one page at a time.
          *
          *     `q` filters by the name the list prints, on the server and before the cursor: a history
-         *     search that only looked at the page the client happened to load would report «не
-         *     найдено» about dialogues it never looked at.
+         *     search that only looked at the page the client happened to load would report ���
+         *     ������� about dialogues it never looked at.
          */
         get: operations["listRecordedSessions"];
         put?: never;
@@ -6801,6 +6821,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QualityTicket"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getQualityTicketDialogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketTurnView"][];
                 };
             };
             /** @description Bad request syntax or unsupported method */

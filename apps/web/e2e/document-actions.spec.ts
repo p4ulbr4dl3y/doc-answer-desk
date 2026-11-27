@@ -1,4 +1,4 @@
-import { expect, test } from './test'
+import { expect, horizontalOverflow, test } from './test'
 
 import { routeApi } from './fixtures/api'
 import { DOCUMENT_ID } from './fixtures/corpus'
@@ -81,7 +81,7 @@ test('a dead end leaves the reader their query field on a 320px phone', async ({
   const box = await field.boundingBox()
   expect(box!.width).toBeGreaterThanOrEqual(100)
   // Nothing may push the page sideways: the way out is a row, not a wider strip.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  expect(await horizontalOverflow(page)).toBe(0)
 })
 
 test('the place is copied as a link, and the copy says it happened', async ({ page, context }) => {

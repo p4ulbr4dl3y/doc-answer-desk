@@ -109,6 +109,7 @@ _RULES: Final[tuple[tuple[str, str, str, str], ...]] = (
     ("POST", "/quality-tickets", "ask", QUALITY_TICKET_CREATE),
     ("GET", "/quality-tickets/export-sft", "feedback:read", QUALITY_TICKET_EXPORT),
     ("GET", "/quality-tickets/*", "ask", QUALITY_TICKET_READ),
+    ("GET", "/quality-tickets/*/dialogue", "ask", QUALITY_TICKET_READ),
     ("POST", "/quality-tickets/*/resolve", "ingest", QUALITY_TICKET_RESOLVE),
     ("POST", "/auth/refresh", "auth", LOGIN),
     ("POST", "/auth/logout", "auth", LOGOUT),

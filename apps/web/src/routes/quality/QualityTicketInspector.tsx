@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
-import { useResolveQualityTicket } from '@/api/qualityTickets'
+import { useQualityTicketDialogue, useResolveQualityTicket } from '@/api/qualityTickets'
 import type { DocumentInfo, QualityTicket } from '@/api/types'
 import { documentOption } from '@/lib/format'
 import { formatWhen } from '@/lib/format'
@@ -24,18 +24,18 @@ export function QualityTicketInspector({
   ticket,
   documents,
   canResolve,
-  onOpenDialogue,
 }: {
   ticket: QualityTicket
   documents: readonly DocumentInfo[]
   canResolve: boolean
-  onOpenDialogue?: (sessionId: string) => void
 }) {
   const resolve = useResolveQualityTicket()
   const [answer, setAnswer] = useState(ticket.specialist_answer || '')
   const [regulationId, setRegulationId] = useState(ticket.regulation_document_id || '')
   const [section, setSection] = useState(ticket.section_ref || '')
   const [letterOpen, setLetterOpen] = useState(false)
+  const [dialogueOpen, setDialogueOpen] = useState(false)
+  const wholeDialogue = useQualityTicketDialogue(ticket.id, dialogueOpen)
 
   const resolved = ticket.status === 'resolved'
   const chosen = documents.find((doc) => doc.document_id === regulationId)
@@ -77,30 +77,48 @@ export function QualityTicketInspector({
           <p className="mt-1 whitespace-pre-wrap font-serif text-read text-ink">
             {ticket.question}
           </p>
-          {ticket.session_id && onOpenDialogue ? (
-            <button
-              type="button"
-              onClick={() => onOpenDialogue(ticket.session_id as string)}
-              className="mt-2 text-small font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 can-hover:decoration-ink"
-            >
-              Открыть диалог, в котором он прозвучал
-            </button>
-          ) : null}
         </section>
 
-        {ticket.dialogue.length > 0 ? (
+        {ticket.dialogue.length > 0 || ticket.session_id ? (
           <section className="px-4 py-3">
             <p className="rule-label">Как шёл разговор</p>
+            {/* Read here, not in the employee's chat: that screen has a composer, and the
+                desk must not be able to ask in another person's name. */}
             <ol className="mt-1.5 space-y-1.5">
-              {ticket.dialogue.map((turn, index) => (
-                <li key={index} className="text-small leading-5 text-ink">
-                  <span className="font-mono text-caption text-ink-faint">
-                    {turn.role === 'user' ? 'Сотрудник · ' : 'Ассистент · '}
-                  </span>
-                  {turn.text}
-                </li>
-              ))}
+              {(wholeDialogue.data && dialogueOpen ? wholeDialogue.data : ticket.dialogue).map(
+                (turn, index) => (
+                  <li key={index} className="text-small leading-5 text-ink">
+                    <span className="font-mono text-caption text-ink-faint">
+                      {turn.role === 'user' ? 'Сотрудник · ' : 'Ассистент · '}
+                    </span>
+                    <span className="whitespace-pre-wrap">{turn.text}</span>
+                  </li>
+                ),
+              )}
             </ol>
+            {ticket.session_id ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-2.5 mt-1"
+                aria-expanded={dialogueOpen}
+                disabled={dialogueOpen && wholeDialogue.isFetching}
+                onClick={() => setDialogueOpen((open) => !open)}
+              >
+                {dialogueOpen
+                  ? wholeDialogue.isFetching
+                    ? 'Загружаю диалог…'
+                    : 'Показать только последние реплики'
+                  : 'Показать весь диалог'}
+              </Button>
+            ) : null}
+            {dialogueOpen && wholeDialogue.isError ? (
+              <ErrorNotice
+                error={wholeDialogue.error}
+                title="Диалог не загрузился"
+                onRetry={() => void wholeDialogue.refetch()}
+              />
+            ) : null}
           </section>
         ) : null}
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import sys
 import tempfile
 import time
@@ -23,6 +24,7 @@ from typing import Any
 
 from eval_report import VariantMetrics, matches_any, render_markdown_report
 from litestar.testing import TestClient
+from ocrrag_lib_pgstate import anyio_backend_options
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAB_DIR = REPO_ROOT / "labs" / "hackathon-ii-kuznitsa"
@@ -80,6 +82,21 @@ def _matches_any(text: str, terms: list[str]) -> bool:
     return matches_any(text, terms)
 
 
+def _content_ok(text: str, item: dict[str, Any]) -> bool:
+    """The expected terms are there, and none of the item's known wrong readings is.
+
+    `must_contain_any` alone passed an answer that named both roles of a substitution rule
+    in the wrong order: «отвечает АМ, при его отсутствии - Менеджер по поставке» contains
+    the word «АМ» the item asked for. `must_not_match` lists the readings that are false
+    even though they use the right words.
+    """
+    if not _matches_any(text, item["must_contain_any"]):
+        return False
+    return not any(
+        re.search(pattern, text, re.IGNORECASE) for pattern in item.get("must_not_match", ())
+    )
+
+
 def _cited_docs(answer: dict[str, Any]) -> set[str]:
     return {c["document_id"] for c in answer.get("citations", [])}
 
@@ -90,7 +107,7 @@ def _followup_correct(answer: dict[str, Any], item: dict[str, Any]) -> bool:
         answer.get("decision") == "answer"
         and not bool(answer.get("refused"))
         and item["expected_doc_id"] in _cited_docs(answer)
-        and _matches_any(answer["text"], item["must_contain_any"])
+        and _content_ok(answer["text"], item)
     )
 
 
@@ -165,7 +182,8 @@ def run_variant(
             llm_api_key=llm_api_key,
             **(app_kwargs or {}),
         )
-        with TestClient(app) as client:
+        # Windows needs a selector loop for the pgvector pool (`--retrieval prod`).
+        with TestClient(app, backend_options=anyio_backend_options()) as client:
             _wait_ingest(client, timeout_s=ingest_timeout_s)
             docs_resp = client.get("/v1/documents?limit=100").json()
             docs = docs_resp["documents"]
@@ -187,11 +205,14 @@ def run_variant(
                         {"query": item["query"], "session": f"{variant}-{item['id']}"},
                     )
                     doc_hit = item["expected_doc_id"] in _cited_docs(ans)
-                    term_hit = _matches_any(ans["text"], item["must_contain_any"])
+                    term_hit = _content_ok(ans["text"], item)
                     not_refused = not bool(ans.get("refused"))
                     row = {
                         "ok": doc_hit and term_hit and not_refused,
                         "doc_hit": doc_hit,
+                        # The answer itself, so a miss - or a pass - can be read, not guessed.
+                        "decision": ans.get("decision", ""),
+                        "text": ans["text"][:600],
                     }
                     if checkpoint:
                         row = checkpoint.put(variant, "direct", item["id"], row)
@@ -325,7 +346,7 @@ def run_variant(
                         after_ans.get("decision") == "answer"
                         and not bool(after_ans.get("refused"))
                         and ruling_doc_id in _cited_docs(after_ans)
-                        and _matches_any(after_ans["text"], item["must_contain_any"])
+                        and _content_ok(after_ans["text"], item)
                     )
                     hitl_after_ok += int(after_ok)
 

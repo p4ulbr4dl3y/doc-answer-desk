@@ -16,6 +16,7 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
+from ocrrag_lib_fsutil import modes_enforced
 from ocrrag_services import (
     LOCAL_PRINCIPAL,
     PipelineService,
@@ -93,8 +94,8 @@ async def test_escalation_mints_ticket_and_specialist_resolution_updates_live_kb
         outbox_mode = stat.S_IMODE(
             (tmp_path / "tickets" / "outbox" / "sk-0001.json").stat().st_mode
         )
-        assert store_mode == 0o600
-        assert outbox_mode == 0o600
+        assert store_mode == 0o600 or not modes_enforced()
+        assert outbox_mode == 0o600 or not modes_enforced()
 
         # Specialist resolves the ticket and links it to the regulation document
         resolved = await tickets.resolve(
@@ -444,3 +445,51 @@ async def test_concurrent_resolves_publish_exactly_one_ruling(tmp_path: Path) ->
 
         assert sorted(outcomes) == ["conflict", "published"]
         assert len(ingested) == 1, "the losing publish must not leave a ruling in the corpus"
+
+
+async def test_one_ruling_closes_the_open_twins_of_its_question(tmp_path: Path) -> None:
+    """Two employees asked the same thing: one ruling answers both, published once."""
+    from ocrrag_services import Principal
+
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    registry = Registry()
+    registry.register_instance("connector", FakeConnector({"reg.txt": b"1.1. reg"}))
+    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", FakeStore())
+    registry.register_instance("answerer", FakeAnswerer())
+    alice = Principal(subject="alice", scopes=frozenset({"ask"}), kind="token")
+    bob = Principal(subject="bob", scopes=frozenset({"ask"}), kind="token")
+    tickets = QualityTicketService(tmp_path / "tickets", kb_dir=tmp_path / "quality_kb")
+    async with await PipelineService.open(
+        spec,
+        registry=registry,
+        uploads_root=tmp_path / "uploads",
+        page_cache_root=tmp_path / "pages",
+        layouts_path=tmp_path / "layouts.json",
+    ) as service:
+        first = await tickets.create(
+            alice, QualityTicketCreateRequest(question="Каков SLA облака?")
+        )
+        twin = await tickets.create(bob, QualityTicketCreateRequest(question="каков  SLA облака"))
+        other = await tickets.create(
+            bob, QualityTicketCreateRequest(question="Кто платит суточные?")
+        )
+        assert len({first.id, twin.id, other.id}) == 3
+
+        resolved = await tickets.resolve(
+            LOCAL_PRINCIPAL,
+            service,
+            first.id,
+            QualityTicketResolveRequest(specialist_answer="SLA согласует Архитектурный комитет."),
+        )
+
+        closed = await tickets.get_ticket(LOCAL_PRINCIPAL, twin.id)
+        assert closed.status == "resolved"
+        assert closed.specialist_answer == resolved.specialist_answer
+        assert closed.ruling_document_id == resolved.ruling_document_id != ""
+        assert (await tickets.get_ticket(LOCAL_PRINCIPAL, other.id)).status == "open"
+        # One ruling in the knowledge base, not one per twin.
+        assert sorted(p.name for p in (tmp_path / "quality_kb").glob("*.md")) == [f"{first.id}.md"]

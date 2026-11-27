@@ -3,13 +3,14 @@ name = "ocrrag-cli"
 version = "0.0.1"
 description = "Thin command-line adapter over ocrrag-services"
 requires-python = ">=3.11"
-dependencies = ["ocrrag-core", "ocrrag-services", "anyio>=4.4,<5"]
+dependencies = ["ocrrag-core", "ocrrag-lib-pgstate", "ocrrag-services", "anyio>=4.4,<5"]
 
 [project.scripts]
 ocrrag = "ocrrag_cli.cli:main"
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-lib-pgstate = { workspace = true }
 ocrrag-services = { workspace = true }
 
 [build-system]
