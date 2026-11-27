@@ -351,7 +351,9 @@ HITL/SFT и дал те же агрегаты за 65 с.
 ## Кросс-модель: `hy4-flash-free` через OpenCode Go + `kuznitsa-v2` (2026-11-27)
 
 Мотивация: проверить, что 71.4% на втором ходу — свойство решения и эталона, а не
-переобучение под gemma. Вторая модель — Tencent `hy4-flash-free` через
+переобучение под gemma. Вторая модель — Tencent `hy4-flash-free`
+(веса: https://huggingface.co/tencent/Hy4-flash — 220 млрд параметров всего,
+12 млрд активных на токен; тариф шлюза: https://opencode.ai/console/go) через
 `https://opencode.ai/inference/go/openai/v1` (OpenAI-совместимый; harness уже умел
 `--llm-url/--llm-model/--llm-api-key`). Артефакты:
 `eval_results_hy4_go.json` (v1), `eval_results_hy4_go_v2.json` (v2).
