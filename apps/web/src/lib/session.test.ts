@@ -101,6 +101,8 @@ describe('live turn identity', () => {
     const live = { phase: 'done', query: 'Вопрос', messageSeq: 0, questionSeq: 0 } as LiveTurn
     expect(withoutLivePair(messages, live)).toEqual([])
     expect(withoutLivePair(messages, { ...live, query: 'Другой' })).toEqual(messages)
+    // Whitespace the wire may carry does not make it a different question.
+    expect(withoutLivePair(messages, { ...live, query: '  Вопрос ' })).toEqual([])
   })
 
   it('hides the journal copy of a streaming question, once', () => {

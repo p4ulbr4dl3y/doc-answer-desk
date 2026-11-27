@@ -171,7 +171,7 @@ export function withoutLivePair(
   const answer = messages.at(-1)
   const question = messages.at(-2)
   if (answer?.role !== 'assistant' || question?.role !== 'user') return messages
-  if (live.query !== question.text) return messages
+  if (!sameQuestion(question.text, live.query)) return messages
   return messages.slice(0, -2)
 }
 

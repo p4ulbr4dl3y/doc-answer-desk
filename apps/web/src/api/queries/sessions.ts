@@ -370,9 +370,12 @@ export function useLiveAsk() {
           return null
         }
         // The journal is written before the stream closes, so the refetch sees the turn.
+        // A turn asked without a session comes back with its new id in the answer: the
+        // detail query that just mounted under that id is the one that must re-read.
+        const settledId = answer.session ?? body.session
         void client.invalidateQueries({ queryKey: sessionKeys.all })
-        if (body.session) {
-          void client.invalidateQueries({ queryKey: sessionKeys.one(body.session) })
+        if (settledId) {
+          void client.invalidateQueries({ queryKey: sessionKeys.one(settledId) })
         }
         return answer
       } catch (cause) {

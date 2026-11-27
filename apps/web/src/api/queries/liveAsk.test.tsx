@@ -540,8 +540,7 @@ describe('a stream that ends without its terminal frame', () => {
     expect(result.current.error).toBeNull()
   })
 
-  it('keeps the notice when the journal has no answer', async () => {
-    stream.events = [{ type: 'tick' }]
+  it('keeps the notice when the journal has no answer', async () => {    stream.events = [{ type: 'tick' }]
     const client = freshClient()
     // The question is journaled but the turn produced nothing: the ending is a real
     // failure, and the screen must say so.
@@ -556,6 +555,33 @@ describe('a stream that ends without its terminal frame', () => {
 
     expect(result.current.live).toBeNull()
     expect(result.current.error).toMatchObject({ code: 'StreamEnded' })
+  })
+
+  it('re-reads the new dialogue after answering without a session', async () => {
+    // A turn asked from a blank page comes back with its new id in the answer: the
+    // detail query that just mounted under that id is the one that must re-read,
+    // or it keeps the question it mounted with under a stale notice.
+    stream.events = [
+      {
+        type: 'answer',
+        response: {
+          answer: { text: 'Уточните, пожалуйста', citations: [] },
+          session: 'fresh',
+          message_seq: 0,
+          question_seq: 0,
+        },
+      },
+    ]
+    const client = freshClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(client) })
+    await act(async () => {
+      void result.current.ask({ query: 'кто назначает' })
+    })
+    await passOne()
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.one('fresh') })
   })
 })
 
