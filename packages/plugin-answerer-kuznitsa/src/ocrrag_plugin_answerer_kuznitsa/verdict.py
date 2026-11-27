@@ -15,6 +15,8 @@ from ocrrag_core import Turn
 from ocrrag_lib_answer import parse_verdict
 from ocrrag_lib_fsutil import ensure_private_dir, open_private
 
+from .smalltalk import is_smalltalk_reply
+
 DecisionKind = Literal["answer", "clarify", "escalate"]
 
 ESCALATE_FALLBACK: Final[str] = (
@@ -202,6 +204,9 @@ def count_prior_clarifications(history: Sequence[Turn]) -> int:
     for turn in reversed(history):
         if turn.role != "assistant":
             continue
+        if is_smalltalk_reply(turn):
+            # «Сформулируйте вопрос» spent no clarifying round: the dialogue starts here.
+            break
         if turn.decision:
             # The journal recorded what the turn decided: no need to guess from the prose.
             if turn.decision == "clarify":

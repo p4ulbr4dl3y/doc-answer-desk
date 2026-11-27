@@ -47,6 +47,7 @@ from .junction import (
 from .records import answer_attrs, trace_record
 from .repair import repair_citations, repair_followup_clarify
 from .settings import KuznitsaSettings
+from .smalltalk import SMALLTALK_REPLY, is_smalltalk
 from .verdict import (
     CLARIFY_FALLBACK,
     ESCALATE_FALLBACK,
@@ -146,6 +147,9 @@ class KuznitsaAnswerer:
         if self._client is None or self._condense_client is None:
             raise PermanentError(f"{self.name}: answer() called before setup()")
 
+        if is_smalltalk(query, opts.history):
+            return await self._smalltalk(query, opts)
+
         steps: list[AgentStep] = []
         effective_hits = list(hits)
         stats = _Stats()
@@ -199,6 +203,33 @@ class KuznitsaAnswerer:
             rewritten_queries=rewritten_queries,
             stats=stats,
             focus=focus,
+        )
+
+    async def _smalltalk(self, query: str, opts: AnswerOptions) -> Answer:
+        """A greeting or a lone number: say what the assistant is for, open no ticket."""
+        await append_private_trace(
+            self._settings.trace_dir,
+            {
+                **self._settings.trace_meta,
+                "query": query,
+                "decision": "clarify",
+                "guard": "smalltalk",
+            },
+        )
+        return Answer(
+            text=SMALLTALK_REPLY,
+            citations=(),
+            grounding="answerer",
+            refused=False,
+            steps=(),
+            attrs={
+                "llm_calls": "0",
+                "decision": "clarify",
+                "clarify_rounds": str(count_prior_clarifications(opts.history)),
+                "citations": "none",
+                "verdict": "smalltalk_guard",
+                "model": self._settings.model,
+            },
         )
 
     async def _synthesize(

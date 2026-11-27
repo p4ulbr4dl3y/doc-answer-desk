@@ -1124,3 +1124,48 @@ def test_clarification_rounds_are_counted_by_recorded_decision() -> None:
     # A journal written before the field existed still counts from the prose.
     legacy = (Turn(role="assistant", text="Уточните подразделение?"),)
     assert count_prior_clarifications(legacy) == 1
+
+
+async def test_a_greeting_or_a_lone_number_gets_a_prompt_not_a_ticket() -> None:
+    """«ку», «Привет», «5» filled the Quality Service queue: the verdict model honestly found
+    nothing about them in the regulations and escalated. They are answered before any call."""
+    from ocrrag_plugin_answerer_kuznitsa.smalltalk import SMALLTALK_REPLY, is_smalltalk
+
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(500)
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        hits = [make_hit("c1", "В ТехД РП назначает руководитель ПО.")]
+        for text in ("ку", "Привет!", "5", "  ? ", "Спасибо."):
+            ans = await plugin.answer(text, hits, AnswerOptions())
+            assert ans.attrs["decision"] == "clarify"
+            assert ans.text == SMALLTALK_REPLY
+            assert ans.refused is False
+        assert calls == []
+        # The prompt spends no clarifying round of the question that follows it.
+        assert (
+            count_prior_clarifications(
+                (Turn(role="assistant", text=SMALLTALK_REPLY, decision="clarify"),)
+            )
+            == 0
+        )
+    finally:
+        await plugin.aclose()
+
+    # Real questions, and short replies to a clarifying question, are not small talk.
+    for text in ("Сколько зарплата", "Кто назначает РП?", "SLA", "ИБ"):
+        assert not is_smalltalk(text)
+    asked = (
+        Turn(role="user", text="Кто назначает РП?"),
+        Turn(role="assistant", text="В какой дирекции?", decision="clarify"),
+    )
+    assert not is_smalltalk("1", asked)
+    assert not is_smalltalk("да", asked)
+    # After the prompt itself, a second «ку» is still small talk.
+    prompted = (Turn(role="assistant", text=SMALLTALK_REPLY, decision="clarify"),)
+    assert is_smalltalk("ку", prompted)
