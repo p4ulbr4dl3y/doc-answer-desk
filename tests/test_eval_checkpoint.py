@@ -87,3 +87,18 @@ def test_a_fresh_run_starts_from_an_empty_checkpoint(tmp_path: Path) -> None:
     # The stale file was replaced, not appended to.
     assert path.read_text().strip().count("\n") == 0
     assert '"id": "y"' in path.read_text()
+
+
+def test_a_swapped_rule_fails_the_content_check_though_it_names_the_role() -> None:
+    """«АМ» is the expected word, and the swapped answer contains it: only `must_not_match`
+    tells «Менеджер по поставке, при его отсутствии АМ» from the answer with the roles
+    the other way round."""
+    harness = load_harness()
+    item = {
+        "must_contain_any": ["ам", "менеджер по поставке"],
+        "must_not_match": [r"при\s+(?:его|её|ее)\s+отсутствии\W+менеджер\w*\s+по\s+поставк"],
+    }
+    swapped = "За планирование поставок отвечает АМ, при его отсутствии — Менеджер по поставке."
+    faithful = "За планирование поставок отвечает Менеджер по поставке, при его отсутствии — АМ."
+    assert not harness._content_ok(swapped, item)
+    assert harness._content_ok(faithful, item)

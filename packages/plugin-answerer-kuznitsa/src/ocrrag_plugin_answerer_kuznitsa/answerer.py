@@ -447,6 +447,8 @@ class KuznitsaAnswerer:
                 check_relevance=s.relevance_check,
                 stats=stats,
                 max_tokens=min(s.max_tokens, 600),
+                check_roles=s.role_check,
+                evidence_ids=[c.chunk_id for c in citations],
             )
             guard_tripped = check.guard or guard_tripped
             if check.action == "replace" and check.verdict is not None:

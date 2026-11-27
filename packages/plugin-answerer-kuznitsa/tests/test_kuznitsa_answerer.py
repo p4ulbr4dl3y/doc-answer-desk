@@ -1169,3 +1169,58 @@ async def test_a_greeting_or_a_lone_number_gets_a_prompt_not_a_ticket() -> None:
     # After the prompt itself, a second «ку» is still small talk.
     prompted = (Turn(role="assistant", text=SMALLTALK_REPLY, decision="clarify"),)
     assert is_smalltalk("ку", prompted)
+
+
+SUPPLY_RULE = (
+    "[Документ: Проектная деятельность Дирекции ИБ | Раздел: 7.2. Планирование поставок]\n"
+    "7.2.1. За планирование поставок отвечает Менеджер по поставке, при его отсутствии – АМ. "
+    "7.2.2. При планировании поставок АМ или Менеджер по поставке передаёт РП информацию."
+)
+
+
+def test_a_substitution_rule_told_backwards_is_found() -> None:
+    """The live run swapped the two roles of п. 7.2.1 under a correct citation."""
+    from ocrrag_plugin_answerer_kuznitsa.faithfulness import find_inversion
+
+    swapped = "За планирование поставок отвечает АМ, при его отсутствии — Менеджер по поставке."
+    found = find_inversion(swapped, [SUPPLY_RULE])
+    assert found is not None
+    assert "Менеджер по поставке, при его отсутствии – АМ" in found.source_sentence
+    for faithful in (
+        "За планирование поставок отвечает Менеджер по поставке, при его отсутствии — АМ.",
+        "При отсутствии Менеджера по поставке за планирование поставок отвечает АМ.",
+        "За планирование поставок отвечает Менеджер по поставке.",
+    ):
+        assert find_inversion(faithful, [SUPPLY_RULE]) is None
+
+
+async def test_an_insisted_swap_ships_the_regulations_own_sentence() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        verdict = {
+            "decision": "answer",
+            "text": "За планирование поставок отвечает АМ, при его отсутствии — Менеджер по поставке [ib72].",
+            "clarify_options": [],
+            "missing_topic": "",
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(verdict)}, "finish_reason": "stop"}]
+            },
+        )
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Кто отвечает за планирование поставок в Дирекции ИБ?",
+            [make_hit("ib72", SUPPLY_RULE, source="ИБ.docx")],
+            AnswerOptions(),
+        )
+    finally:
+        await plugin.aclose()
+    assert ans.attrs["decision"] == "answer"
+    assert ans.attrs.get("guard_tripped") == "role_guard_quote"
+    assert "Менеджер по поставке, при его отсутствии – АМ" in ans.text
+    assert "отвечает АМ, при его" not in ans.text
+    assert [c.chunk_id for c in ans.citations] == ["ib72"]

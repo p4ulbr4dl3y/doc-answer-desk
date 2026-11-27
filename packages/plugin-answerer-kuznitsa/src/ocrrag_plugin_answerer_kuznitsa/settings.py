@@ -164,6 +164,9 @@ class KuznitsaSettings(Spec):
     # the answer names what was asked; on Gemma 4 E2B it flagged correct answers and caused
     # a false escalation in the live run, so it is opt-in until a stronger judge model is set.
     verify_answer: bool = True
+    # A substitution rule told backwards («X, при его отсутствии Y» as Y, then X) is checked
+    # deterministically against the cited sentence (`faithfulness.py`); on by default.
+    role_check: bool = True
     number_check: bool = True
     relevance_check: bool = False
 
