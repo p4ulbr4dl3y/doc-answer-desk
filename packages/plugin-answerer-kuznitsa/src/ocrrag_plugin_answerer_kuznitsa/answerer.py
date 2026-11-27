@@ -53,7 +53,12 @@ from .junction import (
 from .records import answer_attrs, trace_record
 from .repair import repair_citations, repair_followup_clarify
 from .settings import KuznitsaSettings
-from .smalltalk import SMALLTALK_REPLY, is_smalltalk
+from .smalltalk import (
+    SMALLTALK_REPLY,
+    UNDECIDED_INSTRUCTION,
+    is_smalltalk,
+    is_undecided_reply,
+)
 from .verdict import (
     CLARIFY_FALLBACK,
     ESCALATE_FALLBACK,
@@ -260,6 +265,8 @@ class KuznitsaAnswerer:
         history_cits = history_citations(opts.history)
         prior_clarifies = count_prior_clarifications(opts.history)
         clarify_exhausted = prior_clarifies >= self._settings.max_clarify_rounds
+        # «Затрудняюсь ответить» to our own question: asking it again is the one useless move.
+        undecided = is_undecided_reply(query, opts.history)
 
         # Zero evidence in corpus -> deterministic escalation without risking hallucination.
         if not selection.hits and not history_cits:
@@ -311,6 +318,8 @@ class KuznitsaAnswerer:
                 "Решение 'clarify' ЗАПРЕЩЕНО — выбери 'answer' (если фрагментов достаточно) "
                 "или 'escalate' (для передачи вопроса в Службу качества)."
             )
+        if undecided:
+            turn_content += UNDECIDED_INSTRUCTION
         messages.append({"role": "user", "content": turn_content})
 
         progress = None if self._settings.json_verdict else opts.progress
@@ -372,7 +381,14 @@ class KuznitsaAnswerer:
         # The question already pinned one regulation by its title words («в ИБ-пресейле»,
         # «в ДБРЦТ»): the other documents in the fragments are noise, not alternatives.
         pinned = focus is not None and len(focus) == 1
-        if decision == "answer" and self._settings.junction_check and not invented and not pinned:
+        # A per-variant answer to «затрудняюсь ответить» spans the regulations on purpose.
+        if (
+            decision == "answer"
+            and self._settings.junction_check
+            and not invented
+            and not pinned
+            and not undecided
+        ):
             junction = clarify_options(
                 f"{own_words} {effective_query}",
                 selection.hits,
@@ -391,6 +407,7 @@ class KuznitsaAnswerer:
         if (
             decision == "answer"
             and clarify_exhausted
+            and not undecided
             and self._settings.junction_check
             and not named_units(
                 own_words,
@@ -403,8 +420,9 @@ class KuznitsaAnswerer:
         ):
             decision = "clarify"
 
-        # Hard loop-guard: never exceed `max_clarify_rounds` consecutive clarifications.
-        if decision == "clarify" and clarify_exhausted:
+        # Hard loop-guard: never exceed `max_clarify_rounds` consecutive clarifications, and
+        # never ask the same question of an employee who just said they cannot choose.
+        if decision == "clarify" and (clarify_exhausted or undecided):
             decision = "escalate"
             options = ()
             missing_topic = missing_topic or effective_query[:140]

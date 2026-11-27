@@ -98,4 +98,36 @@ def is_smalltalk(query: str, history: Sequence[Turn] = ()) -> bool:
     return _WORD.search(folded) is None
 
 
-__all__ = ["SMALLTALK_REPLY", "is_smalltalk", "is_smalltalk_reply"]
+# A reply to a clarifying question that declines to choose: «затрудняюсь ответить», «не
+# знаю», «любой», «оба». The case asks the assistant to say then that it cannot give one
+# answer, not to repeat the same question word for word.
+_UNDECIDED: Final = re.compile(
+    r"^(?:я\s+)?(?:затрудня\w*|не\s+знаю|не\s+уверен\w*|без\s+разницы|не\s*важно|"
+    r"неважно|любо[йея]\w*|все\s+варианты|оба(?:\s+варианта)?|обе|по\s+всем\w*|"
+    r"не\s+могу\s+(?:сказать|уточнить|выбрать)|сложно\s+сказать|хз)\b",
+    re.IGNORECASE,
+)
+
+UNDECIDED_INSTRUCTION: Final = (
+    "\n\nВнимание: сотрудник не может уточнить вариант. Решение 'clarify' ЗАПРЕЩЕНО. "
+    "Если во фрагментах есть правила для разных вариантов, верни 'answer': начни с фразы "
+    "«Однозначного ответа нет: правило зависит от …», затем коротко правило для каждого "
+    "варианта со своей ссылкой. Если правил во фрагментах нет, верни 'escalate'."
+)
+
+
+def is_undecided_reply(query: str, history: Sequence[Turn]) -> bool:
+    """A reply that declines to answer the clarifying question the assistant just asked."""
+    if not _asked_back(history):
+        return False
+    folded = " ".join(_PUNCT.sub(" ", query.casefold().replace("ё", "е")).split())
+    return bool(_UNDECIDED.match(folded)) and len(folded.split()) <= 6
+
+
+__all__ = [
+    "SMALLTALK_REPLY",
+    "UNDECIDED_INSTRUCTION",
+    "is_smalltalk",
+    "is_smalltalk_reply",
+    "is_undecided_reply",
+]

@@ -1267,3 +1267,71 @@ def test_a_listed_citation_the_answer_does_not_rest_on_is_dropped() -> None:
     with_marker = f"{answer} [marked]"
     kept = prune_weak_citations(with_marker, [citation(rule), citation(marked)], seen)
     assert [c.chunk_id for c in kept] == ["rule", "marked"]
+
+
+def _replying(verdict: dict[str, Any], seen: list[str]):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content)["messages"][-1]["content"])
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(verdict)}, "finish_reason": "stop"}]
+            },
+        )
+
+    return handler
+
+
+UNDECIDED_HISTORY = (
+    Turn(role="user", text="Кто назначает руководителя проекта?"),
+    Turn(role="assistant", text="На каком этапе: пресейл или реализация?", decision="clarify"),
+)
+
+
+async def test_an_employee_who_cannot_choose_is_not_asked_the_same_question_again() -> None:
+    """The live run asked «на каком этапе?» twice after «Затрудняюсь ответить»."""
+    prompts: list[str] = []
+    again = {"decision": "clarify", "text": "На каком этапе?", "clarify_options": ["a", "b"]}
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(_replying(again, prompts)))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Затрудняюсь ответить",
+            [make_hit("t1", "4.1. На пресейле РП назначает Руководитель ОУП.")],
+            AnswerOptions(history=UNDECIDED_HISTORY),
+        )
+    finally:
+        await plugin.aclose()
+    assert any("не может уточнить вариант" in p for p in prompts)
+    assert ans.attrs["decision"] == "escalate"
+    assert "однозначного" in ans.text
+
+
+async def test_a_per_variant_answer_to_an_undecided_reply_is_kept() -> None:
+    prompts: list[str] = []
+    both = {
+        "decision": "answer",
+        "text": (
+            "Однозначного ответа нет: правило зависит от этапа. На пресейле РП назначает "
+            "Руководитель ОУП [t1]. На реализации - Координатор департамента [i1]."
+        ),
+        "clarify_options": [],
+    }
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(_replying(both, prompts)))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    tech = make_hit(
+        "t1",
+        "[Документ: Организация Тех | Раздел: 4]\n4.1. На пресейле РП назначает Руководитель ОУП.",
+    )
+    ib = make_hit(
+        "i1",
+        "[Документ: Проектная ИБ | Раздел: 2]\n"
+        "2.1. Назначение РП выполняет Координатор департамента.",
+    )
+    ib = ib.model_copy(update={"chunk": ib.chunk.model_copy(update={"document_id": "doc2"})})
+    try:
+        ans = await plugin.answer("не знаю", [tech, ib], AnswerOptions(history=UNDECIDED_HISTORY))
+    finally:
+        await plugin.aclose()
+    assert ans.attrs["decision"] == "answer"
+    assert {c.chunk_id for c in ans.citations} == {"t1", "i1"}
