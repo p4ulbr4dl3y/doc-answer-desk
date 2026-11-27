@@ -6,6 +6,7 @@ import type {
   QualityTicketPage,
   QualityTicketResolveRequest,
   TicketStatus,
+  TicketTurn,
 } from './types'
 
 export function listQualityTickets(status?: TicketStatus, limit = 50): Promise<QualityTicketPage> {
@@ -19,6 +20,15 @@ export function listQualityTickets(status?: TicketStatus, limit = 50): Promise<Q
 export function getQualityTicket(ticketId: string): Promise<QualityTicket> {
   return send(
     client.GET('/v1/quality-tickets/{ticket_id}', {
+      params: { path: { ticket_id: ticketId } },
+    }),
+  )
+}
+
+/** The whole dialogue behind a ticket, read-only: the desk reads it, never writes into it. */
+export function getQualityTicketDialogue(ticketId: string): Promise<TicketTurn[]> {
+  return send(
+    client.GET('/v1/quality-tickets/{ticket_id}/dialogue', {
       params: { path: { ticket_id: ticketId } },
     }),
   )
@@ -68,6 +78,19 @@ export function useQualityTicket(ticketId: string | undefined, enabled = true) {
     // Poll while awaiting a specialist's ruling so the initiator sees the answer arrive in
     // their dialogue without reloading, and stop as soon as the ticket is resolved.
     refetchInterval: (query) => (query.state.data?.status === 'open' ? 15_000 : false),
+  })
+}
+
+/**
+ * The transcript a ticket came from, fetched only when the specialist unfolds it. The
+ * employee's session is not opened for this: the chat there has a composer, and the desk
+ * must not be able to ask in another person's name.
+ */
+export function useQualityTicketDialogue(ticketId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['quality-ticket-dialogue', ticketId],
+    queryFn: () => getQualityTicketDialogue(ticketId),
+    enabled,
   })
 }
 

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 import anyio
 from ocrrag_core import Answer, ConfigError, Turn
 from ocrrag_lib_fsutil import ensure_private_dir, write_private_text
+from ocrrag_session_jsonl import SessionNotFound
 
 from .principal import Principal
 from .quality_letters import format_email_body, format_ruling_markdown
@@ -82,6 +83,10 @@ def _pg_store_for(log_store: object | None) -> PgQualityTicketStore | None:
     return None
 
 
+# A transcript longer than this is not read by a person deciding one ticket.
+MAX_TICKET_DIALOGUE_TURNS = 200
+
+
 class QualityTicketService:
     """Ticket store (JSON or Postgres) + outbox/SMTP notifier + live KB ruling publisher."""
 
@@ -108,6 +113,9 @@ class QualityTicketService:
             or os.environ.get("OCRAG_QUALITY_EMAIL")
             or DEFAULT_QUALITY_EMAIL_TO
         )
+        # The journal the tickets came from: a specialist reads the whole dialogue through the
+        # ticket (`dialogue`), never through the employee's session itself.
+        self._log = log
         self._store: JsonTicketStore | PgQualityTicketStore = _pg_store_for(log) or JsonTicketStore(
             self._root
         )
@@ -255,6 +263,25 @@ class QualityTicketService:
             return ticket
         raise QualityTicketNotFound(ticket_id)
 
+    async def dialogue(self, principal: Principal, ticket_id: str) -> tuple[TicketTurnView, ...]:
+        """The whole dialogue a ticket came from, read-only.
+
+        Access is the ticket's, not the session's: a specialist with `feedback:read` (or the
+        employee who asked) reads the transcript here. The session itself stays its owner's:
+        opening it in the chat let the specialist type into another employee's dialogue
+        (in `off` mode) or met a 404 (in `token` mode). Without a journal - or when the
+        session is gone - the snapshot taken at escalation is the answer.
+        """
+        ticket = await self.get_ticket(principal, ticket_id)
+        history = getattr(self._log, "history", None)
+        if not ticket.session_id or history is None:
+            return ticket.dialogue
+        try:
+            turns = await history(ticket.session_id, limit=MAX_TICKET_DIALOGUE_TURNS)
+        except SessionNotFound:
+            return ticket.dialogue
+        return tuple(TicketTurnView(role=t.role, text=t.text) for t in turns) or ticket.dialogue
+
     async def resolve(
         self,
         principal: Principal,
@@ -335,7 +362,45 @@ class QualityTicketService:
         if report.document_id:
             updated = updated.model_copy(update={"ruling_document_id": report.document_id})
 
-        return await self._store.commit_resolved(updated)
+        committed = await self._store.commit_resolved(updated)
+        await self._close_twins(committed)
+        return committed
+
+    async def _close_twins(self, ruling: QualityTicket) -> None:
+        """Close the other open tickets that ask the same question, with the same ruling.
+
+        Two employees who ask the same thing get two tickets: each one's dialogue is their
+        own, so the tickets are not merged at creation. But one ruling answers both, and a
+        queue that still showed the twin as «Ожидает ответа» asked the specialist to publish
+        the same answer twice - into the knowledge base twice. The twin is resolved with the
+        same text and points at the same ruling document; nothing is ingested again.
+        """
+        key = _question_key(ruling.question)
+        if not key:
+            return
+        page = await self._store.list_tickets(status="open", limit=200)
+        for twin in page.items:
+            if twin.id == ruling.id or _question_key(twin.question) != key:
+                continue
+            closed = twin.model_copy(
+                update={
+                    "status": "resolved",
+                    "specialist_answer": ruling.specialist_answer,
+                    "regulation_document_id": ruling.regulation_document_id,
+                    "regulation_title": ruling.regulation_title,
+                    "section_ref": ruling.section_ref,
+                    "ruling_document_id": ruling.ruling_document_id,
+                    "resolved_by": ruling.resolved_by,
+                    "resolved_at": ruling.resolved_at,
+                }
+            )
+            try:
+                await self._store.check_open_for_resolve(twin.id)
+                await self._store.commit_resolved(closed)
+            except Exception:
+                # The ruling is published; a twin that changed under us stays in the queue
+                # for a person, which is the safe side of this shortcut.
+                log.warning("quality_tickets: twin %s was not closed with %s", twin.id, ruling.id)
 
     async def export_sft_jsonl(self, principal: Principal) -> str:
         principal.require("feedback:read")
