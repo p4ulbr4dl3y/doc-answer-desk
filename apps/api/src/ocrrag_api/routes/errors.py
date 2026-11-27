@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Final
 
 from litestar import Request, Response
@@ -32,6 +33,8 @@ from ocrrag_services import (
 from ocrrag_services.jobs import JobQueueFull, TurnRunning
 from ocrrag_services.keys import KeyConflict, KeyInvalid, KeyNotFound, KeyStoreLike
 from pydantic import ValidationError as ModelValidationError
+
+log = logging.getLogger("ocrrag.api.errors")
 
 
 def _status_for(exc: OcrRagError) -> int:
@@ -105,13 +108,38 @@ def _validation_error(request: Request, exc: ValidationException) -> Response[di
     )
 
 
+def _decoding_request_body(exc: BaseException) -> bool:
+    """Whether the error was raised while Litestar decoded the request body.
+
+    Only that place makes a `UnicodeDecodeError` the client's fault. The same exception from
+    a file the server reads, or a byte string a plugin decodes, is a server defect and must
+    stay a 500 - answering it «your body is not UTF-8» would hide the bug behind the client.
+    """
+    tb = exc.__traceback__
+    while tb is not None:
+        code = tb.tb_frame.f_code
+        if code.co_name in _BODY_DECODERS and "litestar" in code.co_filename:
+            return True
+        tb = tb.tb_next
+    return False
+
+
+_BODY_DECODERS: Final = frozenset({"decode_json", "decode_msgpack", "json", "msgpack", "body"})
+
+
 def _undecodable_body(request: Request, exc: UnicodeDecodeError) -> Response[dict[str, object]]:
     """A body that is not UTF-8 is the client's mistake, not the server's.
 
     Litestar turns a malformed JSON document into a 400, but msgspec raises the bare
     `UnicodeDecodeError` for bytes that are not UTF-8 (a cp1251 console, a Latin-1 client),
-    and that one reached the client as a 500.
+    and that one reached the client as a 500. Any other `UnicodeDecodeError` is still one.
     """
+    if not _decoding_request_body(exc):
+        log.error("unhandled UnicodeDecodeError outside request decoding", exc_info=exc)
+        return Response(
+            {"status_code": 500, "detail": "Internal Server Error"},
+            status_code=500,
+        )
     return Response(
         {
             "error": {
