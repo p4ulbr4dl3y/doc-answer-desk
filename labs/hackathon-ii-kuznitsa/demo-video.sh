@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Recorded video tour of the jury stand: chat answer, clarify junction, search,
-# corpus, document, quality desk. Replays the manual walkthrough hands-free,
+# Recorded video tour of the jury stand: chat answer, cited source, clarify junction,
+# search, corpus, document, quality desk. Replays the manual walkthrough hands-free,
 # but like a person: the question is typed word by word, the cursor glides to
 # each control before clicking, pages scroll in steps, and the camera lingers
 # on answers and sources instead of jumping to the next page.
@@ -189,6 +189,39 @@ read_beat() {
   sleep 1.5
 }
 
+# Prove the citations are real: open the first source row, read the excerpt the
+# answer was built from in the dock beside the dialogue, then put it away.
+cite_open() {
+  agent-browser eval --json "(() => { const el = document.querySelector('button[data-citation-key]'); if (el) { el.scrollIntoView({ block: 'center' }); return 'ok'; } return null; })()" >/dev/null 2>&1
+  sleep 1
+  local xy x y
+  xy=$(agent-browser eval --json "(() => {
+    const el = document.querySelector('button[data-citation-key]');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return null;
+    return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+  })()" 2>/dev/null | python3 -c 'import json, sys
+try:
+    r = json.load(sys.stdin).get("data", {}).get("result")
+    print(f"{r[0]} {r[1]}" if r else "")
+except Exception:
+    print("")')
+  [ -n "$xy" ] || { echo "no citation row on screen" >&2; return 1; }
+  read -r x y <<<"$xy"
+  glide "$x" "$y"
+  sleep 0.4
+  agent-browser mouse down >/dev/null 2>&1
+  sleep 0.08
+  agent-browser mouse up >/dev/null 2>&1
+  sleep 2
+  # The dock opens beside the dialogue: read the excerpt, then put it away.
+  glide 1050 400 6
+  sleep 3
+  human_click "button:Закрыть источник" 0.4
+  sleep 1
+}
+
 chat_ask() { # <question>: type it, send it, read the answer down to the sources
   human_click "field:Вопрос" 0.5 || return 1
   human_type "$1"
@@ -220,8 +253,9 @@ echo "[video] recording to $OUT ..."
 agent-browser record start "$OUT" --cursor
 sleep 2 # establishing shot of the empty chat
 
-echo "[video] 1/6 direct answer"
+echo "[video] 1/6 direct answer, and the source it stands on"
 chat_ask "Кто проводит первичный скоринг возможной сделки на этапе пресейла в технических дирекциях?"
+cite_open
 
 echo "[video] 2/6 clarify junction, second turn"
 agent-browser open "$BASE/" >/dev/null
@@ -278,11 +312,21 @@ sleep 5
 smooth_scroll 320
 sleep 1.2
 # The queue alone is a list; the ticket is the story: open the first row and linger on
-# the inspector, the drafted letter stays folded.
+# the inspector, then unfold the drafted letter and peek at the published knowledge.
 human_click "button:№СК" 0.6
 sleep 5
 glide 620 400 6
 sleep 2
+human_click "button:Показать письмо" 0.6
+sleep 2
+glide 500 520 5
+sleep 2.5
+human_click "button:В базе знаний" 0.6
+sleep 4
+glide 640 420 5
+sleep 2
+human_click "button:Ожидают" 0.5
+sleep 3
 
 agent-browser record stop
 agent-browser close >/dev/null 2>&1
