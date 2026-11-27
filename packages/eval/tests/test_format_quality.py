@@ -81,7 +81,7 @@ def test_port_is_invoked_and_bad_ocr_is_not_given_a_perfect_score() -> None:
             )
 
     engine = BadOcr()
-    specs = json.loads((CORPUS / "manifest.json").read_text())["cases"]
+    specs = json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))["cases"]
     predictions = anyio.run(recognize_rasters, CORPUS, engine, specs)
     assert len(engine.calls) == 7
     summary = evaluate_format_corpus(CORPUS, ocr_predictions=predictions).to_dict()

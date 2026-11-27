@@ -171,7 +171,7 @@ def test_run_writes_a_snapshot_and_reports_counts(tmp_path: Path) -> None:
     assert {score.name for score in written.scores} == {
         score.name for score in load_snapshot(BASELINE).scores
     }
-    assert json.loads(out.read_text())["version"] == written.version
+    assert json.loads(out.read_text(encoding="utf-8"))["version"] == written.version
 
 
 def test_score_rescores_a_recorded_run_without_a_pipeline(
