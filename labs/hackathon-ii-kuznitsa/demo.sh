@@ -43,13 +43,25 @@ while [ $# -gt 0 ]; do
 done
 
 LOG_DIR=$STATE_DIR/logs
+# `python3` on Windows is often the Microsoft Store stub that opens a store page instead of
+# running; any real interpreter on PATH will do for the JSON one-liners below.
+PY=python3
+if ! "$PY" -c 'import sys' >/dev/null 2>&1; then
+  PY=python
+fi
 
 # Each service gets its own session, and the child writes its own pid: `uv run` and `npm`
 # both spawn children, so killing the parent pid alone leaves a listener behind.
 start_group() {
   local log=$1 pid_file=$2
   shift 2
-  setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$pid_file" "$@" >"$log" 2>&1 &
+  # Git Bash on Windows has no `setsid`: the service then shares this script's group, and
+  # `down` stops it by its own pid instead of by group.
+  if command -v setsid >/dev/null 2>&1; then
+    setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$pid_file" "$@" >"$log" 2>&1 &
+  else
+    bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$pid_file" "$@" >"$log" 2>&1 &
+  fi
   for _ in $(seq 1 50); do
     [ -s "$pid_file" ] && return 0
     sleep 0.1
@@ -103,7 +115,7 @@ case "$HOST" in
     # directly, so their X-Forwarded-* headers stay untrusted; never widen this to 0.0.0.0/0.
     export OCRAG_TRUSTED_PROXIES=${OCRAG_TRUSTED_PROXIES:-127.0.0.1}
     if [ "$KEEP_STATE" -eq 0 ] || [ ! -s "$TOKENS_FILE" ]; then
-      DEMO_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
+      DEMO_TOKEN=$("$PY" -c 'import secrets; print(secrets.token_urlsafe(24))')
       printf '%s scopes=ask,search,ingest,sessions:read,sessions:write,feedback:read\n' \
         "$DEMO_TOKEN" >"$TOKENS_FILE"
       chmod 600 "$TOKENS_FILE"
@@ -179,11 +191,11 @@ count_of() {
   case $kind in
     documents)
       value=$(curl -fsS -m 5 "${auth_header[@]}" "http://127.0.0.1:$API_PORT/v1/documents?limit=100" 2>/dev/null |
-        python3 -c 'import json,sys; print(len(json.load(sys.stdin)["documents"]))' 2>/dev/null)
+        "$PY" -c 'import json,sys; print(len(json.load(sys.stdin)["documents"]))' 2>/dev/null)
       ;;
     tickets)
       value=$(curl -fsS -m 5 "${auth_header[@]}" "http://127.0.0.1:$API_PORT/v1/quality-tickets" 2>/dev/null |
-        python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["open_count"]+p["resolved_count"])' 2>/dev/null)
+        "$PY" -c 'import json,sys; p=json.load(sys.stdin); print(p["open_count"]+p["resolved_count"])' 2>/dev/null)
       ;;
   esac
   echo "${value:-0}"
@@ -196,9 +208,9 @@ for _ in $(seq 1 240); do
 done
 
 docs=$(curl -fsS -m 5 "${auth_header[@]}" "http://127.0.0.1:$API_PORT/v1/documents?limit=100" |
-  python3 -c 'import json,sys; d=json.load(sys.stdin)["documents"]; print(len(d), sum(x["chunks"] for x in d))' 2>/dev/null)
+  "$PY" -c 'import json,sys; d=json.load(sys.stdin)["documents"]; print(len(d), sum(x["chunks"] for x in d))' 2>/dev/null)
 tickets=$(curl -fsS -m 5 "${auth_header[@]}" "http://127.0.0.1:$API_PORT/v1/quality-tickets" |
-  python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["open_count"]+p["resolved_count"])' 2>/dev/null)
+  "$PY" -c 'import json,sys; p=json.load(sys.stdin); print(p["open_count"]+p["resolved_count"])' 2>/dev/null)
 
 if [ "$HOST" = "0.0.0.0" ]; then
   # Skip container, VPN and tunnel interfaces: their addresses are not reachable from the
