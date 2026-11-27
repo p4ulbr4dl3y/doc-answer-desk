@@ -366,7 +366,6 @@ def plain_document(doc: Document) -> str:
 
 
 __all__ = [
-    "strip_context_prefix",
     "CELL_DIVIDER",
     "ROW_MARK",
     "parse_fenced_code",
@@ -374,5 +373,6 @@ __all__ = [
     "plain_document",
     "plain_markup",
     "plain_text",
+    "strip_context_prefix",
     "table_rows",
 ]

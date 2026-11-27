@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import sys
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 from types import MappingProxyType
+from typing import Final
 
 import anyio
 from ocrrag_core.errors import ConfigError, PermanentError, UnsupportedFormat
@@ -55,6 +57,13 @@ MEDIA_TYPES: Mapping[str, str] = MappingProxyType(
         ".htm": "text/html",
         ".txt": "text/plain",
     }
+)
+
+# Patterns are case-sensitive everywhere (`test_patterns_are_case_sensitive`). On Windows
+# `Path.glob` folds case by default, so `*.jpeg` also took `UPPER.JPEG` and the same root
+# listed different documents on a Windows workstation than on the Linux server.
+_CASE_SENSITIVE: Final[dict[str, bool]] = (
+    {"case_sensitive": True} if sys.version_info >= (3, 12) else {}
 )
 
 
@@ -118,7 +127,7 @@ class FilesConnector:
         """Deterministic: matches are deduplicated and sorted by uri; hidden parts skipped."""
         found: dict[str, Path] = {}
         for pattern in self._patterns:
-            for path in self._root.glob(pattern):
+            for path in self._root.glob(pattern, **_CASE_SENSITIVE):
                 if not path.is_file():
                     continue
                 # A symlink can point outside the root while its lexical name stays inside:

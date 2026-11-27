@@ -23,6 +23,17 @@ DIR_MODE: Final[int] = 0o700
 WriteMode = Literal["w", "a", "wb", "ab"]
 
 
+def modes_enforced() -> bool:
+    """Whether POSIX permission bits mean anything on this platform.
+
+    Windows models only the read-only bit: `os.stat` reports every file 0666 and every
+    directory 0777, and access is decided by ACLs instead. A check that reads group/other
+    bits there sees a shared directory where there is none, and a test that expects 0600
+    asserts a property the platform cannot hold.
+    """
+    return os.name != "nt"
+
+
 def _chmod(path: Path, mode: int) -> None:
     with contextlib.suppress(OSError, NotImplementedError):
         # Windows has no POSIX mode; the write itself is what must not fail.
@@ -83,6 +94,7 @@ __all__ = [
     "WriteMode",
     "ensure_private_dir",
     "ensure_private_file",
+    "modes_enforced",
     "open_private",
     "open_private_fd",
     "write_private_text",

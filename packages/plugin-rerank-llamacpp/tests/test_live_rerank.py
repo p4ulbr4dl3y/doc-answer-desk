@@ -75,14 +75,18 @@ def _wait_ready(url: str, proc: subprocess.Popen[bytes], log: Path) -> None:
     with httpx.Client(timeout=2.0) as client:
         while time.monotonic() < deadline:
             if proc.poll() is not None:
-                raise AssertionError(f"llama-server exited early:\n{log.read_text()[-3000:]}")
+                raise AssertionError(
+                    f"llama-server exited early:\n{log.read_text(encoding='utf-8')[-3000:]}"
+                )
             try:
                 if client.get(f"{url}/health").status_code == 200:
                     return
             except httpx.HTTPError:
                 pass
             time.sleep(0.2)
-    raise AssertionError(f"llama-server not ready in {READY_TIMEOUT_S}s:\n{log.read_text()}")
+    raise AssertionError(
+        f"llama-server not ready in {READY_TIMEOUT_S}s:\n{log.read_text(encoding='utf-8')}"
+    )
 
 
 @pytest.fixture(scope="module")
