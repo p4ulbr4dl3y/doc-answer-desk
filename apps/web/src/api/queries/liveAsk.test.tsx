@@ -505,7 +505,61 @@ describe('a stream that never ends', () => {
       vi.useRealTimers()
     }
   })
+})
 
+describe('a stream that ends without its terminal frame', () => {
+  /** Let the one gated frame through, then wait until the turn settles. */
+  async function finish(
+    result: { current: { ask: (body: { query: string; session: string }) => Promise<unknown> } },
+    query = 'кто назначает',
+  ) {
+    await act(async () => {
+      const asked = result.current.ask({ query, session: 's1' })
+      for (let turn = 0; turn < 20; turn += 1) await Promise.resolve()
+      const resolve = stream.gate
+      stream.gate = null
+      resolve?.()
+      await asked
+    })
+  }
+
+  it('shows the journaled answer instead of a notice', async () => {
+    // The terminal frame was lost, but the turn landed: the journal already holds it.
+    stream.events = [{ type: 'tick' }]
+    const client = freshClient()
+    client.setQueryData(sessionKeys.one('s1'), {
+      pages: [journalPair()],
+      pageParams: [undefined],
+    })
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(client) })
+    await finish(result)
+
+    // No live preview and no error: the journal pair below is the whole truth.
+    expect(result.current.live).toBeNull()
+    expect(result.current.error).toBeNull()
+  })
+
+  it('keeps the notice when the journal has no answer', async () => {
+    stream.events = [{ type: 'tick' }]
+    const client = freshClient()
+    // The question is journaled but the turn produced nothing: the ending is a real
+    // failure, and the screen must say so.
+    const page = journalPair()
+    client.setQueryData(sessionKeys.one('s1'), {
+      pages: [{ ...page, messages: page.messages.slice(0, 1) }],
+      pageParams: [undefined],
+    })
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(client) })
+    await finish(result)
+
+    expect(result.current.live).toBeNull()
+    expect(result.current.error).toMatchObject({ code: 'StreamEnded' })
+  })
+})
+
+describe('a stream that ends with its terminal frame in hand', () => {
   it('does not touch a turn that already heard its ending', async () => {
     vi.useFakeTimers()
     try {

@@ -329,8 +329,36 @@ export function useLiveAsk() {
         }
         if (inFlight.current !== controller) return null
         if (!answer) {
-          // A stream that ended without an answer is a failure, not an empty answer. The
-          // code is what `describeError` reads; a bare `Error` fell back to the generic
+          // A stream that ended without an answer is a failure, not an empty answer —
+          // unless the journal says otherwise. A closed connection is not a failed
+          // question: the turn may have landed while its last frame was lost, and the
+          // record is what the screen must show, not a notice over an answer that
+          // already exists.
+          if (body.session) {
+            try {
+              await client.refetchQueries({ queryKey: sessionKeys.one(body.session) })
+              const settled = client.getQueryData<InfiniteData<SessionDetail>>(
+                sessionKeys.one(body.session),
+              )
+              const settledMessages = settled
+                ? [...settled.pages].reverse().flatMap((page) => page.messages)
+                : []
+              const settledPair = settledMessages.slice(-2)
+              if (
+                settledPair.length === 2 &&
+                settledPair[0]?.role === 'user' &&
+                settledPair[1]?.role === 'assistant' &&
+                sameQuestion(settledPair[0].text, body.query.trim())
+              ) {
+                setLive(null)
+                setError(null)
+                return null
+              }
+            } catch {
+              // The re-read failed: report the ended stream, not the re-read.
+            }
+          }
+          // The code is what `describeError` reads; a bare `Error` fell back to the generic
           // sentence and this one never reached the screen.
           setLive(null)
           setError(
