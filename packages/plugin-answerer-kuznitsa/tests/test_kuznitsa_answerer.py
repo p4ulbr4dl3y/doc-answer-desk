@@ -1248,3 +1248,22 @@ def test_a_rare_title_word_pins_the_regulation_a_common_one_does_not() -> None:
     # A unit that two regulations share stays a real junction between exactly those two.
     assert focus_documents("Кто назначает РП в Дирекции ИБ?", hits) == frozenset({"pre", "pib"})
     assert focus_documents("Кто назначает руководителя проекта?", hits) is None
+
+
+def test_a_listed_citation_the_answer_does_not_rest_on_is_dropped() -> None:
+    from ocrrag_lib_answer.citations import citation
+    from ocrrag_plugin_answerer_kuznitsa.checks import prune_weak_citations
+
+    rule = make_hit(
+        "rule", "8.3. Приступать к выполнению работ без подписанного договора запрещается."
+    )
+    other = make_hit("other", "17.1. За контроль поставки отвечает Руководитель проекта.")
+    marked = make_hit("marked", "13.2. На основании Заказа покупателя РП создаёт смету.")
+    seen = {h.chunk.id: h for h in (rule, other, marked)}
+    answer = "Приступать к выполнению работ без подписанного договора запрещается."
+    kept = prune_weak_citations(answer, [citation(rule), citation(other)], seen)
+    assert [c.chunk_id for c in kept] == ["rule"]
+    # An id the prose itself carries is the model's own claim and is never dropped.
+    with_marker = f"{answer} [marked]"
+    kept = prune_weak_citations(with_marker, [citation(rule), citation(marked)], seen)
+    assert [c.chunk_id for c in kept] == ["rule", "marked"]

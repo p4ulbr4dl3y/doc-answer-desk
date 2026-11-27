@@ -117,4 +117,9 @@ def source_quote(inversion: Inversion) -> str:
     return text[:1].upper() + text[1:] if text else inversion.source_sentence
 
 
-__all__ = ["Inversion", "find_inversion", "source_quote"]
+def content_stems(text: str) -> set[str]:
+    """The word stems of `text`, the unit both checks here compare."""
+    return _stems(strip_citation_markers(text))
+
+
+__all__ = ["Inversion", "content_stems", "find_inversion", "source_quote"]

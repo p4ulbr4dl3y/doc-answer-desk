@@ -35,7 +35,13 @@ from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
 from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted, emit_typewriter
-from .checks import evidence_texts, make_judge_client, unsupported_numbers, verify_answer
+from .checks import (
+    evidence_texts,
+    make_judge_client,
+    prune_weak_citations,
+    unsupported_numbers,
+    verify_answer,
+)
 from .condense import condense_and_search
 from .junction import (
     clarify_options,
@@ -439,6 +445,9 @@ class KuznitsaAnswerer:
                     [*repaired, *markers], seen, history=history_cits, text=text
                 )
                 citations = citations[: opts.max_citations]
+
+        if decision == "answer":
+            citations = prune_weak_citations(text, citations, seen)
 
         if decision == "answer" and citations and (s := self._settings).verify_answer:
             check = await verify_answer(

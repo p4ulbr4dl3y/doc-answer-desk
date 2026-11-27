@@ -28,7 +28,7 @@ from ocrrag_lib_answer import strip_citation_markers, strip_tool_markup
 from ocrrag_lib_llm import ChatClient
 
 from ._chat import _Stats
-from .faithfulness import Inversion, find_inversion, source_quote
+from .faithfulness import Inversion, content_stems, find_inversion, source_quote
 from .settings import KuznitsaSettings
 from .verdict import KuznitsaVerdict, parse_kuznitsa_verdict
 
@@ -288,6 +288,44 @@ def _settle_inversion(
         citations=(holder,) if holder else (),
     )
     return CheckOutcome("replace", "role_guard_quote", quote, feedback)
+
+
+# A citation that shares less than this share of the best citation's words with the answer
+# supports nothing in it.
+_WEAK_CITATION: Final = 0.5
+
+
+def prune_weak_citations(
+    text: str, citations: Sequence[Citation], seen: Mapping[str, Hit]
+) -> list[Citation]:
+    """Drop the listed citations that the answer does not rest on.
+
+    A model that lists ids beside its prose (`citations` in the JSON verdict) adds the
+    neighbours it read: «Приступать к работам без договора запрещается» came with the rule
+    and two chunks about other clauses, and the reader opened a source that did not say it.
+    A citation whose id the prose carries is the model's own claim and always stays; a
+    listed one stays when it shares at least half as many of the answer's words as the
+    best-supported citation does.
+    """
+    if len(citations) < 2:
+        return list(citations)
+    words = content_stems(text)
+    if not words:
+        return list(citations)
+
+    def share(citation: Citation) -> float:
+        hit = seen.get(citation.chunk_id)
+        body = hit.chunk.text if hit is not None else citation.snippet
+        return len(words & content_stems(body)) / len(words)
+
+    shares = [share(c) for c in citations]
+    floor = _WEAK_CITATION * max(shares)
+    kept = [
+        c
+        for c, value in zip(citations, shares, strict=True)
+        if f"[{c.chunk_id}]" in text or value >= floor
+    ]
+    return kept or list(citations)
 
 
 def evidence_texts(citations: Sequence[Citation], seen: Mapping[str, Hit]) -> list[str]:
