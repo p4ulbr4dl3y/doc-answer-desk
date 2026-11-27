@@ -13,18 +13,50 @@ import { stickyTopInset } from '@/lib/popover'
 export function useChromeInset(): number {
   const [inset, setInset] = useState(0)
   useEffect(() => {
+    const seen = new Set<Element>()
+    let resizer: ResizeObserver | undefined
     const measure = () => setInset(stickyTopInset())
+    const watch = () => {
+      if (typeof document === 'undefined') return
+      for (const node of document.querySelectorAll('header, [data-sticky-chrome="true"]')) {
+        if (seen.has(node)) continue
+        seen.add(node)
+        resizer?.observe(node)
+      }
+    }
     measure()
     window.addEventListener('resize', measure)
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
-    if (observer && typeof document !== 'undefined') {
-      for (const node of document.querySelectorAll('header, [data-sticky-chrome="true"]')) {
-        observer.observe(node)
-      }
+    if (typeof ResizeObserver === 'function') {
+      resizer = new ResizeObserver(measure)
+      watch()
+    }
+    // The chrome mounts after the data: the toolbar appears once the document loads,
+    // long after this effect ran, and the first measure only saw the masthead. Rescan
+    // when the tree changes (at most once a frame), or the inset freezes short and a
+    // rail that trusted it slides under the tools' strip.
+    let queued = false
+    const rescan = () => {
+      queued = false
+      watch()
+      measure()
+    }
+    let mutations: MutationObserver | undefined
+    if (typeof MutationObserver === 'function' && typeof document !== 'undefined') {
+      mutations = new MutationObserver(() => {
+        if (queued) return
+        queued = true
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(rescan)
+        } else {
+          rescan()
+        }
+      })
+      mutations.observe(document.documentElement, { childList: true, subtree: true })
     }
     return () => {
       window.removeEventListener('resize', measure)
-      observer?.disconnect()
+      resizer?.disconnect()
+      mutations?.disconnect()
     }
   }, [])
   return inset
