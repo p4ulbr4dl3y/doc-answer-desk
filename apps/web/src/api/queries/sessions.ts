@@ -244,6 +244,18 @@ export function useLiveAsk() {
         if (inFlight.current !== controller) return
         setLive((prev) => (prev ? change(prev) : prev))
       }
+      // Re-read the dialogue after the turn lands. An invalidation alone can attach to a
+      // fetch that is still in flight — a mount that fired before the journal write — and
+      // cache its stale answer. Cancelling first makes the re-read start after the write.
+      const reread = async (sessionId: string): Promise<void> => {
+        const key = sessionKeys.one(sessionId)
+        try {
+          await client.cancelQueries({ queryKey: key })
+        } catch {
+          // Nothing to cancel: the re-read below still runs.
+        }
+        await client.refetchQueries({ queryKey: key })
+      }
       // Answer text is gathered here and committed once per frame. A stream sends its
       // paragraphs in pieces many times smaller than a frame, and a commit per piece redraws
       // the same paragraph dozens of times a second for no reader to see.
@@ -336,7 +348,7 @@ export function useLiveAsk() {
           // already exists.
           if (body.session) {
             try {
-              await client.refetchQueries({ queryKey: sessionKeys.one(body.session) })
+              await reread(body.session)
               const settled = client.getQueryData<InfiniteData<SessionDetail>>(
                 sessionKeys.one(body.session),
               )
@@ -375,7 +387,7 @@ export function useLiveAsk() {
         const settledId = answer.session ?? body.session
         void client.invalidateQueries({ queryKey: sessionKeys.all })
         if (settledId) {
-          void client.invalidateQueries({ queryKey: sessionKeys.one(settledId) })
+          void reread(settledId).catch(() => undefined)
         }
         return answer
       } catch (cause) {

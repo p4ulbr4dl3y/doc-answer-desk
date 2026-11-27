@@ -573,7 +573,7 @@ describe('a stream that ends without its terminal frame', () => {
       },
     ]
     const client = freshClient()
-    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const reread = vi.spyOn(client, 'refetchQueries')
 
     const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(client) })
     await act(async () => {
@@ -581,7 +581,7 @@ describe('a stream that ends without its terminal frame', () => {
     })
     await passOne()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.one('fresh') })
+    expect(reread).toHaveBeenCalledWith({ queryKey: sessionKeys.one('fresh') })
   })
 })
 
