@@ -35,7 +35,7 @@ from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
 from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted, emit_typewriter
-from .checks import evidence_texts, make_judge_client, verify_answer
+from .checks import evidence_texts, make_judge_client, unsupported_numbers, verify_answer
 from .condense import condense_and_search
 from .junction import clarify_options, clarify_question, focus_documents, named_units
 from .records import answer_attrs, trace_record
@@ -285,15 +285,10 @@ class KuznitsaAnswerer:
         raw_clean, stripped_markup = strip_tool_markup(reply.content.strip())
         verdict = parse_kuznitsa_verdict(raw_clean)
         guard_tripped = ""
-        # The employee already answered the clarification, yet the model asks again.
-        # Fragments for the named unit are on screen, so a second `clarify` is a decision
-        # error, not missing evidence: repeat once with `clarify` forbidden. A model that
-        # still asks keeps its `clarify`; the loop guard still caps the rounds. The repair
-        # only runs when the follow-up names the missing key (a unit): a still-vague user
-        # ("любое подразделение") must keep clarifying until the loop guard escalates.
-        # The same holds on the first turn when the question already pins one document
-        # (`focus`): «…в технических дирекциях?» leaves nothing to choose between. A unit
-        # with two regulations (Дирекция ИБ: пресейл and проекты) is still a real choice.
+        # A `clarify` after the employee named the unit (in their own words, not the
+        # condensed query, which copies units from our own options), or when the question
+        # pins one document, is a decision error: repeat once with `clarify` forbidden.
+        # A vague reply («любое подразделение») keeps clarifying until the loop guard.
         if (
             verdict.decision == "clarify"
             and (prior_clarifies >= 1 or (focus is not None and len(focus) == 1))
@@ -301,7 +296,8 @@ class KuznitsaAnswerer:
             and self._settings.repair_followup_clarify
             and self._client is not None
             and named_units(
-                f"{query} {effective_query}", prefixes=self._settings.junction_unit_prefixes
+                chain_user_words(opts.history, query),
+                prefixes=self._settings.junction_unit_prefixes,
             )
         ):
             repaired_verdict = await repair_followup_clarify(
@@ -320,11 +316,14 @@ class KuznitsaAnswerer:
         options = verdict.clarify_options
         missing_topic = verdict.missing_topic
 
-        # A committed answer to a question that names no directorate or stage is not
-        # decidable from fragments spanning several documents, no matter how confident the
-        # model sounds. Ask instead; the loop guard below still caps the number of rounds.
+        # An answer that names no unit while the fragments span several documents is not
+        # decidable: ask instead. An answer with figures no fragment holds is an invention,
+        # not a junction - the number check below escalates it.
         own_words = chain_user_words(opts.history, query)
-        if decision == "answer" and self._settings.junction_check:
+        invented = self._settings.number_check and unsupported_numbers(
+            text, [h.chunk.text for h in selection.hits], own_words
+        )
+        if decision == "answer" and self._settings.junction_check and not invented:
             junction = clarify_options(
                 f"{own_words} {effective_query}",
                 selection.hits,
@@ -337,11 +336,8 @@ class KuznitsaAnswerer:
                 text = clarify_question(junction)
                 guard_tripped = "junction_guard"
 
-        # With the clarification budget spent, a committed answer is only safe if the
-        # employee's own words picked the unit. The condensed query may carry a unit the
-        # model inferred from its own options; «Затрудняюсь ответить» picks nothing, and an
-        # answer from one of several regulations would be a guess - the case calls for
-        # «не могу дать однозначный ответ» and a hand-off instead.
+        # Budget spent and the employee's own words never picked the unit: an answer from
+        # one of several regulations is a guess; hand off instead of answering.
         if (
             decision == "answer"
             and clarify_exhausted
