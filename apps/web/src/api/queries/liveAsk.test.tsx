@@ -398,3 +398,149 @@ describe('a turn joined after a reload', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.one('s1') })
   })
 })
+
+/** A journal page the watchdog reads: only the tail pair matters, the rest is shape. */
+function journalPair() {
+  const message = (role: 'user' | 'assistant', text: string, seq: number) => ({
+    attrs: {},
+    body: [],
+    citations: [],
+    clarify_options: [],
+    decision: '' as const,
+    fragments_cut: false,
+    grounding: 'answerer' as const,
+    role,
+    seq,
+    steps: [],
+    text,
+    ticket_email_subject: '',
+    ticket_email_to: '',
+    ticket_id: '',
+    ticket_number: '',
+  })
+  return {
+    messages: [
+      message('user', 'кто назначает', 1),
+      message('assistant', 'Уточните, пожалуйста', 2),
+    ],
+    next_before: null,
+    questions_before: 0,
+    session: {
+      model: '',
+      namespace: '',
+      pipeline_hash: '',
+      session_id: 's1',
+      started_at: '',
+      title: 'кто назначает',
+    },
+  }
+}
+
+/** Let one gated event through without waiting for an animation frame. */
+async function passOne() {
+  await act(async () => {
+    const resolve = stream.gate
+    stream.gate = null
+    resolve?.()
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve()
+  })
+}
+
+describe('a stream that never ends', () => {
+  it('stands the preview down once the journal holds the answer', async () => {
+    vi.useFakeTimers()
+    try {
+      // The terminal frame never arrives: the second heartbeat keeps the stream open
+      // after the first one is let through.
+      stream.events = [{ type: 'tick' }, { type: 'tick' }]
+      const client = freshClient()
+      client.setQueryData(sessionKeys.one('s1'), {
+        pages: [journalPair()],
+        pageParams: [undefined],
+      })
+
+      const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(client) })
+      await act(async () => {
+        void result.current.ask({ query: 'кто назначает', session: 's1' })
+      })
+      await passOne()
+      expect(result.current.live?.phase).toBe('streaming')
+
+      // Well after any honest turn finished, the journal is re-read: it already holds
+      // this turn's answer, so the preview that never heard the ending steps aside.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25000)
+      })
+      expect(result.current.live).toBeNull()
+      expect(result.current.error).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves a genuinely running turn alone', async () => {
+    vi.useFakeTimers()
+    try {
+      stream.events = [{ type: 'tick' }, { type: 'tick' }]
+      const client = freshClient()
+      // The journal holds the question but no answer yet: the turn is still running,
+      // and clearing its preview would print a notice over a dialogue that is fine.
+      const page = journalPair()
+      client.setQueryData(sessionKeys.one('s1'), {
+        pages: [{ ...page, messages: page.messages.slice(0, 1) }],
+        pageParams: [undefined],
+      })
+
+      const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(client) })
+      await act(async () => {
+        void result.current.ask({ query: 'кто назначает', session: 's1' })
+      })
+      await passOne()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25000)
+      })
+      expect(result.current.live?.phase).toBe('streaming')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not touch a turn that already heard its ending', async () => {
+    vi.useFakeTimers()
+    try {
+      stream.events = [
+        {
+          type: 'answer',
+          response: {
+            answer: { text: 'Уточните, пожалуйста', citations: [] },
+            session: 's1',
+            message_seq: 0,
+            question_seq: 0,
+          },
+        },
+      ]
+      const client = freshClient()
+      client.setQueryData(sessionKeys.one('s1'), {
+        pages: [journalPair()],
+        pageParams: [undefined],
+      })
+
+      const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(client) })
+      await act(async () => {
+        void result.current.ask({ query: 'кто назначает', session: 's1' })
+      })
+      await passOne()
+      expect(result.current.live?.phase).toBe('done')
+
+      // A finished preview is the record's stand-in, not a stuck one: the journal pair
+      // renders through it, and the watchdog must not swap it out from under the reader.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60000)
+      })
+      expect(result.current.live?.phase).toBe('done')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

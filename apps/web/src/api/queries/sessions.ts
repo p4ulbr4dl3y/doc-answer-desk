@@ -4,15 +4,16 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query'
+import type { InfiniteData } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import * as api from '@/api/client'
 import { sessionKeys } from '@/api/keys'
 import { askStream, attachStream } from '@/api/stream'
 import type { AskStreamBody, AskStreamEvent } from '@/api/stream'
-import type { AskResponse, Citation } from '@/api/types'
+import type { AskResponse, Citation, SessionDetail } from '@/api/types'
 import { ApiError, isCancelled } from '@/lib/errors'
-import { stoppedTurn } from '@/lib/session'
+import { sameQuestion, stoppedTurn } from '@/lib/session'
 
 /** Newest dialogues first; `before` walks the whole journal, not a fixed tail.
  *
@@ -203,6 +204,40 @@ export function useLiveAsk() {
         // however long it has already been thinking, not for the last second of it.
         startedAt: options.startedAt ?? Date.now(),
       })
+      // A stream that never delivers its terminal frame would sit on screen forever: the
+      // live preview keeps the question under a stale notice while the journal already
+      // holds the answer. The watchdog re-reads the journal once, well after any honest
+      // turn finished, and stands the preview down when the record has caught up — a turn
+      // that is genuinely still running has no journaled answer yet, so it is left alone.
+      let watchdog: ReturnType<typeof setTimeout> | undefined
+      if (body.session) {
+        const sessionId = body.session
+        const query = body.query.trim()
+        watchdog = setTimeout(() => {
+          if (inFlight.current !== controller) return
+          void client
+            .invalidateQueries({ queryKey: sessionKeys.one(sessionId) })
+            .catch(() => undefined)
+            .then(() => {
+              if (inFlight.current !== controller) return
+              const detail = client.getQueryData<InfiniteData<SessionDetail>>(
+                sessionKeys.one(sessionId),
+              )
+              const messages = detail
+                ? [...detail.pages].reverse().flatMap((page) => page.messages)
+                : []
+              const pair = messages.slice(-2)
+              if (
+                pair.length === 2 &&
+                pair[0]?.role === 'user' &&
+                pair[1]?.role === 'assistant' &&
+                sameQuestion(pair[0].text, query)
+              ) {
+                setLive((prev) => (prev !== null && prev.phase === 'streaming' ? null : prev))
+              }
+            })
+        }, 25000)
+      }
       // A superseded turn must not write into the turn that replaced it. The check runs
       // now, not inside the updater: React may defer updaters past `finally`.
       const update = (change: (prev: LiveTurn) => LiveTurn) => {
@@ -346,6 +381,7 @@ export function useLiveAsk() {
         // A frame still waiting when the turn ends belongs to the turn that is over.
         if (frame) cancelAnimationFrame(frame)
         frame = 0
+        if (watchdog !== undefined) clearTimeout(watchdog)
         if (inFlight.current === controller) {
           inFlight.current = null
           setPending(false)

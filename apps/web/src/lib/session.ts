@@ -121,8 +121,8 @@ export function startSessionMonitor(): () => void {
   return () => window.clearInterval(timer)
 }
 
-/** The question as the journal holds it: the live turn trims, the wire may not. */
-function sameQuestion(text: string, query: string): boolean {
+/** The journal's question and the live query name the same turn. */
+export function sameQuestion(text: string, query: string): boolean {
   const normalize = (value: string) => value.trim().replace(/\s+/g, ' ')
   return normalize(text) === normalize(query)
 }
