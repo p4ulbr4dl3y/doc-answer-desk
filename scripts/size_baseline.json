@@ -1,7 +1,9 @@
 {
   "packages/core/src/ocrrag_core/testing/__init__.py": 724,
-  "packages/core/src/ocrrag_core/types.py": 663,
+  "packages/core/src/ocrrag_core/types.py": 667,
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
+  "packages/plugin-answerer-kuznitsa/src/ocrrag_plugin_answerer_kuznitsa/answerer.py": 503,
+  "packages/session-jsonl/src/ocrrag_session_jsonl/log.py": 504,
   "scripts/arch_check.py": 1889,
   "scripts/eval_kuznitsa.py": 541
 }
