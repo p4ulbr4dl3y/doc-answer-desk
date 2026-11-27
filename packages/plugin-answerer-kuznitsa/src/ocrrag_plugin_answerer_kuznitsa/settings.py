@@ -44,6 +44,9 @@ DEFAULT_KUZNITSA_SYSTEM_PROMPT: Final[str] = (
     '1. `"answer"` — в показанных фрагментах есть точный и однозначный ответ на вопрос '
     "(с учётом истории диалога):\n"
     "   - Дай чёткий, деловой ответ на русском языке.\n"
+    "   - Начинай прямо с ответа на вопрос: на «кто …?» — с роли, которая выполняет "
+    "именно это действие; на «когда / в какой срок …?» — со срока. Соседнее правило "
+    "из того же фрагмента — не ответ.\n"
     "   - Обязательно укажи название регламента, раздел/пункт (например, п. 2.18) и поставь "
     "точные ссылки `[chunk_id]` в конце каждого утверждения.\n"
     "   - Заполни `citations` — массив точных `chunk_id` из заголовков показанных фрагментов. "
@@ -153,6 +156,13 @@ class KuznitsaSettings(Spec):
     # `clarify` and lets the model choose `answer` or `escalate`; a repeated `clarify`
     # is kept as-is, never forced into an answer.
     repair_followup_clarify: bool = True
+    # Post-verdict checks (`checks.py`): every figure in an answer must be in the fragments
+    # it cites (deterministic, on by default). The relevance judge asks the model whether
+    # the answer names what was asked; on Gemma 4 E2B it flagged correct answers and caused
+    # a false escalation in the live run, so it is opt-in until a stronger judge model is set.
+    verify_answer: bool = True
+    number_check: bool = True
+    relevance_check: bool = False
 
     condense_base_url: str | None = None
     condense_model: str | None = None

@@ -35,6 +35,7 @@ from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
 from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted, emit_typewriter
+from .checks import evidence_texts, make_judge_client, verify_answer
 from .condense import condense_and_search
 from .junction import clarify_options, clarify_question, focus_documents, named_units
 from .records import answer_attrs, trace_record
@@ -81,6 +82,7 @@ class KuznitsaAnswerer:
         self._condense_transport = condense_transport or transport
         self._client: ChatClient | None = None
         self._condense_client: ChatClient | None = None
+        self._judge_client: ChatClient | None = None
         self._search: SearchFn | None = None
         self._search_many: MultiSearchFn | None = None
 
@@ -121,12 +123,15 @@ class KuznitsaAnswerer:
             transport=self._condense_transport,
         )
 
+        self._judge_client = make_judge_client(self._settings, self._transport)
+
     async def aclose(self) -> None:
-        for client in (self._client, self._condense_client):
+        for client in (self._client, self._condense_client, self._judge_client):
             if client is not None:
                 await client.aclose()
         self._client = None
         self._condense_client = None
+        self._judge_client = None
 
     def with_trace_meta(self, meta: Mapping[str, Any]) -> None:
         self._settings = self._settings.model_copy(update={"trace_meta": dict(meta)})
@@ -392,6 +397,31 @@ class KuznitsaAnswerer:
                     [*repaired, *markers], seen, history=history_cits, text=text
                 )
                 citations = citations[: opts.max_citations]
+
+        if decision == "answer" and citations and (s := self._settings).verify_answer:
+            check = await verify_answer(
+                client=self._client,
+                judge_client=self._judge_client,
+                messages=messages,
+                question=own_words,
+                text=text,
+                evidence=evidence_texts(citations, seen),
+                shown=[h.chunk.text for h in selection.hits],
+                check_numbers=s.number_check,
+                check_relevance=s.relevance_check,
+                stats=stats,
+                max_tokens=min(s.max_tokens, 600),
+            )
+            guard_tripped = check.guard or guard_tripped
+            if check.action == "replace" and check.verdict is not None:
+                text, rv = check.verdict.text, check.verdict.citations
+                citations, marker_map = resolve_citations_lenient(
+                    [*rv, *marker_groups(text)], seen, history=history_cits, text=text
+                )
+                citations = citations[: opts.max_citations]
+            elif check.action == "escalate":
+                decision, options = "escalate", ()
+                text = check.verdict.text if check.verdict else ESCALATE_FALLBACK
 
         # Hard grounding guard: an `answer` with zero verified citations cannot pass.
         if decision == "answer" and self._settings.enforce_citations and not citations:

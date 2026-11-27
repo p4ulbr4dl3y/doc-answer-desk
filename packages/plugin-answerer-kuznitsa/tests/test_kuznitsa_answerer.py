@@ -334,7 +334,9 @@ async def test_kuznitsa_repairs_a_missing_citation_with_one_short_call() -> None
         )
 
     plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
-    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    await plugin.setup(
+        KuznitsaSettings(verify_answer=False, base_url="http://test", model="m"), PluginDeps()
+    )
     try:
         ans = await plugin.answer(
             "Кто назначает РП в Дирекции ИБ?",
@@ -598,6 +600,7 @@ async def test_focus_unit_prefixes_is_configurable_via_settings() -> None:
     plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
     await plugin.setup(
         KuznitsaSettings(
+            verify_answer=False,
             base_url="http://test",
             model="m",
             focus_unit_prefixes=("филиал",),
@@ -1006,5 +1009,102 @@ async def test_exhausted_clarifications_escalate_a_guess_across_regulations() ->
         named = (*vague[:2], Turn(role="user", text="Технические дирекции"), vague[3])
         ans = await plugin.answer("на этапе реализации", hits, AnswerOptions(history=named))
         assert ans.attrs["decision"] == "answer"
+    finally:
+        await plugin.aclose()
+
+
+def test_unsupported_numbers_ignore_chunk_ids_and_known_figures() -> None:
+    from ocrrag_plugin_answerer_kuznitsa.checks import unsupported_numbers
+
+    evidence = ["9.1. Срок назначения Руководителя проекта – 1 рабочий день."]
+    assert unsupported_numbers("Срок — 1 рабочий день (п. 9.1) [a1c43cf64f58b6a5].", evidence) == []
+    assert unsupported_numbers("Срок — 3 рабочих дня [a1c43cf64f58b6a5].", evidence) == ["3"]
+    # A figure the employee wrote in the question is not the answer's invention.
+    assert unsupported_numbers("Да, за 30 минут [c1].", evidence, "Письмо за 30 минут?") == []
+
+
+def _routed(verdicts: list[dict[str, Any]], judge: dict[str, Any] | None) -> httpx.MockTransport:
+    """Verdict calls pop `verdicts` in order; judge calls (by system prompt) get `judge`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        system = body["messages"][0]["content"]
+        if "Ты проверяешь ответ" in system:
+            payload: dict[str, Any] = judge or {"unparsable": True}
+        else:
+            payload = verdicts.pop(0) if len(verdicts) > 1 else verdicts[0]
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def _answer(text: str, *cites: str) -> dict[str, Any]:
+    return {
+        "decision": "answer",
+        "text": text,
+        "clarify_options": [],
+        "missing_topic": "",
+        "citations": list(cites),
+    }
+
+
+_IB_HITS = [
+    _document_hit(
+        "adm", "d2", "Проектная деятельность Дирекции ИБ", "5.2. Администратора проекта назначают…"
+    ),
+    _document_hit(
+        "crd", "d2", "Проектная деятельность Дирекции ИБ", "5.1. РП назначает Координатор."
+    ),
+]
+
+
+async def test_an_answer_to_another_question_is_repaired_by_the_judge() -> None:
+    wrong = _answer("Администратора проекта назначают на проекты без рисков [adm].", "adm")
+    right = _answer("Руководителя проекта назначает Координатор департамента [crd].", "crd")
+    judge = {"answers_question": False, "reason": "не названо, кто назначает РП"}
+    plugin = KuznitsaAnswerer(transport=_routed([wrong, right], judge))
+    await plugin.setup(
+        KuznitsaSettings(base_url="http://test", model="m", relevance_check=True), PluginDeps()
+    )
+    try:
+        ans = await plugin.answer("Кто назначает РП в Дирекции ИБ?", _IB_HITS, AnswerOptions())
+        assert ans.attrs["decision"] == "answer"
+        assert ans.attrs["guard_tripped"] == "relevance_guard"
+        assert [c.chunk_id for c in ans.citations] == ["crd"]
+        assert "Координатор" in ans.text
+    finally:
+        await plugin.aclose()
+
+
+async def test_an_unusable_judge_keeps_the_answer() -> None:
+    right = _answer("Руководителя проекта назначает Координатор департамента [crd].", "crd")
+    plugin = KuznitsaAnswerer(transport=_routed([right], None))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer("Кто назначает РП в Дирекции ИБ?", _IB_HITS, AnswerOptions())
+        assert ans.attrs["decision"] == "answer"
+        assert "guard_tripped" not in ans.attrs
+    finally:
+        await plugin.aclose()
+
+
+async def test_an_invented_deadline_never_ships() -> None:
+    invented = _answer("РП назначает Координатор в течение 3 рабочих дней [crd].", "crd")
+    plugin = KuznitsaAnswerer(transport=_routed([invented], {"answers_question": True}))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "За сколько дней назначают РП в Дирекции ИБ?", _IB_HITS, AnswerOptions()
+        )
+        # The repair repeated the invented figure: the answer is escalated, not shipped.
+        assert ans.attrs["decision"] == "escalate"
+        assert ans.attrs["guard_tripped"] == "number_guard"
+        assert "3 рабочих" not in ans.text
+        assert ans.refused is True
     finally:
         await plugin.aclose()
