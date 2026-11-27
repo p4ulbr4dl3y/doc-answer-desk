@@ -73,7 +73,7 @@ function CitationRow({
       </span>
       <span className="min-w-0 flex-1">
         <span
-          className={`block truncate text-small ${missing ? 'text-ink-faint' : 'text-ink'}`}
+          className={`block whitespace-normal break-words text-small ${missing ? 'text-ink-faint' : 'text-ink'}`}
           title={label}
         >
           {label}
@@ -282,8 +282,7 @@ export function Answer({
 
         {cut ? (
           <p className="mt-3 border border-azure/20 bg-azure-soft px-3 py-2 text-small leading-5 text-ink">
-            Текст документа был обрезан, поэтому ответ может быть неполным. Откройте источник, чтобы
-            прочитать страницу целиком.
+            Показана часть документа. Откройте источник, чтобы прочитать страницу целиком.
           </p>
         ) : null}
 

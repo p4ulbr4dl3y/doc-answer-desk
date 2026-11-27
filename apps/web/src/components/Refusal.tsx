@@ -35,7 +35,7 @@ export function Refusal({
   return (
     <div className="mb-3 border border-rule bg-paper px-3 py-2">
       {deeperFailed ? (
-        <p className="text-small text-ink">Второй проход не дошёл до конца.</p>
+        <p className="text-small text-ink">Глубокий поиск не дошёл до конца.</p>
       ) : null}
       {pieces.length > 0 ? (
         <AnswerText
@@ -44,16 +44,16 @@ export function Refusal({
           onCite={onCite}
         />
       ) : (
-        <p className="text-small leading-5 text-ink">По этим документам ответа на вопрос нет.</p>
+        <p className="text-small leading-5 text-ink">В регламентах ответа нет — передаю в Службу качества.</p>
       )}
       {canEscalate && onEscalate ? (
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <Button size="sm" onClick={onEscalate}>
-            Спросить глубже
+            Глубокий поиск
           </Button>
           {/* The price, not a second name for the action: one sentence, no number the
               server has not confirmed. */}
-          <span className="text-caption text-ink-faint">Второй проход — только после отказа.</span>
+          <span className="text-caption text-ink-faint">Только после отказа.</span>
         </div>
       ) : null}
       {onRetry ? (

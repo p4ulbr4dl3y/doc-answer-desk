@@ -170,7 +170,7 @@ describe('RecentDialogs', () => {
     const { rerender } = render(<RecentDialogs />)
 
     // No query: the history is empty, and the empty state is about the history.
-    expect(screen.getByText('Пока ни одного диалога. Первый вопрос появится здесь.')).toBeVisible()
+    expect(screen.getByText('Диалогов пока нет.')).toBeVisible()
 
     await userEvent.click(screen.getByRole('button', { name: 'Найти диалог' }))
     await userEvent.type(screen.getByRole('searchbox', { name: 'Найти диалог' }), 'газпром')

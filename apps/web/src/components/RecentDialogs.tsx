@@ -136,7 +136,7 @@ export function RecentDialogs() {
           <p className="py-3 text-small leading-5 text-ink-faint">
             {needle
               ? 'Среди всех диалогов ничего не нашлось.'
-              : 'Пока ни одного диалога. Первый вопрос появится здесь.'}
+              : 'Диалогов пока нет.'}
           </p>
         ) : (
           <>

@@ -13,7 +13,7 @@ describe('ScreenError', () => {
 
     // The verdict is the screen's own; the cause is printed under it, and once — a page
     // that says "something went wrong" twice in the same box reads like two failures.
-    expect(screen.getByText('Экран не отрисовался')).toBeVisible()
+    expect(screen.getByText('Что-то пошло не так')).toBeVisible()
     expect(screen.getByText('Не удалось выполнить действие. Попробуйте ещё раз.')).toBeVisible()
     expect(screen.getAllByText(/Не удалось выполнить действие/)).toHaveLength(1)
   })

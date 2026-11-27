@@ -283,6 +283,7 @@ export function SessionScreen() {
                   canEscalate={canEscalate}
                   onAsk={(question) => void sendTurn(question, 'auto')}
                   onClarify={(option) => void sendTurn(option, 'off')}
+                  onExample={() => setText('Какие сроки оплаты указаны в договоре?')}
                 />
               ) : null}
               {turns.live ? (

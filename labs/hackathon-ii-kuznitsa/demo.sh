@@ -225,7 +225,7 @@ fi
 
 cat <<EOF
 
-  Data $docs documents, $tickets tickets
+  Документов: ${docs% *} (${docs#* } чанков), обращений: $tickets
   Logs $LOG_DIR
 
 EOF

@@ -27,7 +27,7 @@ export function TurnNotice({ code, onRetry }: { code?: string; onRetry?: () => v
   const sentence =
     describeCode(code) ??
     (code
-      ? 'Ответ не пришёл: ход прервался. Попробуйте ещё раз.'
+      ? 'Ответ не получен: ход прервался. Попробуйте ещё раз.'
       : 'Этот вопрос остался без ответа. Задайте его снова — откроется новый ход.')
   return (
     <div role="status" className="rounded-control border border-rule bg-sheet px-4 py-3 text-small">

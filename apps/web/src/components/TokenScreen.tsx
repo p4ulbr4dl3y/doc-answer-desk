@@ -74,7 +74,7 @@ export function TokenScreen() {
               onChange={(event) => setValue(event.target.value)}
               aria-label="Ключ доступа"
               className="field bg-paper pr-11 font-mono"
-              placeholder="ключ доступа"
+              placeholder="Вставьте ключ"
               aria-describedby={failure ? 'key-error' : undefined}
               aria-invalid={failure ? true : undefined}
             />
@@ -99,7 +99,7 @@ export function TokenScreen() {
             </p>
           ) : null}
           <Button type="submit" disabled={busy || value.trim().length === 0} className="w-full">
-            {busy ? 'Проверяю…' : 'Продолжить'}
+            {busy ? 'Проверяю…' : 'Войти по ключу'}
           </Button>
         </form>
 

@@ -14,6 +14,7 @@
 set -uo pipefail
 
 WEB_PORT=${WEB_PORT:-5173}
+API_PORT=${API_PORT:-8000}
 STATE_DIR=${STATE_DIR:-/tmp/ocrrag-kuznitsa-demo}
 OUT=${OUT:-/tmp/kuznitsa-demo-tour.mp4}
 WAIT=${WAIT:-14}       # seconds for the stub to answer and pages to settle
@@ -23,6 +24,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT=$2; shift 2 ;;
     --web-port) WEB_PORT=$2; shift 2 ;;
+    --api-port) API_PORT=$2; shift 2 ;;
     --state-dir) STATE_DIR=$2; shift 2 ;;
     --wait) WAIT=$2; shift 2 ;;
     -h | --help) sed -n '2,12p' "$0"; exit 0 ;;
@@ -210,7 +212,7 @@ if grep -q "Ключ доступа" "$SNAP_FILE"; then
   [ -n "$token" ] || { echo "token screen but $STATE_DIR/tokens.txt is empty" >&2; exit 1; }
   human_click "field:Ключ доступа" 0.4
   human_type "$token"
-  human_click "button:Продолжить" 0.3
+  human_click "button:Войти по ключу" 0.3
   sleep 3
 fi
 
@@ -256,8 +258,12 @@ smooth_scroll 260
 sleep 1.5
 
 echo "[video] 5/6 document"
-# Doc ids are sha256(bytes)[:16] of the seeded files, stable across reseeds.
-agent-browser open "$BASE/corpus/be8a863862767683" >/dev/null
+# Doc ids are content hashes, so resolve one from the running stand instead of pinning it:
+# a reseed keeps the tour working.
+DOC_ID=$(curl -fsS -m 10 -H "Authorization: Bearer $(awk 'NF && $1 !~ /^#/ {print $1; exit}' "$STATE_DIR/tokens.txt" 2>/dev/null)" "http://127.0.0.1:$API_PORT/v1/documents?limit=100" 2>/dev/null |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["documents"][0]["document_id"])' 2>/dev/null || true)
+[ -n "${DOC_ID:-}" ] || DOC_ID="be8a863862767683"
+agent-browser open "$BASE/corpus/$DOC_ID" >/dev/null
 sleep 6
 smooth_scroll 550
 sleep 1.5
@@ -271,6 +277,10 @@ agent-browser open "$BASE/quality" >/dev/null
 sleep 5
 smooth_scroll 320
 sleep 1.2
+# The queue alone is a list; the ticket is the story: open the first row and linger on
+# the inspector, the drafted letter stays folded.
+human_click "button:№СК" 0.6
+sleep 5
 glide 620 400 6
 sleep 2
 

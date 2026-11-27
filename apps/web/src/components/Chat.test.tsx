@@ -48,7 +48,7 @@ describe('ChatMessages question identity', () => {
         onAsk={ask}
       />,
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Спросить глубже' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Глубокий поиск' }))
     expect(ask).toHaveBeenCalledWith('Первый вопрос')
   })
 
@@ -62,7 +62,7 @@ describe('ChatMessages question identity', () => {
         onAsk={() => undefined}
       />,
     )
-    expect(screen.queryByRole('button', { name: 'Спросить глубже' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Глубокий поиск' })).not.toBeInTheDocument()
   })
 
   it('keeps sequential compatibility with older answers', async () => {
@@ -76,7 +76,7 @@ describe('ChatMessages question identity', () => {
         onAsk={ask}
       />,
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Спросить глубже' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Глубокий поиск' }))
     expect(ask).toHaveBeenCalledWith('Второй вопрос')
   })
 })

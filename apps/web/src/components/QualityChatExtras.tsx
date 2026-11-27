@@ -115,7 +115,7 @@ export function EscalationBlock({
             the ticket, so it says what happens next and does not repeat the verdict. */}
         {resolved
           ? 'Служба качества опубликовала разъяснение: оно уже в базе знаний, и ассистент отвечает по нему.'
-          : 'Разъяснение появится в базе знаний, когда специалист его опубликует, — и ассистент начнёт отвечать по нему.'}
+          : 'Появится в базе после публикации.'}
       </p>
 
       {resolved && detail?.specialist_answer ? (
@@ -153,7 +153,7 @@ export function EscalationBlock({
             aria-expanded={open}
             onClick={() => setOpen((next) => !next)}
           >
-            {open ? 'Скрыть письмо' : 'Письмо в Службу качества'}
+            {open ? 'Скрыть письмо' : 'Показать письмо'}
             <Icon
               name="chevronDown"
               className={`size-3 transition-transform duration-150 ease-out-quick ${

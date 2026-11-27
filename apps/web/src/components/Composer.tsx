@@ -235,10 +235,10 @@ export function Composer({
                 /* A button that would do nothing is a bug on screen; the sentence is the reason. */
                 <span
                   title="Документов в вопросе уже максимум"
-                  className="truncate text-caption text-ink-faint"
+                  className="whitespace-normal break-words text-caption text-ink-faint"
                   data-scope-full
                 >
-                  Документов в вопросе уже максимум
+                  Максимум документов
                 </span>
               ) : null}
             </>
@@ -255,7 +255,7 @@ export function Composer({
           size="md"
           icon="stop"
           label={onCancel ? 'Стоп' : 'Отвечаю…'}
-          title={onCancel ? 'Остановить ответ' : undefined}
+          title={onCancel ? 'Остановить ответ' : 'Отвечаю на вопрос'}
           busy={!onCancel}
           onClick={onCancel}
           hidden={!pending}
@@ -266,6 +266,7 @@ export function Composer({
           variant="primary"
           icon="send"
           label="Спросить"
+          title="Спросить"
           disabled={blocked}
           hidden={pending}
         />

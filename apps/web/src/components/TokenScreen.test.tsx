@@ -31,13 +31,13 @@ describe('the key gate', () => {
 
   it('does not offer to continue with an empty field', () => {
     gate()
-    expect(screen.getByRole('button', { name: 'Продолжить' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Войти по ключу' }).hasAttribute('disabled')).toBe(true)
   })
 
   it('offers to continue once there is something to send', async () => {
     gate()
     await userEvent.type(screen.getByLabelText('Ключ доступа'), 'demo')
-    expect(screen.getByRole('button', { name: 'Продолжить' }).hasAttribute('disabled')).toBe(false)
+    expect(screen.getByRole('button', { name: 'Войти по ключу' }).hasAttribute('disabled')).toBe(false)
   })
 
   it('lets the reader look at the key before believing it', async () => {

@@ -172,7 +172,7 @@ export function Radio({ checked, onChange, ...rest }: BoxProps) {
   )
 }
 
-export function Spinner({ label = 'Загрузка' }: { label?: string }) {
+export function Spinner({ label = 'Загружаю…' }: { label?: string }) {
   return (
     <span role="status" className="inline-flex items-center gap-2 text-small text-ink-faint">
       <svg
@@ -200,14 +200,19 @@ export function Spinner({ label = 'Загрузка' }: { label?: string }) {
  */
 export function Skeleton({ rows = 3, className = '' }: { rows?: number; className?: string }) {
   return (
-    <div aria-hidden="true" className={`space-y-2 ${className}`}>
-      {Array.from({ length: rows }, (_, index) => (
-        <div
-          key={index}
-          className="h-11 motion-safe:animate-pulse rounded-control bg-rule/50"
-          style={{ opacity: 1 - index * 0.15 }}
-        />
-      ))}
+    <div className={className}>
+      {/* A caption next to the bars: rows alone read as a rendering glitch, and a lone
+          spinner elsewhere on the screen does not say what is being waited for. */}
+      <p className="mb-2 text-small text-ink-faint">Загружаю…</p>
+      <div aria-hidden="true" className="space-y-2">
+        {Array.from({ length: rows }, (_, index) => (
+          <div
+            key={index}
+            className="h-11 motion-safe:animate-pulse rounded-control bg-rule/50"
+            style={{ opacity: 1 - index * 0.15 }}
+          />
+        ))}
+      </div>
     </div>
   )
 }

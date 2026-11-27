@@ -12,7 +12,7 @@ import { ErrorNotice } from '@/components/ui'
 export function ScreenError({ error, reset }: { error: unknown; reset: () => void }) {
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-10">
-      <ErrorNotice error={error} title="Экран не отрисовался" onRetry={reset} />
+      <ErrorNotice error={error} title="Что-то пошло не так" onRetry={reset} />
     </div>
   )
 }

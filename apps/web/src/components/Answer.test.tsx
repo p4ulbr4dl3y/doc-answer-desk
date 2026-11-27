@@ -136,7 +136,7 @@ describe('Answer', () => {
       />,
     )
 
-    expect(screen.getByText(/ответ может быть неполным/)).toBeInTheDocument()
+    expect(screen.getByText(/Показана часть документа/)).toBeInTheDocument()
   })
 
   it('says plainly when the documents do not answer the question', () => {
@@ -154,14 +154,14 @@ describe('Answer', () => {
     // second sentence saying the same thing is the noise this used to print twice.
     expect(screen.getByRole('heading', { name: 'Ответа нет' })).toBeInTheDocument()
     expect(screen.getByText('В документах нет сведений об этом.')).toBeInTheDocument()
-    expect(screen.queryByText('По этим документам ответа на вопрос нет.')).not.toBeInTheDocument()
+    expect(screen.queryByText('В регламентах ответа нет — передаю в Службу качества.')).not.toBeInTheDocument()
   })
 
   it('falls back to its own sentence when the answerer refused without words', () => {
     render(
       <Answer text="" citations={[]} documents={new Map()} onSelect={() => undefined} refused />,
     )
-    expect(screen.getByText('По этим документам ответа на вопрос нет.')).toBeInTheDocument()
+    expect(screen.getByText('В регламентах ответа нет — передаю в Службу качества.')).toBeInTheDocument()
   })
 
   it('offers the deeper pass inside the refusal, and only where it exists', async () => {
@@ -176,13 +176,13 @@ describe('Answer', () => {
       onEscalate,
     }
     const { rerender } = render(<Answer {...props} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Спросить глубже' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Глубокий поиск' }))
     expect(onEscalate).toHaveBeenCalledTimes(1)
     // The sentence beside the button is the price, not a second name for the action.
-    expect(screen.getByText('Второй проход — только после отказа.')).toBeInTheDocument()
+    expect(screen.getByText('Только после отказа.')).toBeInTheDocument()
 
     rerender(<Answer {...props} canEscalate={false} />)
-    expect(screen.queryByRole('button', { name: 'Спросить глубже' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Глубокий поиск' })).not.toBeInTheDocument()
   })
 
   it('names the second pass, folds its refusal and offers a retry instead of a second door', async () => {
@@ -217,7 +217,7 @@ describe('Answer', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Повторить' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('button', { name: 'Спросить глубже' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Глубокий поиск' })).not.toBeInTheDocument()
   })
 
   it('says a deep pass did not finish instead of printing the first refusal twice', () => {
@@ -240,7 +240,7 @@ describe('Answer', () => {
       />,
     )
 
-    expect(screen.getByText('Второй проход не дошёл до конца.')).toBeInTheDocument()
+    expect(screen.getByText('Глубокий поиск не дошёл до конца.')).toBeInTheDocument()
     expect(screen.queryByText(/TimeoutError/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument()
   })

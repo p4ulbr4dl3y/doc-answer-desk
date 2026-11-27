@@ -10,7 +10,7 @@ import type { DocumentRef } from './Answer'
 import { LiveSteps } from './LiveSteps'
 import { PanelErrorBoundary } from './PanelErrorBoundary'
 import { TurnNotice } from './TurnNotice'
-import { EmptyState } from './ui'
+import { Button, EmptyState } from './ui'
 
 /**
  * A question is set on the column's own x, not in a bubble: the dialogue is one text read
@@ -92,6 +92,7 @@ export function ChatMessages({
   canEscalate = false,
   onAsk,
   onClarify,
+  onExample,
   feedback,
 }: {
   messages: SessionMessage[]
@@ -104,9 +105,24 @@ export function ChatMessages({
   onAsk?: AskAgain
   /** Follow-up click on a clarifying choice chip (runs as a regular turn, not forced escalation). */
   onClarify?: (option: string) => void
+  /** Fill the composer with an example question from the empty dialogue. */
+  onExample?: () => void
 }) {
   if (messages.length === 0) {
-    return <EmptyState title="Диалог пуст">Задайте первый вопрос в поле ниже.</EmptyState>
+    return (
+      <EmptyState
+        title="Диалог пуст"
+        action={
+          onExample ? (
+            <Button variant="secondary" size="sm" onClick={onExample}>
+              Вставить пример
+            </Button>
+          ) : undefined
+        }
+      >
+        Задайте первый вопрос в поле ниже.
+      </EmptyState>
+    )
   }
   return (
     // Not a live region: the turn that arrives while the reader waits is announced by

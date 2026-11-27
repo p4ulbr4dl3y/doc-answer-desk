@@ -106,7 +106,7 @@ describe('Answer quality-loop capabilities', () => {
       />,
     )
 
-    expect(screen.queryByRole('button', { name: 'Спросить глубже' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Глубокий поиск' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Скопировать ответ' })).toBeNull()
   })
 
@@ -133,7 +133,7 @@ describe('Answer quality-loop capabilities', () => {
     // The line under the number is about the ticket; the verdict «нет в регламентах» was
     // already said by the refusal above it, and a block that repeats it prints the refusal
     // twice in one turn.
-    expect(screen.getByText(/Разъяснение появится в базе знаний/)).toBeInTheDocument()
+    expect(screen.getByText(/Появится в базе после публикации/)).toBeInTheDocument()
     // The reader asked the question; they do not hold the desk's right, so the queue is not
     // offered to them — a link to a refusal is worse than no link.
     expect(screen.queryByRole('link', { name: 'Очередь Службы качества' })).toBeNull()
@@ -167,7 +167,7 @@ describe('Answer quality-loop capabilities', () => {
       '/corpus/ruling-doc',
     )
     // The letter exists in the ticket, so it can be opened; the body is folded away.
-    expect(screen.getByRole('button', { name: /Письмо в Службу качества/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Показать письмо/ })).toBeInTheDocument()
     expect(screen.queryByText(/Вопрос сотрудника/)).toBeNull()
   })
 
