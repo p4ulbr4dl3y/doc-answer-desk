@@ -37,7 +37,13 @@ from pydantic import BaseModel
 from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted, emit_typewriter
 from .checks import evidence_texts, make_judge_client, unsupported_numbers, verify_answer
 from .condense import condense_and_search
-from .junction import clarify_options, clarify_question, focus_documents, named_units
+from .junction import (
+    clarify_options,
+    clarify_question,
+    focus_documents,
+    is_definition_question,
+    named_units,
+)
 from .records import answer_attrs, trace_record
 from .repair import repair_citations, repair_followup_clarify
 from .settings import KuznitsaSettings
@@ -336,18 +342,21 @@ class KuznitsaAnswerer:
                 text = clarify_question(junction)
                 guard_tripped = "junction_guard"
 
-        # Budget spent and the employee's own words never picked the unit: an answer from
-        # one of several regulations is a guess; hand off instead of answering.
+        # Budget spent and the employee's own words never named a unit: every round asked for
+        # one and got none, so any answer is a guess - even when the condensed query already
+        # pinned one document (it took the unit from our own options). Hand off instead.
         if (
             decision == "answer"
             and clarify_exhausted
             and self._settings.junction_check
-            and clarify_options(
+            and not named_units(
                 own_words,
-                selection.hits,
-                prefixes=self._settings.junction_unit_prefixes,
-                exempt_markers=self._settings.junction_exempt_markers,
+                prefixes=(
+                    *self._settings.junction_unit_prefixes,
+                    *self._settings.focus_unit_prefixes,
+                ),
             )
+            and not is_definition_question(own_words)
         ):
             decision = "clarify"
 

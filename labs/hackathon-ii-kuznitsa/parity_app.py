@@ -168,6 +168,9 @@ def build_parity_app(
                     "max_hits": 24,
                     "max_context_chars": 32000,
                     "num_queries": 3,
+                    # Same verdict temperature as configs/pipeline/kuznitsa.yaml: the eval
+                    # measures the configuration that ships, not a noisier one.
+                    "temperature": 0.0,
                     "trace_dir": str(state_dir / "traces"),
                 },
             },
