@@ -105,6 +105,25 @@ def _validation_error(request: Request, exc: ValidationException) -> Response[di
     )
 
 
+def _undecodable_body(request: Request, exc: UnicodeDecodeError) -> Response[dict[str, object]]:
+    """A body that is not UTF-8 is the client's mistake, not the server's.
+
+    Litestar turns a malformed JSON document into a 400, but msgspec raises the bare
+    `UnicodeDecodeError` for bytes that are not UTF-8 (a cp1251 console, a Latin-1 client),
+    and that one reached the client as a 500.
+    """
+    return Response(
+        {
+            "error": {
+                "code": "ValidationError",
+                "message": "request body is not valid UTF-8",
+                "fields": [],
+            }
+        },
+        status_code=400,
+    )
+
+
 def _model_validation_error(
     request: Request, exc: ModelValidationError
 ) -> Response[dict[str, object]]:

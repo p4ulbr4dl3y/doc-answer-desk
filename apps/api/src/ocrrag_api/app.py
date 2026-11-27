@@ -104,6 +104,7 @@ from .routes.errors import (
     _source_gone,
     _ticket_already_resolved,
     _unauthorized,
+    _undecodable_body,
     _validation_error,
 )
 from .routes.health import readyz as readyz
@@ -248,6 +249,7 @@ def create_app(
                 ClientException: _client_error,
                 NotFoundException: _not_found,
                 ValidationException: _validation_error,
+                UnicodeDecodeError: _undecodable_body,
                 ModelValidationError: _model_validation_error,
                 SessionNotFound: _session_not_found,
                 DocumentNotFound: _document_not_found,

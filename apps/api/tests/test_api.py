@@ -954,6 +954,20 @@ def test_a_malformed_session_id_is_a_validation_error(tmp_path: Path) -> None:
     assert path.json()["error"]["code"] == "ValidationError"
 
 
+def test_a_body_that_is_not_utf8_is_a_validation_error(tmp_path: Path) -> None:
+    # A cp1251 console sends «При» as three single bytes; msgspec raises the bare
+    # UnicodeDecodeError for them, which used to reach the client as a 500.
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/ask",
+            content=b'{"query":"\xcf\xf0\xe8"}',
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ValidationError"
+
+
 def test_ask_can_be_filtered_by_document(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         _ingest_all(client)
