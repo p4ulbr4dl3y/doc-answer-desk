@@ -1,0 +1,70 @@
+# python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.pyright/
+dist/
+build/
+
+# node (apps/web is a Vite SPA, see ADR-0030)
+node_modules/
+apps/web/openapi.json
+
+# eval run output (снапшот-база и датасеты лежат в packages/eval/tests/data)
+.eval/
+
+# data / models (не коммитим)
+data/corpus/
+data/corpus-v2/
+data/doc2seek/
+data/models/
+models/
+data/sessions/
+data/uploads/
+data/cache/
+data/jobs/
+*.sqlite
+*.db
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/
+
+# secrets
+.env
+.env.*
+!.env.example
+tokens.txt
+backups/
+configs/pipeline/production.yaml
+
+# worktrees
+../ocrrag-s*/
+
+# playwright
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/e2e/screens.spec.ts-snapshots/
+# the picture stand's run output: PNGs for the comparator, WebP for a person, both artefacts
+apps/web/screens/
+apps/web/screens-webp/
+
+# design skills work dir (taste-skill inspector)
+.taste-skill/
+
+# sandbox workaround: the Playwright browser download is blocked in some environments, so a
+# local config points at an unpacked chromium. Never a project file.
+apps/web/playwright.sandbox.config.ts
+
+# Kaggle pilot artefacts (`labs/kaggle/run.sh` writes kernels, logs and outputs here)
+kaggle-out/
+data/corpora/
+
+# row-level probe: intermediate index, rebuild with row_probe.py --build
+docs/experiments/2026-11-13-reliability/runs/row-index.jsonl
+docs/experiments/2026-11-13-reliability/runs/nli-pairs.jsonl
+docs/experiments/2026-11-13-reliability/runs/nli-row-pairs.jsonl

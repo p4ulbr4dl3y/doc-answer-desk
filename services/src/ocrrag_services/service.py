@@ -1,0 +1,512 @@
+"""Use cases over one built pipeline: the only composition root above the core.
+
+The service loads a spec, resolves plugins through the registry (entry points, never
+imports), owns the lifecycle and returns data; apps own argparse, stdout, HTTP and
+sessions. The use cases live in `use_cases/`; this module keeps names, policy and lifecycle.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Self
+
+import anyio
+import yaml
+from ocrrag_core import (
+    Answer,
+    BBox,
+    ConfigError,
+    OcrEffort,
+    Pipeline,
+    ProgressSink,
+    Registry,
+    StoreFilter,
+    Turn,
+    load_spec,
+)
+from ocrrag_lib_layout import FileLayoutStore, LayoutStore
+from ocrrag_lib_storage import (
+    DEFAULT_PAGE_CACHE_ROOT,
+    DEFAULT_UPLOADS_ROOT,
+    BlobStorage,
+    PageCache,
+    PageCacheStore,
+)
+from pydantic import ValidationError
+
+from . import (
+    corpus_reads,
+    description,
+    document_reads,
+    ingest_reads,
+    page_writes,
+    search_reader,
+)
+from .blobs import default_blobs
+from .models import PageImage, ServiceModel, SourceBytes
+from .policy import (
+    DEFAULT_PAGE_MAX_SIDE,
+    DEFAULT_PAGE_SIZE,
+    DEFAULT_SEARCH_K,
+    MAX_CORPUS_QUERY_CHARS,
+    MAX_DOCUMENT_ATTR_CHARS,
+    MAX_DOCUMENT_ATTRS,
+    MAX_DOCUMENT_ORIGINS,
+    MAX_DOCUMENT_TITLE_CHARS,
+    MAX_FILTER_DOCUMENTS,
+    MAX_INGEST_ITEMS,
+    MAX_PAGE_MAX_SIDE,
+    MAX_PAGE_SIZE,
+    MAX_QUERY_CHARS,
+    MAX_READ_CHUNKS,
+    MAX_SEARCH_CANDIDATES,
+    MAX_SEARCH_K,
+    MIN_SEARCH_K,
+    ORIGIN_TOKENS,
+    PROVENANCE_ATTRS,
+    CorpusSort,
+)
+from .principal import Principal
+from .use_cases import ask as ask_use_case
+from .views import (
+    AttrFacet,
+    BlockView,
+    CellView,
+    DeleteReport,
+    DocumentChunk,
+    DocumentChunks,
+    DocumentFacets,
+    DocumentInfo,
+    DocumentNotFound,
+    DocumentPage,
+    DocumentPages,
+    DocumentReview,
+    IngestProgress,
+    IngestReport,
+    OriginFacet,
+    PageLayout,
+    PageReviewView,
+    PageView,
+    PipelineInfo,
+    RegionReport,
+    ReindexReport,
+    RereadPageReport,
+    RowView,
+    ScanReport,
+    ScanState,
+    SearchHit,
+    SearchResult,
+    SourceChange,
+    SourceGone,
+    SourceInfo,
+    SourcesView,
+    StagedUpload,
+    StageInfo,
+    TableView,
+    _box,
+    _box_tuple,
+)
+
+
+class PipelineService:
+    """One spec, one pipeline, one lifecycle. Close it or use it as a context manager."""
+
+    def __init__(
+        self,
+        pipeline: Pipeline,
+        *,
+        blobs: BlobStorage | None = None,
+        pages: PageCacheStore | None = None,
+        layouts: LayoutStore | None = None,
+    ) -> None:
+        self._pipeline = pipeline
+        self._blobs: BlobStorage = blobs or default_blobs(DEFAULT_UPLOADS_ROOT)
+        self._pages: PageCacheStore = (
+            pages if pages is not None else PageCache(DEFAULT_PAGE_CACHE_ROOT)
+        )
+        self._layouts: LayoutStore = layouts if layouts is not None else FileLayoutStore()
+
+    @classmethod
+    async def open(
+        cls,
+        spec_path: str | Path,
+        *,
+        registry: Registry | None = None,
+        uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
+        page_cache_root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
+        layouts_path: str | Path | None = None,
+        blobs: BlobStorage | None = None,
+        pages: PageCacheStore | None = None,
+        layouts: LayoutStore | None = None,
+    ) -> Self:
+        """Load the spec and build the pipeline; a registry is injectable for tests."""
+        path = await anyio.to_thread.run_sync(_expand, Path(spec_path))
+        try:
+            spec = await anyio.to_thread.run_sync(load_spec, path)
+        except (OSError, ValidationError, yaml.YAMLError) as exc:
+            raise ConfigError(f"cannot load pipeline spec {path}: {exc}") from exc
+        active = (
+            registry if registry is not None else await anyio.to_thread.run_sync(_load_registry)
+        )
+        pipeline = await Pipeline.build(spec, active)
+        return cls(
+            pipeline,
+            blobs=blobs if blobs is not None else default_blobs(uploads_root),
+            pages=pages if pages is not None else PageCache(page_cache_root),
+            layouts=(
+                layouts
+                if layouts is not None
+                else FileLayoutStore(Path(layouts_path) if layouts_path is not None else None)
+            ),
+        )
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
+
+    @property
+    def namespace(self) -> str:
+        return self._pipeline.namespace
+
+    @property
+    def pipeline_hash(self) -> str:
+        return self._pipeline.pipeline_hash
+
+    @property
+    def index_hash(self) -> str:
+        return self._pipeline.index_hash
+
+    def describe(self) -> PipelineInfo:
+        """Public identity of the pipeline; `description` reads it off the spec."""
+        return description.describe(self)
+
+    # Getting bytes in: each of these is one call into `ingest_reads`, whose docstrings say
+    # what the difference between the paths is. The facade states the surface, not the work.
+    async def ingest_paths(
+        self, principal: Principal, paths: Sequence[Path]
+    ) -> tuple[IngestReport, ...]:
+        return await ingest_reads.ingest_paths(self, principal, paths)
+
+    async def ingest_file(
+        self, principal: Principal, path: Path, *, progress: IngestProgress | None = None
+    ) -> IngestReport:
+        return await ingest_reads.ingest_file(self, principal, path, progress=progress)
+
+    async def stage_upload(self, principal: Principal, *, name: str, data: bytes) -> StagedUpload:
+        return await ingest_reads.stage_upload(self, principal, name=name, data=data)
+
+    async def ingest_upload(
+        self,
+        principal: Principal,
+        upload_id: str,
+        *,
+        title: str = "",
+        name: str = "",
+        progress: IngestProgress | None = None,
+    ) -> IngestReport:
+        return await ingest_reads.ingest_upload(
+            self, principal, upload_id, title=title, name=name, progress=progress
+        )
+
+    async def ingest_sources(
+        self, principal: Principal, uris: Sequence[str]
+    ) -> tuple[IngestReport, ...]:
+        return await ingest_reads.ingest_sources(self, principal, uris)
+
+    async def sources(self, principal: Principal) -> SourcesView:
+        return await ingest_reads.sources(self, principal)
+
+    async def ingest_source(
+        self,
+        principal: Principal,
+        uri: str,
+        *,
+        title: str = "",
+        progress: IngestProgress | None = None,
+    ) -> IngestReport:
+        return await ingest_reads.ingest_source(
+            self, principal, uri, title=title, progress=progress
+        )
+
+    async def ingest_corpus(self, principal: Principal) -> tuple[IngestReport, ...]:
+        return await ingest_reads.ingest_corpus(self, principal)
+
+    async def delete_document(self, principal: Principal, document_id: str) -> DeleteReport:
+        return await ingest_reads.delete_document(self, principal, document_id)
+
+    async def update_document_meta(
+        self,
+        principal: Principal,
+        document_id: str,
+        *,
+        title: str | None = None,
+        attrs: Mapping[str, str] | None = None,
+    ) -> DocumentInfo:
+        return await ingest_reads.update_document_meta(
+            self, principal, document_id, title=title, attrs=attrs
+        )
+
+    async def scan_sources(self, principal: Principal) -> ScanReport:
+        return await ingest_reads.scan_sources(self, principal)
+
+    async def document_page(
+        self,
+        principal: Principal,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        after: str | None = None,
+        q: str | None = None,
+        sort: CorpusSort = "id",
+        origins: Sequence[str] = (),
+        attrs: Sequence[tuple[str, str]] = (),
+    ) -> DocumentPage:
+        """One page of the corpus; the filters and the cursor are the caller's."""
+        return await corpus_reads.document_page(
+            self,
+            principal,
+            limit=limit,
+            after=after,
+            q=q,
+            sort=sort,
+            origins=origins,
+            attrs=attrs,
+        )
+
+    async def document_label(self, principal: Principal, document_id: str) -> str:
+        """How a person names one document, for a job card that must not ask twice."""
+        return await corpus_reads.document_label(self, principal, document_id)
+
+    # The pages of a document, and the ways a person changes them. Each of these is one
+    # call into `page_writes`, whose docstrings say what the operation means; repeating the
+    # meaning here would be a second copy of it, kept in step by hand.
+    async def document_review(self, principal: Principal, document_id: str) -> DocumentReview:
+        return await page_writes.document_review(self, principal, document_id)
+
+    async def page_layout(self, principal: Principal, document_id: str, index: int) -> PageLayout:
+        return await page_writes.page_layout(self, principal, document_id, index)
+
+    async def put_page_layout(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        page: PageView,
+        *,
+        expected_revision: int,
+    ) -> PageLayout:
+        return await page_writes.put_page_layout(
+            self, principal, document_id, index, page, expected_revision=expected_revision
+        )
+
+    async def reindex_document(self, principal: Principal, document_id: str) -> ReindexReport:
+        return await page_writes.reindex_document(self, principal, document_id)
+
+    async def delete_page_layout(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        *,
+        expected_revision: int,
+    ) -> PageLayout:
+        return await page_writes.delete_page_layout(
+            self, principal, document_id, index, expected_revision=expected_revision
+        )
+
+    async def recognize_region(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        box: BBox,
+    ) -> RegionReport:
+        return await page_writes.recognize_region(self, principal, document_id, index, box)
+
+    async def reread_page(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        effort: OcrEffort = "auto",
+    ) -> RereadPageReport:
+        return await page_writes.reread_page(self, principal, document_id, index, effort)
+
+    async def reread_document(
+        self,
+        principal: Principal,
+        document_id: str,
+        *,
+        progress: IngestProgress | None = None,
+        effort: OcrEffort = "auto",
+    ) -> IngestReport:
+        return await page_writes.reread_document(
+            self, principal, document_id, progress=progress, effort=effort
+        )
+
+    async def page_image(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        *,
+        max_side: int = DEFAULT_PAGE_MAX_SIDE,
+    ) -> PageImage:
+        return await page_writes.page_image(self, principal, document_id, index, max_side=max_side)
+
+    document_chunks = document_reads.document_chunks
+    document_find = document_reads.document_find
+    document_pages = document_reads.document_pages
+    document_raw = document_reads.document_raw
+
+    async def document_rows(
+        self, principal: Principal, ids: Sequence[str]
+    ) -> tuple[DocumentInfo, ...]:
+        """Exactly these documents, on one read: a list that knows its ids asks once."""
+        return await corpus_reads.document_rows(self, principal, ids)
+
+    async def search(
+        self,
+        principal: Principal,
+        query: str,
+        *,
+        k: int = DEFAULT_SEARCH_K,
+        candidates: int | None = None,
+        max_per_document: int | None = None,
+        flt: StoreFilter | None = None,
+    ) -> tuple[SearchHit, ...]:
+        """Ranked rows; `search_result` adds the count behind them."""
+        return await search_reader.search(
+            self,
+            principal,
+            query,
+            k=k,
+            candidates=candidates,
+            max_per_document=max_per_document,
+            flt=flt,
+        )
+
+    async def search_result(
+        self,
+        principal: Principal,
+        query: str,
+        *,
+        k: int = DEFAULT_SEARCH_K,
+        candidates: int | None = None,
+        max_per_document: int | None = None,
+        flt: StoreFilter | None = None,
+    ) -> SearchResult:
+        """The window and how many distinct places it was cut from."""
+        return await search_reader.search_result(
+            self,
+            principal,
+            query,
+            k=k,
+            candidates=candidates,
+            max_per_document=max_per_document,
+            flt=flt,
+        )
+
+    async def ask(
+        self,
+        principal: Principal,
+        query: str,
+        *,
+        k: int | None = None,
+        candidates: int | None = None,
+        max_per_document: int | None = None,
+        flt: StoreFilter | None = None,
+        history: Sequence[Turn] = (),
+        escalate: bool = False,
+        progress: ProgressSink | None = None,
+    ) -> Answer:
+        return await ask_use_case.ask(
+            self,
+            principal,
+            query,
+            k=k,
+            candidates=candidates,
+            max_per_document=max_per_document,
+            flt=flt,
+            history=history,
+            escalate=escalate,
+            progress=progress,
+        )
+
+    async def aclose(self) -> None:
+        await self._pipeline.aclose()
+
+
+def _expand(path: Path) -> Path:
+    return path.expanduser()
+
+
+def _load_registry() -> Registry:
+    registry = Registry()
+    registry.load()
+    return registry
+
+
+__all__ = [
+    "DEFAULT_PAGE_MAX_SIDE",
+    "DEFAULT_PAGE_SIZE",
+    "DEFAULT_SEARCH_K",
+    "MAX_CORPUS_QUERY_CHARS",
+    "MAX_DOCUMENT_ATTRS",
+    "MAX_DOCUMENT_ATTR_CHARS",
+    "MAX_DOCUMENT_ORIGINS",
+    "MAX_DOCUMENT_TITLE_CHARS",
+    "MAX_FILTER_DOCUMENTS",
+    "MAX_INGEST_ITEMS",
+    "MAX_PAGE_MAX_SIDE",
+    "MAX_PAGE_SIZE",
+    "MAX_QUERY_CHARS",
+    "MAX_READ_CHUNKS",
+    "MAX_SEARCH_CANDIDATES",
+    "MAX_SEARCH_K",
+    "MIN_SEARCH_K",
+    "ORIGIN_TOKENS",
+    "PROVENANCE_ATTRS",
+    "AttrFacet",
+    "BlockView",
+    "CellView",
+    "CorpusSort",
+    "DeleteReport",
+    "DocumentChunk",
+    "DocumentChunks",
+    "DocumentFacets",
+    "DocumentInfo",
+    "DocumentNotFound",
+    "DocumentPage",
+    "DocumentPages",
+    "DocumentReview",
+    "IngestReport",
+    "OriginFacet",
+    "PageImage",
+    "PageLayout",
+    "PageReviewView",
+    "PageView",
+    "PipelineInfo",
+    "PipelineService",
+    "RegionReport",
+    "ReindexReport",
+    "RereadPageReport",
+    "RowView",
+    "ScanReport",
+    "ScanState",
+    "SearchHit",
+    "SearchResult",
+    "ServiceModel",
+    "SourceBytes",
+    "SourceChange",
+    "SourceGone",
+    "SourceInfo",
+    "SourcesView",
+    "StageInfo",
+    "StagedUpload",
+    "TableView",
+    "_box",
+    "_box_tuple",
+]

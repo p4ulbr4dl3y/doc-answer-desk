@@ -1,0 +1,166 @@
+# ocrrag multi-node stack: Postgres + pgvector, two or more api replicas, web edge.
+#
+#   cp .env.example .env          # set distinct DB role passwords, all backends must be pg
+#   openssl rand -hex 32 > tokens.txt   # the SAME file everywhere, mounted read-only
+#   cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+#   docker compose -f compose.multi.yaml up -d db
+#   # then source .env and run scripts/db_roles.sql inside db; see docs/multi-node.md
+#   docker compose -f compose.multi.yaml up -d --build
+#
+# Replicas are stateless: sessions, keys/audit, uploads (blobs) and the ingest job queue
+# live in Postgres (OCRAG_*_BACKEND=pg / OCRAG_BLOBS=pg). The api replicas publish no
+# ports — the web edge is the only door. Forwarded client headers are trusted only from
+# OCRAG_TRUSTED_PROXIES (set it to the actual edge networks for your deployment). Scale in place:
+#   docker compose -f compose.multi.yaml up -d --scale api=3
+# For several physical machines, run the same pieces against one external Postgres (any
+# DSN via the *_DSN vars); see docs/multi-node.md. Mixed backends across replicas are a
+# footgun: every replica must agree on OCRAG_*_BACKEND / OCRAG_BLOBS — there is no
+# failover between "this node reads the file journal" and "that node reads Postgres".
+
+name: ocrrag-multi
+
+services:
+  db:
+    image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+    user: postgres
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ocrrag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ocrrag}
+      POSTGRES_DB: ${POSTGRES_DB:-ocrrag}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  api:
+    build: .
+    image: ocrrag-api:latest
+    user: ocrrag
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      OCRAG_AUTH: ${OCRAG_AUTH:-token}
+      OCRAG_AUTH_TOKENS_FILE: /run/tokens.txt
+      OCRAG_AUTH_SCOPES: ${OCRAG_AUTH_SCOPES:-}
+      OCRAG_ALLOW_INSECURE_DB_PASSWORD: ${OCRAG_ALLOW_INSECURE_DB_PASSWORD:-}
+      OCRAG_KEYS_FILE: ${OCRAG_KEYS_FILE:-/app/data/keys.json}
+      OCRAG_LAYOUTS_FILE: ${OCRAG_LAYOUTS_FILE:-}
+      OCRAG_UPLOADS_ROOT: ${OCRAG_UPLOADS_ROOT:-data/uploads}
+      OCRAG_RATE_LIMIT_ASK: ${OCRAG_RATE_LIMIT_ASK:-30}
+      OCRAG_RATE_LIMIT_INGEST: ${OCRAG_RATE_LIMIT_INGEST:-10}
+      OCRAG_RATE_LIMIT_READ: ${OCRAG_RATE_LIMIT_READ:-300}
+      OCRAG_RATE_LIMIT_ADMIN: ${OCRAG_RATE_LIMIT_ADMIN:-20}
+      OCRAG_RATE_LIMIT_AUTH: ${OCRAG_RATE_LIMIT_AUTH:-10}
+      OCRAG_RATE_LIMIT_MAX_BUCKETS: ${OCRAG_RATE_LIMIT_MAX_BUCKETS:-4096}
+      OCRAG_TRUSTED_PROXIES: ${OCRAG_TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      # Each state domain authenticates as a distinct role/schema. Bootstrap them once
+      # with scripts/db_roles.sql before starting the replicas.
+      OCRAG_KEYS_MAX_TTL_DAYS: ${OCRAG_KEYS_MAX_TTL_DAYS:-365}
+      OCRAG_SESSIONS_BACKEND: ${OCRAG_SESSIONS_BACKEND:-pg}
+      OCRAG_SESSIONS_DSN: ${OCRAG_SESSIONS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_KEYS_BACKEND: ${OCRAG_KEYS_BACKEND:-pg}
+      OCRAG_KEYS_DSN: ${OCRAG_KEYS_DSN:-postgresql://ocrrag_keys:${OCRAG_KEYS_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_KEYS_IMPORT: ${OCRAG_KEYS_IMPORT:-}
+      OCRAG_BLOBS: ${OCRAG_BLOBS:-pg}
+      OCRAG_BLOBS_DSN: ${OCRAG_BLOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
+      OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      # Replicas never parse: the `worker` container below owns the shared queue.
+      OCRAG_PARSE_WORKER: ${OCRAG_PARSE_WORKER:-on}
+      OCRAG_MAX_CONCURRENT_UPLOADS: ${OCRAG_MAX_CONCURRENT_UPLOADS:-4}
+      OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      # One-shot migrations (keys.json, file job journal): point at a mounted path,
+      # restart once, then unset. Idempotent; safe to re-run.
+      # OCRAG_KEYS_IMPORT: /app/data/keys.json
+      # OCRAG_JOBS_IMPORT: /app/data/jobs
+    # No host ports: only the web edge answers. Sessions/queue/blobs are in Postgres,
+    # so any replica can serve any request.
+    volumes:
+      - ./tokens.txt:/run/tokens.txt:ro
+      - ./configs/pipeline/production.yaml:/app/configs/pipeline/production.yaml:ro
+      # B3a alternative: a shared POSIX mount (NFS/CSI) visible to every node, then
+      # OCRAG_BLOBS=fs + OCRAG_UPLOADS_ROOT=/data/uploads on ALL of them — one mode, or
+      # documents vanish depending on which replica answered.
+      # - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # Parse worker (F-11, ADR-0074 §6): same image, no ports, capped like the
+  # single-node worker above. Replicas admit; this container parses.
+  worker:
+    build: .
+    image: ocrrag-api:latest
+    command: ["ocrrag-worker", "--spec", "/app/configs/pipeline/production.yaml"]
+    environment:
+      OCRAG_UPLOADS_ROOT: ${OCRAG_UPLOADS_ROOT:-data/uploads}
+      OCRAG_BLOBS: ${OCRAG_BLOBS:-pg}
+      OCRAG_BLOBS_DSN: ${OCRAG_BLOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
+      OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      PYTHONDONTWRITEBYTECODE: "1"
+      TMPDIR: /tmp
+    volumes:
+      - ./configs/pipeline/production.yaml:/app/configs/pipeline/production.yaml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 2g
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  web:
+    build: ./apps/web
+    image: ocrrag-web:latest
+    # Root stays: the edge binds :80 and workers already run as `nobody`
+    # (no `user` directive in nginx.conf); writable paths are tmpfs below.
+    user: root
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      # Start after the replicas exist; per-request DNS resolves whichever is up.
+      - api
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  pgdata:
+  # uploads:   # B3a only: shared uploads volume for OCRAG_BLOBS=fs

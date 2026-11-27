@@ -1,0 +1,99 @@
+# Searcher trace collection inside one Colab T4.
+#
+# This is a template, not a spec: labs/searcher_spec.py substitutes the provider key,
+# the session, the DSN and the trace path. The key never enters the repository.
+#
+# The agent is `mode: search`: its only decisions are `search_documents` and
+# `finish_search`. The plain stage exists only because the pipeline needs a primary
+# that names the deep escalation; a collector that starts from recorded refusals does
+# not call it.
+version: "2"
+corpus: __CORPUS__
+corpus_version: __CORPUS_VERSION__
+
+options:
+  budget: {deadline_s: 7200, stage_deadline_s: 7200, escalation_s: 1800}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense}
+  rerank: {top_n: 40}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - port: embedder
+    plugin: giga
+    config: {base_url: "http://127.0.0.1:8098", dim: 1024}
+  - port: store
+    plugin: pgvector
+    # The DSN is part of the index identity. Exactly the serving value; a different
+    # spelling derives a different namespace and every query returns an empty window.
+    config:
+      dsn: "__DSN__"
+      dim: 1024
+      table: __NS_TABLE__
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:8090"
+      model: ru-reranker-edge-150m
+      batch: 4
+      timeout_s: 900
+  - port: answerer
+    plugin: plain
+    escalate_to: deep
+    config:
+      # Never called by the collector: the rows already contain the plain refusal.
+      base_url: "http://127.0.0.1:9"
+      model: "unused"
+      api_key: "unused"
+      max_tokens: 400
+      max_hits: 8
+      max_hit_chars: 3200
+      max_context_chars: 12000
+      max_history_tokens: 1500
+  - port: answerer
+    id: deep
+    plugin: agent
+    config:
+      base_url: "__DEEP_BASE_URL__"
+      model: "__DEEP_MODEL__"
+      api_key: "__DEEP_KEY__"
+      headers:
+        User-Agent: "opencode/2.1.4"
+        x-opencode-session: "__DEEP_SESSION__"
+      extra_body: {reasoning_effort: __DEEP_EFFORT__}
+      # Searcher, not answerer: the target is a tool call, never text.
+      mode: search
+      max_steps: 4
+      max_tool_calls: 6
+      max_tool_calls_per_step: 2
+      max_stalled_steps: 2
+      # Six hits is the deployed tool result budget: 16000 chars / 6 = ~2580 per hit.
+      search_k: 6
+      search_candidates: 40
+      max_queries: 3
+      # Two, like the deployed deep pass: the source chunk of a fact-in-window row is
+      # ordered first by the collector, so the fact is visible without re-showing the
+      # whole plain window.
+      max_initial_hits: 2
+      max_initial_chars: 4000
+      max_hit_chars: 2400
+      max_tool_result_chars: 16000
+      max_history_tokens: 1500
+      context_window: 32768
+      reserve_tokens: 2048
+      max_tokens: 1024
+      temperature: 0.0
+      # A teacher constraint, not a policy one: low-effort deepseek needs room for the
+      # plan; the served LFM3 runs the learned 2-step policy in seconds.
+      turn_budget_s: 300
+      final_reserve_s: 15
+      timeout_s: 180
+      repair_truncated: false
+      trace_path: "__TRACE_PATH__"

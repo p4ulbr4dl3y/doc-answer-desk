@@ -1,0 +1,297 @@
+{
+  "experiment": "golden-v1",
+  "date": "2026-10-30",
+  "commit": "a92d254",
+  "corpus": {
+    "dir": "~/work/corpus/distill-ocr/subset30",
+    "version": "uocr2-q4km-ru-20261028",
+    "documents": 30,
+    "pages": 708,
+    "chunks": 518,
+    "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_5280a270"
+  },
+  "dataset": {
+    "file": "data/golden/distill-subset30-v1.jsonl",
+    "labels": "data/golden/distill-subset30-v1.labels.json",
+    "status": "llm-draft (silver)",
+    "rows": 250,
+    "answerable": 200,
+    "refusals": 50,
+    "types": {
+      "fact": 89,
+      "multi_hop": 34,
+      "numeric": 42,
+      "short": 11,
+      "table": 24
+    },
+    "quotes": {
+      "1": 107,
+      "2": 93
+    },
+    "two_quote_share": 0.465,
+    "documents": 30,
+    "split": {
+      "dev": {
+        "rows": 156,
+        "answerable": 126,
+        "refusals": 30,
+        "two_quote": 65,
+        "hard": 4,
+        "documents": 23,
+        "pages": 65
+      },
+      "heldout": {
+        "rows": 94,
+        "answerable": 74,
+        "refusals": 20,
+        "two_quote": 28,
+        "hard": 3,
+        "documents": 23,
+        "pages": 83
+      }
+    }
+  },
+  "draft": {
+    "packets": 30,
+    "target_blocks": 295,
+    "drafters": 7,
+    "rows_written": 382,
+    "first_pass": {
+      "rows_checked": 322,
+      "accepted": 312,
+      "rejected": 10,
+      "rejects": [
+        {
+          "file": "part-b.jsonl",
+          "line": 7,
+          "id": "tmp-07-2",
+          "problems": [
+            "query copies a long run of the quote"
+          ]
+        },
+        {
+          "file": "part-c.jsonl",
+          "line": 14,
+          "id": "tmp-12-4",
+          "problems": [
+            "quote not found in 'finance__rosstat-gov-ru__sved-1-70408cbc' page 1"
+          ]
+        },
+        {
+          "file": "part-c.jsonl",
+          "line": 25,
+          "id": "tmp-14-1",
+          "problems": [
+            "quote repeats v0"
+          ]
+        },
+        {
+          "file": "part-d.jsonl",
+          "line": 45,
+          "id": "tmp-20-5",
+          "problems": [
+            "quote repeats v0"
+          ]
+        },
+        {
+          "file": "part-e.jsonl",
+          "line": 1,
+          "id": "tmp-21-1",
+          "problems": [
+            "duplicate quote of tmp-20-1"
+          ]
+        },
+        {
+          "file": "part-e.jsonl",
+          "line": 2,
+          "id": "tmp-21-2",
+          "problems": [
+            "duplicate quote of tmp-20-2"
+          ]
+        },
+        {
+          "file": "part-e.jsonl",
+          "line": 3,
+          "id": "tmp-21-3",
+          "problems": [
+            "duplicate quote of tmp-20-3"
+          ]
+        },
+        {
+          "file": "part-e.jsonl",
+          "line": 4,
+          "id": "tmp-21-4",
+          "problems": [
+            "duplicate quote of tmp-20-4"
+          ]
+        },
+        {
+          "file": "part-e.jsonl",
+          "line": 5,
+          "id": "tmp-21-5",
+          "problems": [
+            "duplicate quote of tmp-20-6"
+          ]
+        },
+        {
+          "file": "part-e.jsonl",
+          "line": 6,
+          "id": "tmp-21-6",
+          "problems": [
+            "duplicate quote of tmp-20-7"
+          ]
+        }
+      ]
+    },
+    "repaired": 6,
+    "dropped": 5,
+    "relabelled_short_to_fact": 24,
+    "rows_accepted": 377,
+    "documents_covered": 30,
+    "answerable": 322,
+    "refusals": 55,
+    "two_quote": 95,
+    "two_quote_share": 0.295
+  },
+  "selection": {
+    "quotas": {
+      "fact": 80,
+      "numeric": 40,
+      "table": 24,
+      "multi_hop": 30,
+      "short": 26
+    },
+    "quotas_actual": {
+      "fact": 89,
+      "multi_hop": 34,
+      "numeric": 42,
+      "short": 11,
+      "table": 24
+    },
+    "shortfall": {
+      "short": "26 planned, 11 available: drafters used `short` for 'short answer', and the label was corrected on 24 rows (query longer than 5 words -> fact). The 15 freed slots went to two-quote rows, not to rewording for the quota."
+    },
+    "dropped_unresolved": 0,
+    "dropped_ambiguous": {
+      "rule": "gold resolves into more than 4 chunks: the metric would score 'find any copy of this line'",
+      "rows": 6,
+      "ids": [
+        "tmp-02-1",
+        "tmp-02-2",
+        "tmp-02-3",
+        "tmp-02-6",
+        "tmp-04-1",
+        "tmp-g-3"
+      ],
+      "gold_chunks": [
+        10,
+        15,
+        9,
+        9,
+        21,
+        16
+      ]
+    },
+    "document_coverage": "one document (doc-29, the sport law) had only single-quote rows and lost the type tie-break entirely; one slot was returned by dropping a row from the most over-represented document of the same type, so all 30 documents stay in the set",
+    "hard_minimum": "not padded: the whole draft contains 7 rows outside dense top-40, and no quota was swapped to buy more"
+  },
+  "refusals": {
+    "rows": 50,
+    "absent_topic_word_buckets": {
+      "0": 4,
+      "1": 12,
+      "2": 11,
+      "3": 16,
+      "4": 5,
+      "5": 4,
+      "6": 3
+    },
+    "zero_overlap_rows": 4,
+    "reviewed_by_hand": 16,
+    "replaced": 0,
+    "dense_top1_score": {
+      "answerable_p25_score": 0.33760710582775566,
+      "median_answerable_score": 0.41245891507625215,
+      "median_refusal_score": 0.3043270383173561,
+      "above_answerable_p25": [
+        "tmp-r-07",
+        "tmp-r-08",
+        "tmp-r-10",
+        "tmp-r-11",
+        "tmp-r-14",
+        "tmp-r-16",
+        "tmp-r-23",
+        "tmp-r-29",
+        "tmp-r-30",
+        "tmp-r-31",
+        "tmp-r-32",
+        "tmp-r-33",
+        "tmp-r-34",
+        "tmp-r-36",
+        "tmp-r-40",
+        "tmp-r-41",
+        "tmp-r-49",
+        "tmp-r-51",
+        "tmp-r-55"
+      ]
+    }
+  },
+  "hard_slice": {
+    "definition": "gold chunk outside dense top-40 (k=40, overlap 120, giga 1024)",
+    "rows": 7,
+    "share": 0.035,
+    "ids": [
+      "gs1-013",
+      "gs1-072",
+      "gs1-076",
+      "gs1-087",
+      "gs1-128",
+      "gs1-138",
+      "gs1-241"
+    ],
+    "dense_rank_of_hard": [
+      43,
+      44,
+      47,
+      57,
+      62,
+      69
+    ],
+    "dense_rank_missing": 1,
+    "lexical_only": 4,
+    "dense_buckets": {
+      "1-5": 279,
+      "11-40": 24,
+      "6-10": 12,
+      "41+": 6,
+      "none": 1
+    },
+    "paraphrase_probe": {
+      "why": "does paraphrasing move a gold chunk out of dense top-40?",
+      "rows": 24,
+      "became_hard": 0,
+      "buckets": {
+        "<=5": 23,
+        "<=10": 1,
+        "<=40": 0,
+        "41+": 0,
+        "none": 0
+      }
+    }
+  },
+  "method": {
+    "packets": "labs/golden_packets.py (target blocks spread over pages and types, v0 blocks excluded)",
+    "check": "labs/golden_check.py (verbatim quote in one block, answer substring, duplicates, v0 overlap)",
+    "rank": "labs/golden_rank.py (dense top-100, lexical top-40 (ts_rank_cd then), labels hard / lexical_only)",
+    "probe": "labs/golden_probe.py (same evidence, paraphrased query)",
+    "finalize": "labs/golden_finalize.py (200 answerable + 50 refusals, page-disjoint split)",
+    "seed": 20261030
+  },
+  "limits": [
+    "silver: questions and answers written by LLM, machine-checked, not human-reviewed",
+    "hard slice is 3.5% because drafted questions are retrieved at rank 1; paraphrase does not change that",
+    "quotes that resolve into 5-21 chunks are dropped, the rest keep 1-4 by overlap",
+    "refusal absence is checked by topic words and by reading, not proven",
+    "the draft JSONL parts lived in /tmp and are not committed; only the final set and labels are reproducible from the repo"
+  ]
+}

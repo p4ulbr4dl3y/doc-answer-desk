@@ -1,0 +1,26 @@
+# Retrieval-v2 experiment: dense first stage only
+#
+# The same pipeline the golden sets were measured with, but pointed at the rented Colab stand
+# (`rag-stack` preset) instead of local llama.cpp: the embedder and the reranker live on the
+# VM and reach this machine through the IPv6 side of the SSH tunnel, while the store stays
+# local. The gateway binds loopback on the VM, so `[::1]` here is the direct backend port.
+#
+#   EMB=http://[::1]:8098   dim 1024, mean pooling, 4096 token slot
+#   RRK=http://[::1]:8090   CLS logit (`--reranking --pooling rank`), batch 8
+#
+# `rerank.top_n` is 40, not the production 8: the eval scores recall@40, and a reranker that
+# returns 8 hits would make that metric undefined instead of comparable.
+version: "2"
+corpus: ocrrag-plain-corpus-v2
+corpus_version: uocr2-q4km-ru-v2-20261106
+options:
+  budget: {deadline_s: 7200, stage_deadline_s: 3600}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense, rrf_k: 60}
+  rerank: {top_n: 8}
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: "", chars_per_token: 4.0}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://[::1]:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: rv2_chunks, hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}

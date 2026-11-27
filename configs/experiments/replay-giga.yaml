@@ -1,0 +1,26 @@
+# Eval on the recorded OCR corpus: no GPU and no source PDFs, but a live Giga server and
+# Postgres with pgvector. Overrides: --corpus, --tokenizer, --limit.
+#
+#   llama-server -m giga-embeddings-480m-0826-q8_0.gguf --embeddings --pooling mean \
+#     -c 8192 -np 1 -b 8192 -ub 8192 --port 8098
+version: "2"
+corpus: distill-ocr
+corpus_version: uocr2-q4km-ru-20261028
+options:
+  # CPU inference: one 25-page document can take longer than the 300 s default stage budget.
+  budget: {deadline_s: 3600, stage_deadline_s: 3600}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense, rrf_k: 60}
+  rerank: {top_n: 8}
+stages:
+  # The recorded corpus has one truncated page: `require_stop: false` keeps a corpus-wide run
+  # from aborting on it. Malformed pages are rebuilt by the tolerant parser and counted in
+  # `dropped_blocks`; `skip_broken` only covers a page with no readable block left at all.
+  # Add `--strict-parse` to measure the pre-tolerance behaviour (its own namespace).
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  # tokenizer_path is machine-local, hence empty here; pass --tokenizer to measure exact tokens.
+  - {port: chunker, plugin: layout, config: {tokenizer_path: "", chars_per_token: 4.0}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  # A table holds one embedding space: the dim is part of the schema, so eval gets its own.
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks, hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}

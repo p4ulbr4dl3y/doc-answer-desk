@@ -1,0 +1,128 @@
+{"id": "rv2-337", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.18181818181818182, "exact_match": 0.0}}
+{"id": "rv2-338", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-339", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.07142857142857144, "exact_match": 0.0}}
+{"id": "rv2-340", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-341", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-342", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.23529411764705882, "exact_match": 0.0}}
+{"id": "rv2-343", "type": "table", "split": "heldout", "values": {"citation_precision": 0.25, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.14285714285714288, "exact_match": 0.0}}
+{"id": "rv2-344", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.4444444444444445, "exact_match": 0.0}}
+{"id": "rv2-345", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.33333333333333337, "exact_match": 0.0}}
+{"id": "rv2-346", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-347", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-348", "type": "table", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-349", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.35294117647058826, "exact_match": 0.0}}
+{"id": "rv2-350", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-351", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.25, "exact_match": 0.0}}
+{"id": "rv2-352", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-353", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-354", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.058823529411764705, "exact_match": 0.0}}
+{"id": "rv2-355", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-356", "type": "table", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.13793103448275862, "exact_match": 0.0}}
+{"id": "rv2-357", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-358", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.15384615384615385, "exact_match": 0.0}}
+{"id": "rv2-359", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-360", "type": "table", "split": "heldout", "values": {"citation_precision": 0.3333333333333333, "citation_recall": 0.5, "refusal_correct": 1.0, "token_f1": 0.2666666666666667, "exact_match": 0.0}}
+{"id": "rv2-361", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-362", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-363", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-364", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-365", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.19999999999999998, "exact_match": 0.0}}
+{"id": "rv2-366", "type": "table", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-367", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-368", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.2857142857142857, "exact_match": 0.0}}
+{"id": "rv2-369", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.7647058823529411, "exact_match": 0.0}}
+{"id": "rv2-370", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-371", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.3636363636363636, "exact_match": 0.0}}
+{"id": "rv2-372", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.7586206896551725, "exact_match": 0.0}}
+{"id": "rv2-373", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-374", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.16666666666666669, "exact_match": 0.0}}
+{"id": "rv2-375", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.15384615384615383, "exact_match": 0.0}}
+{"id": "rv2-376", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.046511627906976744, "exact_match": 0.0}}
+{"id": "rv2-377", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.5428571428571429, "exact_match": 0.0}}
+{"id": "rv2-378", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.3870967741935484, "exact_match": 0.0}}
+{"id": "rv2-379", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 0.5, "refusal_correct": 1.0, "token_f1": 0.7894736842105263, "exact_match": 0.0}}
+{"id": "rv2-380", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-381", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.9, "exact_match": 0.0}}
+{"id": "rv2-382", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.9600000000000001, "exact_match": 0.0}}
+{"id": "rv2-383", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.8571428571428571, "exact_match": 0.0}}
+{"id": "rv2-384", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.6181818181818182, "exact_match": 0.0}}
+{"id": "rv2-385", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-386", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.24096385542168675, "exact_match": 0.0}}
+{"id": "rv2-387", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 0.5, "refusal_correct": 1.0, "token_f1": 0.7796610169491526, "exact_match": 0.0}}
+{"id": "rv2-388", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-389", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.8780487804878048, "exact_match": 0.0}}
+{"id": "rv2-390", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-391", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-392", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-393", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-394", "type": "table", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-395", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-396", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-397", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-398", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-399", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-400", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-401", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-402", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-403", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-404", "type": "table", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-405", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-406", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-407", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-408", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-409", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-410", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-411", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.25, "exact_match": 0.0}}
+{"id": "rv2-412", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 0.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-413", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.5, "exact_match": 0.0}}
+{"id": "rv2-414", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.6153846153846153, "exact_match": 0.0}}
+{"id": "rv2-415", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.25, "exact_match": 0.0}}
+{"id": "rv2-416", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.33333333333333337, "exact_match": 0.0}}
+{"id": "rv2-417", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.6, "exact_match": 0.0}}
+{"id": "rv2-418", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 0.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-419", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.2857142857142857, "exact_match": 0.0}}
+{"id": "rv2-420", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.2666666666666667, "exact_match": 0.0}}
+{"id": "rv2-421", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-422", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.125, "exact_match": 0.0}}
+{"id": "rv2-423", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 0.5, "refusal_correct": 1.0, "token_f1": 0.4, "exact_match": 0.0}}
+{"id": "rv2-424", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-425", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-426", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.608695652173913, "exact_match": 0.0}}
+{"id": "rv2-427", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.5555555555555556, "exact_match": 0.0}}
+{"id": "rv2-428", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.25, "exact_match": 0.0}}
+{"id": "rv2-429", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-430", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.5333333333333333, "exact_match": 0.0}}
+{"id": "rv2-431", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.27272727272727276, "exact_match": 0.0}}
+{"id": "rv2-432", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-433", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.11764705882352941, "exact_match": 0.0}}
+{"id": "rv2-434", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.13333333333333336, "exact_match": 0.0}}
+{"id": "rv2-435", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.5217391304347826, "exact_match": 0.0}}
+{"id": "rv2-436", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.19047619047619044, "exact_match": 0.0}}
+{"id": "rv2-437", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.9032258064516129, "exact_match": 0.0}}
+{"id": "rv2-438", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.28, "exact_match": 0.0}}
+{"id": "rv2-439", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-440", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.2222222222222222, "exact_match": 0.0}}
+{"id": "rv2-441", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.09523809523809523, "exact_match": 0.0}}
+{"id": "rv2-442", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.25, "exact_match": 0.0}}
+{"id": "rv2-443", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.3636363636363636, "exact_match": 0.0}}
+{"id": "rv2-444", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.4, "exact_match": 0.0}}
+{"id": "rv2-445", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.6896551724137931, "exact_match": 0.0}}
+{"id": "rv2-446", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0909090909090909, "exact_match": 0.0}}
+{"id": "rv2-447", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.4444444444444445, "exact_match": 0.0}}
+{"id": "rv2-448", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.2666666666666667, "exact_match": 0.0}}
+{"id": "rv2-449", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-450", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.3, "exact_match": 0.0}}
+{"id": "rv2-451", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 0.5, "refusal_correct": 1.0, "token_f1": 0.5454545454545454, "exact_match": 0.0}}
+{"id": "rv2-452", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-453", "type": "fact", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.196078431372549, "exact_match": 0.0}}
+{"id": "rv2-454", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.33333333333333337, "exact_match": 0.0}}
+{"id": "rv2-455", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.5185185185185186, "exact_match": 0.0}}
+{"id": "rv2-456", "type": "fact", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 0.5, "refusal_correct": 1.0, "token_f1": 0.5882352941176471, "exact_match": 0.0}}
+{"id": "rv2-457", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-458", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-459", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.6046511627906977, "exact_match": 0.0}}
+{"id": "rv2-460", "type": "table", "split": "heldout", "values": {"citation_precision": 0.5, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.047619047619047616, "exact_match": 0.0}}
+{"id": "rv2-461", "type": "table", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "rv2-462", "type": "fact", "split": "heldout", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.9230769230769231, "exact_match": 0.0}}
+{"id": "rv2-463", "type": "table", "split": "heldout", "values": {"citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.23529411764705882, "exact_match": 0.0}}
+{"id": "rv2-464", "type": "table", "split": "heldout", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.10526315789473684, "exact_match": 0.0}}

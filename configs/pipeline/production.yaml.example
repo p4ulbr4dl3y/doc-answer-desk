@@ -1,0 +1,116 @@
+# Production pipeline spec for the docker-compose stack (ADR-0073).
+# Copy to `configs/pipeline/production.yaml` (it is gitignored) and adjust, or the
+# container will refuse to start:
+#   cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+#
+# Hosts default to the service names of the optional `models` compose profile. If the
+# models live on a GPU host instead, replace `http://embed:8098` etc. with that host —
+# the spec is data, the pipeline is unchanged (ADR-0056).
+#
+# The store DSN is supplied separately as OCRAG_STORE_DSN in .env and is intentionally
+# not stored in this pipeline spec. Keep embedder model and dim untouched: changing them
+# changes the namespace and forces a full reindex (ADR-0020, docs/ARCHITECTURE.md).
+# The four model `api_key` values below are literal: set the same generated secret in
+# OCRAG_MODELS_API_KEY in .env; this spec does not interpolate environment variables.
+version: "2"
+corpus: docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  # hybrid retrieval (BM25 + Giga dense, RRF) won every retrieval eval: dev R@10
+  # 0.916 vs 0.760 dense. rerank top_n=15 is the measured sweet spot (R@10 0.923,
+  # ~1s); 40 is slower and worse. See docs/experiments/2026-11-09-*.md.
+  retrieve: {k: 40, mode: hybrid, rrf_k: 60}
+  rerank: {top_n: 15}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - {port: connector, plugin: files, config: {root: data/corpus}}
+  - port: ocr
+    plugin: hybrid
+    config:
+      # Production Hybrid OCR router: digital PDF extraction -> fast OCR -> VLM on tables/complex
+      digital_extraction: true
+      min_digital_chars: 50
+      vlm_for_tables: true
+      fast_engine_name: paddle
+      vlm_engine_name: unlimited
+      api_key: "replace-this-with-a-random-key"
+      vlm_settings:
+        base_url: "http://ocr:8099"
+        dpi: 200
+        max_side: 2600
+        no_repeat_ngram_size: 24
+        no_repeat_ngram_window: 1024
+  # `max_tokens` in `chunk: {max_tokens: 800}` is a contract with the embedder, so the
+  # budget is counted by the embedder's own vocabulary, not by a char ratio. Measured on
+  # the shipped corpus the Giga tokenizer gives 3.7-4.3 chars/token, so `4.0` was close
+  # but not a budget. The file is the deploy artifact `tokenizer-giga.json`.
+  - {port: chunker, plugin: layout, config: {reading_order: geometry, drop_once_only: true, cut_without_boilerplate: true, tokenizer_path: "~/models/gguf/tokenizer-giga.json"}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://embed:8098", dim: 1024, api_key: "replace-this-with-a-random-key"}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://rerank:8090"
+      api_key: "replace-this-with-a-random-key"
+      model: ru-reranker-edge-150m
+      batch: 8
+  - port: answerer
+    plugin: plain
+    escalate_to: rewrite
+    config:
+      base_url: "http://answerer:8081"
+      api_key: "replace-this-with-a-random-key"
+      # Gemma 4 E2B it. Замер 2026-11-18: на 400 токенах 7% ответов приходят пустыми
+      # или с обрезанным JSON (схема `{thinking, refusal, answer}`), на 1200 таких нет.
+      # Метрики и разбор: docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md.
+      model: gemma-4-E2B-it
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
+      json_verdict: true
+      json_schema: true
+      thinking: auto
+      temperature: 0.7
+      max_tokens: 1200
+      max_hits: 8
+      max_hit_chars: 3200
+      max_context_chars: 24000
+      max_history_tokens: 0
+      # Время и повторы транспорта: не по умолчанию плагина, а явно. 120 с - потолок
+      # одного прохода (префилл + 1200 токенов генерации на T4), два повтора только на
+      # обрыве связи; 4xx не повторяется.
+      timeout_s: 120
+      retry_attempts: 2
+  - port: answerer
+    id: rewrite
+    plugin: rewrite
+    config:
+      base_url: "http://answerer:8081"
+      api_key: "replace-this-with-a-random-key"
+      # Gemma 4 E2B it. Замер 2026-11-18: на 400 токенах 7% ответов приходят пустыми
+      # или с обрезанным JSON (схема `{thinking, refusal, answer}`), на 1200 таких нет.
+      # Метрики и разбор: docs/experiments/2026-11-18-answerer-gemma4-vs-qwen3-base.md.
+      model: gemma-4-E2B-it
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
+      json_verdict: true
+      json_schema: true
+      num_queries: 2
+      temperature: 0.7
+      max_tokens: 1200
+      max_hits: 8
+      max_hit_chars: 3200
+      max_context_chars: 24000
+      max_history_tokens: 0
+      # Время и повторы транспорта: не по умолчанию плагина, а явно. 120 с - потолок
+      # одного прохода (префилл + 1200 токенов генерации на T4), два повтора только на
+      # обрыве связи; 4xx не повторяется.
+      timeout_s: 120
+      retry_attempts: 2

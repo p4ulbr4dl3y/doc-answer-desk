@@ -1,0 +1,7 @@
+dist
+openapi.json
+src/api/schema.d.ts
+package-lock.json
+coverage
+test-results
+playwright-report

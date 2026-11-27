@@ -1,0 +1,88 @@
+# Обычный режим (ADR-0004): retrieval один раз, один ответ, без тулов.
+# Отличие от production.yaml - только стадия answerer; ingest и поиск идентичны, поэтому
+# eval сравнивает режимы на одних и тех же чанках.
+#
+# `answer.auto_citations: false`: плагин собирает цитаты по маркерам [chunk_id] и не
+# цитирует то, чего не видел (ADR-0010), поэтому первые хиты подставлять нельзя.
+version: "2"
+corpus: docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: dense, rrf_k: 60}
+  rerank: {top_n: 8}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - {port: connector, plugin: files, config: {root: data/corpus}}
+  # dpi/max_side/ngram — значения референсного прогона корпуса (ADR-0005).
+  - port: ocr
+    plugin: unlimited
+    config:
+      dpi: 200
+      max_side: 2600
+      no_repeat_ngram_size: 24
+      no_repeat_ngram_window: 1024
+  - {port: chunker, plugin: layout, config: {reading_order: geometry, drop_once_only: true, cut_without_boilerplate: true, chars_per_token: 4.0}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:8090"
+      model: ru-reranker-edge-150m
+      batch: 8
+  # Эскалация на отказ: второй ответчик ниже перефразирует вопрос и ищет заново, один
+  # раз, без цикла тулов (labs/rewrite_rollout_eval.py: 19/19 против 7/19 у SFT-агента).
+  # Включается только по запросу (`escalation: auto`), поэтому обычный вопрос платит
+  # один вызов, как раньше.
+  - port: answerer
+    id: plain
+    plugin: plain
+    escalate_to: rewrite
+    config:
+      base_url: "http://127.0.0.1:8081"
+      model: LFM3-1.7B
+      # llama-server запущен с `--reasoning on`: без этого переключателя модель тратит
+      # весь `max_tokens` на `reasoning_content`, а `content` возвращается пустым.
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      # Модель не останавливается по просьбе «кратко»: 400 токенов - это и есть предел
+      # длины ответа (на прогонах выходило 420-700 без ограничения).
+      max_tokens: 400
+      # Восемь целых чанков стоят ~2-3 с префилла и не оставляют ответ без доказательств,
+      # если gold оказался не первым: окно шире, чем у агента, потому что второго поиска нет.
+      max_hits: 8
+      max_hit_chars: 3200
+      # 12000, а не 6000 и не 24000. Замер по 1337 записанным окнам: цитируемый фрагмент
+      # попадает в промпт в 91.2% случаев при 24000, в 90.1% при 12000 и только в 85.6%
+      # при 6000 - то есть на 6k каждый седьмой вопрос уходит в отказ не потому, что модель
+      # слабая, а потому что доказательства не доехали. На стенде 6k дало p50 13.6 с против
+      # 25.2 с у 24k; 12k стоит примерно половину разницы и держит качество обучения.
+      max_context_chars: 12000
+      max_history_tokens: 0
+
+  - port: answerer
+    id: rewrite
+    plugin: rewrite
+    config:
+      base_url: "http://127.0.0.1:8081"
+      model: LFM3-1.7B
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      # Окно уже, чем у plain: три запроса приносят больше кандидатов, и каждый лишний
+      # целый чанк вытесняет доказательство из 12k контекста синтеза.
+      max_tokens: 400
+      max_hits: 8
+      max_hit_chars: 1500
+      max_context_chars: 12000
+      max_history_tokens: 0
+      # Три запроса - это то, что просит промпт; больше парсер не возьмёт, меньше теряет
+      # вторую формулировку, которая и вытаскивает факт из соседней страницы.
+      num_queries: 3

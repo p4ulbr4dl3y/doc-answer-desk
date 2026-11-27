@@ -1,0 +1,194 @@
+{
+  "$comment": "The catalogue of screens the picture stand photographs. Read by e2e/screens.spec.ts and by e2e/screens/contact-sheet.mjs; nothing else may add a screen.",
+  "heights": {
+    "390": 844,
+    "768": 1024,
+    "1024": 768,
+    "1440": 900
+  },
+  "scenes": [
+    {
+      "name": "new-chat-390",
+      "title": "Новый диалог, телефон",
+      "route": "/",
+      "viewport": 390
+    },
+    {
+      "name": "new-chat-768",
+      "title": "Новый диалог, планшет",
+      "route": "/",
+      "viewport": 768
+    },
+    {
+      "name": "new-chat-1440",
+      "title": "Новый диалог, стол",
+      "route": "/",
+      "viewport": 1440
+    },
+    {
+      "name": "new-chat-dark-1440",
+      "title": "Новый диалог, ночь",
+      "route": "/",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
+      "name": "dialog-390",
+      "title": "Диалог, телефон",
+      "route": "/chat/s-arenda",
+      "viewport": 390
+    },
+    {
+      "name": "dialog-768",
+      "title": "Диалог, планшет",
+      "route": "/chat/s-arenda",
+      "viewport": 768
+    },
+    {
+      "name": "dialog-1024",
+      "title": "Диалог с индексом вопросов",
+      "route": "/chat/s-arenda",
+      "viewport": 1024
+    },
+    {
+      "name": "dialog-1440",
+      "title": "Диалог, стол",
+      "route": "/chat/s-arenda",
+      "viewport": 1440
+    },
+    {
+      "name": "dialog-dark-1440",
+      "title": "Диалог, ночь",
+      "route": "/chat/s-arenda",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
+      "name": "dialog-refusal-1440",
+      "title": "Отказ и второй проход",
+      "route": "/chat/s-arenda",
+      "viewport": 1440
+    },
+    {
+      "name": "corpus-390",
+      "title": "Корпус, телефон",
+      "route": "/corpus",
+      "viewport": 390
+    },
+    {
+      "name": "corpus-768",
+      "title": "Корпус, планшет",
+      "route": "/corpus",
+      "viewport": 768
+    },
+    {
+      "name": "corpus-1440",
+      "title": "Корпус, стол",
+      "route": "/corpus",
+      "viewport": 1440
+    },
+    {
+      "name": "corpus-dark-1440",
+      "title": "Корпус, ночь",
+      "route": "/corpus",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
+      "name": "document-390",
+      "title": "Документ, телефон",
+      "route": "/corpus/doc-dogovor-2026",
+      "viewport": 390
+    },
+    {
+      "name": "document-1024",
+      "title": "Документ и его поля",
+      "route": "/corpus/doc-dogovor-2026",
+      "viewport": 1024
+    },
+    {
+      "name": "document-1440",
+      "title": "Документ, стол",
+      "route": "/corpus/doc-dogovor-2026",
+      "viewport": 1440
+    },
+    {
+      "name": "document-dark-1440",
+      "title": "Документ, ночь",
+      "route": "/corpus/doc-dogovor-2026",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
+      "name": "document-table-1440",
+      "title": "Таблица на странице",
+      "route": "/corpus/doc-dogovor-2026?page_from=1&page_to=1",
+      "viewport": 1440
+    },
+    {
+      "name": "search-1440",
+      "title": "Поиск по тексту",
+      "route": "/search?q=сроки",
+      "viewport": 1440
+    },
+    {
+      "name": "search-dark-1440",
+      "title": "Поиск по тексту, ночь",
+      "route": "/search?q=сроки",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
+      "name": "queue-1440",
+      "title": "Очередь обработки",
+      "route": "/queue",
+      "viewport": 1440
+    },
+    {
+      "name": "queue-dark-1440",
+      "title": "Очередь, ночь",
+      "route": "/queue",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
+      "name": "access-1440",
+      "title": "Ключи доступа",
+      "route": "/access",
+      "viewport": 1440
+    },
+    {
+      "name": "access-dark-1440",
+      "title": "Ключи доступа, ночь",
+      "route": "/access",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
+      "name": "palette-1440",
+      "title": "Палитра команд",
+      "route": "/corpus",
+      "viewport": 1440
+    },
+    {
+      "name": "error-corpus-1440",
+      "title": "Ошибка загрузки корпуса",
+      "route": "/corpus",
+      "viewport": 1440,
+      "fail": "documents"
+    },
+    {
+      "name": "error-access-1440",
+      "title": "Отказ доступа к корпусу",
+      "route": "/corpus",
+      "viewport": 1440,
+      "fail": "forbidden"
+    },
+    {
+      "name": "empty-search-1440",
+      "title": "Поиск без запроса",
+      "route": "/search",
+      "viewport": 1440
+    }
+  ]
+}

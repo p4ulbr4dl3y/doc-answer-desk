@@ -1,0 +1,286 @@
+# ocrrag production stack: Postgres + pgvector, api, web (ADR-0073).
+#
+#   cp .env.example .env          # then edit credentials
+#   openssl rand -hex 32 > tokens.txt
+#   cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+#   docker compose up -d db                         # local dev includes the loopback override
+#   set -a; . ./.env; set +a
+#   docker compose exec -T -e OCRAG_ADMIN_PASSWORD -e OCRAG_STORE_PASSWORD \
+#     -e OCRAG_STATE_PASSWORD -e OCRAG_KEYS_PASSWORD -e OCRAG_AUDIT_PASSWORD db \
+#     psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 < scripts/db_roles.sql
+#   docker compose up -d --build
+# For production omit docker-compose.override.yml and use `docker compose -f docker-compose.yml`.
+#
+# One process per container, one uvicorn worker (ADR-0073 §9). To scale: more machines,
+# not more workers — see docs/multi-node.md.
+# The optional `models` profile starts local llama-servers; without it the spec must
+# point at an external GPU host (see configs/pipeline/production.yaml.example).
+# For production use this file explicitly (`docker compose -f docker-compose.yml ...`);
+# the auto-loaded docker-compose.override.yml publishes Postgres on loopback for dev only.
+
+name: ocrrag
+
+services:
+  db:
+    image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+    user: postgres
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ocrrag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ocrrag}
+      POSTGRES_DB: ${POSTGRES_DB:-ocrrag}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  api:
+    build: .
+    image: ocrrag-api:latest
+    user: ocrrag
+    read_only: true
+    tmpfs:
+      - /tmp
+    # Do not env_file the bootstrap/admin credentials into the API container.
+    # The store uses its own role; the other DSNs are only used if their pg backend is enabled.
+    environment:
+      OCRAG_AUTH: ${OCRAG_AUTH:-token}
+      OCRAG_AUTH_TOKENS_FILE: ${OCRAG_AUTH_TOKENS_FILE:-/run/tokens.txt}
+      OCRAG_AUTH_SCOPES: ${OCRAG_AUTH_SCOPES:-}
+      OCRAG_ALLOW_INSECURE_DB_PASSWORD: ${OCRAG_ALLOW_INSECURE_DB_PASSWORD:-}
+      OCRAG_KEYS_FILE: ${OCRAG_KEYS_FILE:-/app/data/keys.json}
+      OCRAG_LAYOUTS_FILE: ${OCRAG_LAYOUTS_FILE:-}
+      OCRAG_UPLOADS_ROOT: ${OCRAG_UPLOADS_ROOT:-data/uploads}
+      OCRAG_RATE_LIMIT_ASK: ${OCRAG_RATE_LIMIT_ASK:-30}
+      OCRAG_RATE_LIMIT_INGEST: ${OCRAG_RATE_LIMIT_INGEST:-10}
+      OCRAG_RATE_LIMIT_READ: ${OCRAG_RATE_LIMIT_READ:-300}
+      OCRAG_RATE_LIMIT_ADMIN: ${OCRAG_RATE_LIMIT_ADMIN:-20}
+      OCRAG_RATE_LIMIT_AUTH: ${OCRAG_RATE_LIMIT_AUTH:-10}
+      OCRAG_RATE_LIMIT_MAX_BUCKETS: ${OCRAG_RATE_LIMIT_MAX_BUCKETS:-4096}
+      OCRAG_KEYS_MAX_TTL_DAYS: ${OCRAG_KEYS_MAX_TTL_DAYS:-365}
+      OCRAG_KEYS_BACKEND: ${OCRAG_KEYS_BACKEND:-file}
+      OCRAG_KEYS_DSN: ${OCRAG_KEYS_DSN:-postgresql://ocrrag_keys:${OCRAG_KEYS_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_KEYS_IMPORT: ${OCRAG_KEYS_IMPORT:-}
+      OCRAG_SESSIONS_BACKEND: ${OCRAG_SESSIONS_BACKEND:-jsonl}
+      OCRAG_SESSIONS_DSN: ${OCRAG_SESSIONS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_BLOBS: ${OCRAG_BLOBS:-fs}
+      OCRAG_BLOBS_DSN: ${OCRAG_BLOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
+      OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      # `on`: the API stages uploads and admits jobs but never parses them; the
+      # `worker` container below consumes the shared queue (F-11, ADR-0074 §6).
+      # `off` keeps everything in-process (profile A, ADR-0074 §6).
+      OCRAG_PARSE_WORKER: ${OCRAG_PARSE_WORKER:-on}
+      # Staging slots per process (F-09): past the bound uploads answer 503.
+      OCRAG_MAX_CONCURRENT_UPLOADS: ${OCRAG_MAX_CONCURRENT_UPLOADS:-4}
+      OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_TRUSTED_PROXIES: ${OCRAG_TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+    networks: [default, model-backend]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ocrrag-data:/app/data
+      - ./tokens.txt:/run/tokens.txt:ro
+      - ./configs/pipeline/production.yaml:/app/configs/pipeline/production.yaml:ro
+      # The connector reads files from its own filesystem: mount the corpus read-only.
+      # - ./data/corpus:/app/data/corpus:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # Parse worker: the same image as `api`, no socket, no auth, no routes. Native
+  # parsers (pdfium, paddle) run here, far from the process holding key digests
+  # (F-11, ADR-0074 §6). The API admits jobs to the shared Postgres queue and never
+  # runs them (`OCRAG_PARSE_WORKER=on` above); this container claims and parses them.
+  worker:
+    build: .
+    image: ocrrag-api:latest
+    command: ["ocrrag-worker", "--spec", "/app/configs/pipeline/production.yaml"]
+    environment:
+      OCRAG_UPLOADS_ROOT: ${OCRAG_UPLOADS_ROOT:-data/uploads}
+      OCRAG_BLOBS: ${OCRAG_BLOBS:-fs}
+      OCRAG_BLOBS_DSN: ${OCRAG_BLOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
+      OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      PYTHONDONTWRITEBYTECODE: "1"
+      TMPDIR: /tmp
+    networks: [default, model-backend]
+    volumes:
+      - ocrrag-data:/app/data
+      - ./configs/pipeline/production.yaml:/app/configs/pipeline/production.yaml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    # Untrusted bytes are parsed here: cap what a malicious scan can spend or escape.
+    # read_only needs /tmp and /run writable (tmpfs) and model caches pre-warmed or
+    # mounted: a first-run download fails loudly instead of writing into the image.
+    mem_limit: 2g
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  web:
+    build: ./apps/web
+    image: ocrrag-web:latest
+    # Root stays: the edge binds :80 and workers already run as `nobody`
+    # (no `user` directive in nginx.conf); writable paths are tmpfs below.
+    user: root
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    networks:
+      default: {}
+      edge-backend:
+        aliases: [web-edge]
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # Optional HTTPS terminator. Set OCRAG_SITE_ADDRESS to a DNS name and, for public
+  # ACME validation, OCRAG_TLS_BIND=0.0.0.0. The default binds only host loopback.
+  edge:
+    profiles: ["tls"]
+    image: caddy:2-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9
+    # Root stays: the terminator binds :80/:443; state lives in volumes, /tmp is tmpfs.
+    user: root
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks: [default, edge-backend]
+    environment:
+      OCRAG_SITE_ADDRESS: ${OCRAG_SITE_ADDRESS:-localhost}
+    ports:
+      - "${OCRAG_TLS_BIND:-127.0.0.1}:80:80"
+      - "${OCRAG_TLS_BIND:-127.0.0.1}:443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # --- optional: local model servers (GPU host/VRAM permitting) -------------
+  # Requires GGUF weights under ./data/models (gitignored) and the exact image tag for
+  # your platform (CPU vs CUDA builds differ); verify `ghcr.io/ggml-org/llama-server`
+  # exists for your arch before `--profile models`. Start with: docker compose --profile models up -d
+  embed:
+    profiles: ["models"]
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:6d581c788abba2dfa23ff78dba37ea0abfc7d838c49bcc98f4be2103df9772b3
+    user: root
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks: [model-backend]
+    command: ["-m", "/models/Giga-Embeddings-instruct-480M-Q8_0.gguf", "--embeddings", "--pooling", "mean", "--host", "0.0.0.0", "--port", "8098", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
+    volumes:
+      - ./data/models:/models:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  rerank:
+    profiles: ["models"]
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:6d581c788abba2dfa23ff78dba37ea0abfc7d838c49bcc98f4be2103df9772b3
+    user: root
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks: [model-backend]
+    command: ["-m", "/models/ru-reranker-edge-150m-q8_0.gguf", "--host", "0.0.0.0", "--port", "8090", "-ub", "4096", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
+    volumes:
+      - ./data/models:/models:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  answerer:
+    profiles: ["models"]
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:6d581c788abba2dfa23ff78dba37ea0abfc7d838c49bcc98f4be2103df9772b3
+    user: root
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks: [model-backend]
+    # Gemma 4 has no built-in C++ template in llama.cpp, so `--jinja` is mandatory and the
+    # image must know Gemma 4 (b12433 or newer): the digest pinned above predates it, so
+    # bump the tag/digest for this service before `--profile models`. Sampling is the
+    # model card's default, so a client that sends no body params still matches it.
+    command: ["-m", "/models/gemma-4-E2B-it-Q4_K_M.gguf", "--host", "0.0.0.0", "--port", "8081", "--jinja", "--reasoning", "off", "--alias", "gemma-4-E2B-it", "--temp", "1.0", "--top-p", "0.95", "--top-k", "64", "--min-p", "0.0", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
+    volumes:
+      - ./data/models:/models:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  ocr:
+    profiles: ["models"]
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:6d581c788abba2dfa23ff78dba37ea0abfc7d838c49bcc98f4be2103df9772b3
+    user: root
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks: [model-backend]
+    command: ["-m", "/models/ocr-vlm.gguf", "--host", "0.0.0.0", "--port", "8099", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
+    volumes:
+      - ./data/models:/models:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  pgdata:
+  ocrrag-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  model-backend:
+    internal: true
+  # Only the optional Caddy and web edge join this isolated segment. nginx uses it as
+  # the sole real-IP trust source so per-IP limits survive the TLS proxy hop.
+  edge-backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.240.0/24

@@ -1,0 +1,35 @@
+{
+  "version": "1",
+  "dataset": "data",
+  "queries_sha": "80a838b7002fca433773b68e805bb006d21208cbb5b01aed93af7fd9234cfc68",
+  "namespace": "eval_smoke_smoke_256_b60d875c",
+  "questions": 53,
+  "k": 40,
+  "scores": [
+    {
+      "name": "recall@10",
+      "version": 1,
+      "value": 0.8585
+    },
+    {
+      "name": "recall@40",
+      "version": 1,
+      "value": 1.0
+    },
+    {
+      "name": "doc_recall@10",
+      "version": 1,
+      "value": 1.0
+    },
+    {
+      "name": "mrr@10",
+      "version": 1,
+      "value": 0.7571
+    },
+    {
+      "name": "ndcg@10",
+      "version": 1,
+      "value": 0.7807
+    }
+  ]
+}

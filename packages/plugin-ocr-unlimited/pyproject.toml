@@ -1,0 +1,33 @@
+[project]
+name = "ocrrag-plugin-ocr-unlimited"
+version = "0.0.1"
+description = "Unlimited-OCR-2 (GGUF) OCR engine served by a patched llama.cpp"
+requires-python = ">=3.11"
+dependencies = [
+    "ocrrag-core",
+    "ocrrag-lib-office",
+    "ocrrag-lib-uocr-format",
+    "ocrrag-lib-pdf",
+    "anyio>=4,<5",
+    "httpx>=0.27,<1",
+    "pydantic>=2,<3",
+    "pillow>=10,<14",
+    "psycopg[binary]>=3.2,<4",
+    "psycopg-pool>=3.2,<4",
+]
+
+[project.entry-points."ocrrag.ocr"]
+unlimited = "ocrrag_plugin_ocr_unlimited.engine:UnlimitedOcr"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ocrrag_plugin_ocr_unlimited"]
+
+[tool.uv.sources]
+ocrrag-core = { workspace = true }
+ocrrag-lib-office = { workspace = true }
+ocrrag-lib-uocr-format = { workspace = true }
+ocrrag-lib-pdf = { workspace = true }

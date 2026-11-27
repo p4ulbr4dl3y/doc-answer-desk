@@ -1,0 +1,62 @@
+{
+  "version": "1",
+  "dataset": "dataset:dev",
+  "queries_sha": "795cb8b8b4abec5e39e108b33192b7fff1e6f8198a7d98cb6435cb386f3083af",
+  "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_f3ca89bd",
+  "questions": 12,
+  "k": 40,
+  "scores": [
+    {
+      "name": "recall@10",
+      "version": 1,
+      "value": 1.0
+    },
+    {
+      "name": "recall@40",
+      "version": 1,
+      "value": 1.0
+    },
+    {
+      "name": "doc_recall@10",
+      "version": 1,
+      "value": 1.0
+    },
+    {
+      "name": "mrr@10",
+      "version": 1,
+      "value": 0.9444
+    },
+    {
+      "name": "ndcg@10",
+      "version": 1,
+      "value": 0.9501
+    }
+  ],
+  "answer_scores": [
+    {
+      "name": "citation_precision",
+      "version": 1,
+      "value": 0.6528
+    },
+    {
+      "name": "citation_recall",
+      "version": 1,
+      "value": 0.9444
+    },
+    {
+      "name": "refusal_correct",
+      "version": 1,
+      "value": 0.75
+    },
+    {
+      "name": "token_f1",
+      "version": 1,
+      "value": 0.1544
+    },
+    {
+      "name": "exact_match",
+      "version": 1,
+      "value": 0.0
+    }
+  ]
+}

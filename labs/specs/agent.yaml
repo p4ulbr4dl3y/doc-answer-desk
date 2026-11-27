@@ -1,0 +1,62 @@
+#
+# ВАЖНО: `plugin: agent` больше не ставится в воркспейс (ADR-0115). Спека читается
+# только с `PYTHONPATH=labs` - там лежит вендоренная копия `ocrrag_plugin_answerer_agent`.
+# Прод её не монтирует: боевой ответчик - `plain` с `escalate_to: rewrite`.
+# Агентский режим v1: тот же ingest и retrieval, что в default.yaml, плюс answerer.
+# Отличие от plain-конфига - только стадия answerer (ADR-0004): индекс и поиск
+# идентичны, поэтому eval сравнивает режимы на одних и тех же чанках.
+#
+# answerer ходит в llama-server с tool calling (OpenAI-compatible /v1/chat/completions).
+# Модель сама решает, когда вызвать search_documents; поиск идёт через ядро.
+version: "2"
+corpus: docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: hybrid, rrf_k: 60}
+  rerank: {top_n: 8}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    # Агент цитирует только то, что видел; fallback первых хитов выключен (ADR-0010).
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - {port: connector, plugin: files, config: {root: data/corpus}}
+  - port: ocr
+    plugin: unlimited
+    config:
+      dpi: 200
+      max_side: 2600
+      no_repeat_ngram_size: 24
+      no_repeat_ngram_window: 1024
+  - {port: chunker, plugin: layout, config: {reading_order: geometry, drop_once_only: true, cut_without_boilerplate: true}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024}}
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:8090"
+      model: ru-reranker-edge-150m
+      batch: 8
+  - port: answerer
+    plugin: agent
+    config:
+      base_url: "http://127.0.0.1:8091"
+      model: Qwen2.5-7B-Instruct
+      # Бюджет цикла принадлежит плагину (ADR-0010): раунды, вызовы тула, остановка.
+      max_steps: 6
+      max_tool_calls: 12
+      max_tool_calls_per_step: 4
+      max_stalled_steps: 2
+      search_k: 8
+      max_initial_hits: 8
+      # Контекст: история и тул-результаты ужимаются под окно минус резерв.
+      context_window: 32768
+      reserve_tokens: 2048
+      max_history_tokens: 1500

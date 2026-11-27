@@ -1,0 +1,823 @@
+/*
+ * Reading desk, not a dashboard.
+ *
+ * The product has one job: put a person in front of a page and the sentence that answers
+ * their question. So the base is paper, the ink is warm black, structure is drawn with
+ * hairlines instead of shadows, and exactly one saturated colour exists: the highlighter
+ * yellow that marks a citation. It appears only where text is being marked - a citation
+ * anchor, a selected fragment, an active filter - never as decoration.
+ *
+ * Type carries the hierarchy: one sans for the interface, one serif for anything a person
+ * reads at length (answers, document pages, snippets), mono for ids, pages and counts.
+ * Both are self-hosted with a Cyrillic subset: the type is the design, so it cannot be
+ * left to whatever the operating system happens to have installed.
+ */
+
+/* Self-hosted, subset by unicode-range: a phone downloads Latin + Cyrillic only. */
+@import '@fontsource-variable/ibm-plex-sans/wght.css';
+@import '@fontsource-variable/source-serif-4/wght.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Source Serif 4 Variable', 'Iowan Old Style', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /*
+   * One scale, ten steps. Every size in the product comes from here; a new screen picks a
+   * step instead of inventing a fifth flavour of 13px.
+   */
+  --text-micro: 0.6875rem; /* 11px: mono numerals inside dense rows only */
+  --text-micro--line-height: 1rem;
+  --text-caption: 0.75rem; /* 12px: labels, meta, badges */
+  --text-caption--line-height: 1rem;
+  --text-small: 0.8125rem; /* 13px: controls, secondary copy */
+  --text-small--line-height: 1.125rem;
+  --text-body: 0.875rem; /* 14px: interface copy */
+  --text-body--line-height: 1.25rem;
+  --text-read: 1.03125rem; /* 16.5px: anything a person reads at length */
+  --text-read--line-height: 1.72;
+  --text-title-sm: 1.0625rem; /* 17px: panel titles */
+  --text-title-sm--line-height: 1.5rem;
+  --text-title: 1.3125rem; /* 21px: screen titles in a dialogue */
+  --text-title--line-height: 1.75rem;
+  --text-heading: 1.625rem; /* 26px: screen titles */
+  --text-heading--line-height: 2rem;
+  --text-display: 2rem; /* 32px: landing title */
+  --text-display--line-height: 2.375rem;
+  --text-hero: 2.5rem; /* 40px: landing title on a wide screen */
+  --text-hero--line-height: 2.75rem;
+
+  /* Paper and ink. A cooled, slightly green sheet - ledger stock, not the warm cream
+     every generated dashboard reaches for. */
+  --color-paper: #e9eae3;
+  --color-paper-deep: #dfe1d8;
+  --color-sheet: #fbfcf7;
+  --color-ink: #191a14;
+  --color-ink-soft: #4a4c42;
+  --color-ink-faint: #5b5d50;
+  /*
+   * The hairline is the only structure the interface has, so it has to be visible: at
+   * `#d4d6ca` a row divider measured 1.43:1 against its sheet and 1.22:1 against the desk,
+   * which is not a line but a rumour of one. 1.63:1 on the sheet and 1.39:1 on the desk is
+   * the quietest value that still reads as a drawn edge - `rule-strong` keeps the 3:1 a
+   * control's outline needs, and stays the darker of the two.
+   */
+  --color-rule: #c6c9ba;
+  --color-rule-strong: #8b8e7f;
+
+  /* The one accent: a highlighter, because the product marks text on a page. */
+  /* Chrome that floats over a scanned page: the bitmap is paper in both themes, so these
+     mixings are not theme colours, they are what a highlight does to a photograph of ink.
+     Named here so no component invents a shade of its own. */
+  --color-lift: rgb(255 255 255 / 0.15);
+  /* Ink on the zoomed scan: the overlay is dark in both themes, so its text is white. */
+  --color-on-dark: #ffffff;
+  /* The scan viewer is a dark room in both themes: a page shown at zoom is the only light in it. */
+  --color-scrim: #0b0c07;
+  --color-scroll-shade: rgb(25 26 20 / 0.2);
+  --color-scan-hover: rgb(25 26 20 / 0.06);
+  --color-scan-active: rgb(242 214 75 / 0.38);
+  --color-scan-edge: rgb(168 144 31);
+  --color-scan-hint: rgb(80 78 68 / 0.55);
+
+  --color-marker: #f2d64b;
+  --color-marker-soft: #f7f0c4;
+  /* Ink on a highlighter stroke is dark in both themes: the stroke stays yellow. */
+  --color-on-marker: #191a14;
+
+  /* Status colours stay muted: an error is not brighter than the answer. */
+  --color-jade: #2b6749;
+  --color-jade-soft: #e0ebe2;
+  --color-rust: #9e352b;
+  --color-rust-soft: #f6e4e0;
+  /* A destructive *surface* is not a destructive *ink*: the same token cannot be
+     both, or the fill turns pale in the dark. */
+  --color-rust-fill: #9e352b;
+  --color-on-danger: #fbfcf7;
+  --color-azure: #2e4a86;
+  --color-azure-soft: #e4e9f4;
+
+  /*
+   * One measure for the whole dialogue: the header, the questions, the answers and the
+   * composer share it, so the reader's eye moves down a single column instead of three
+   * different widths. In rem, not `ch`: `ch` would depend on the font of whichever
+   * element happens to carry it.
+   */
+  --container-measure: 36rem;
+
+  /*
+   * The sheet is a page of paper, and a page has one column of ink. Its width is the
+   * measure plus the margins, so the folio, a heading, a paragraph, a table and a scan all
+   * begin on the same x at every width — instead of a 576px column centring itself inside
+   * a 832px card and leaving 128px of paper on each side that nothing uses.
+   */
+  --container-sheet: 45rem;
+  --pad-sheet: 4.5rem;
+
+  /*
+   * Square corners, on purpose. The interface is built from hairlines, mono labels and one
+   * marker highlight; a rounded corner is a second, softer drawing language sitting on top
+   * of it. A sheet of paper has no radius either — and the document is the object here.
+   * Kept in tokens so a single decision stays a single line, not a sweep through screens.
+   */
+  --radius-control: 0px;
+  --radius-panel: 0px;
+
+  /*
+   * Square corners need tight shadows. A wide blur under a hard corner is the one pairing
+   * that reads as a rendering mistake: the edge says "cut paper", the shadow says "pillow".
+   * Short offsets keep the lift and leave the corner sharp.
+   */
+  --shadow-sheet: 0 1px 0 rgb(25 26 20 / 0.05), 0 6px 14px -12px rgb(25 26 20 / 0.5);
+  --shadow-pop: 0 4px 12px -8px rgb(25 26 20 / 0.45), 0 1px 0 rgb(25 26 20 / 0.06);
+
+  /* Colour answers a pointer instantly: this curve starts at once and settles fast. */
+  --ease-out-quick: cubic-bezier(0.2, 0, 0, 1);
+  /* Anything that enters, leaves or moves: the built-in `ease-out` is too soft to read as
+     deliberate, so entrance and press keep this stronger curve instead. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-fade-in: fade-in 150ms var(--ease-out-quick);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+ * A dark desk, not an inverted light one: the sheet lifts off the paper instead of a card
+ * glowing on black, and the marker keeps the same job. Text colours are chosen for 4.5:1
+ * against their surface, borders for 3:1, so the same accessibility holds in both themes.
+ *
+ * The palette hangs off `data-theme`, not off `prefers-color-scheme`: a reader who sets a
+ * theme means it even if the operating system disagrees. There is exactly one copy of it.
+ */
+:root[data-theme='dark'] {
+  --color-paper: #14150e;
+  --color-paper-deep: #101108;
+  /* A sheet has to lift off the desk: 1.22:1 is enough to read as paper on a dark
+     table, where a shadow would be invisible. */
+  --color-sheet: #26271c;
+  --color-ink: #eef0e3;
+  --color-ink-soft: #c3c6b5;
+  --color-ink-faint: #a3a695;
+  /*
+   * A dark desk loses structure before it loses text: at `#2e3025` a row divider was 1.13:1
+   * against the sheet, which is why the list at night was a column of words with no rows.
+   * The line sits at 1.53:1 on the sheet and 1.86:1 on the desk - still a hairline, now an
+   * edge. It is the same warm grey the light theme uses, turned up for a dark ground.
+   */
+  --color-rule: #424530;
+  /* 3.3:1 on the sheet and 3.9:1 on the desk: a control keeps its outline at night. */
+  --color-rule-strong: #737668;
+
+  --color-marker: #e9cc3e;
+  --color-marker-soft: #3b3720;
+
+  --color-jade: #8cc5a4;
+  --color-jade-soft: #1b2a21;
+  --color-rust: #e5948a;
+  --color-rust-soft: #2e1c18;
+  --color-rust-fill: #8d3529;
+  --color-on-danger: #f4f1e7;
+  --color-azure: #a3b5e2;
+  --color-azure-soft: #1c2333;
+  --color-scroll-shade: rgb(0 0 0 / 0.45);
+
+  --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.35), 0 6px 14px -12px rgb(0 0 0 / 0.8);
+  --shadow-pop: 0 4px 12px -8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.4);
+}
+
+/* The sheet's edge is the only thing that says where a document starts and ends; the
+   ordinary rule is too faint to carry that on a dark desk. */
+:root[data-theme='dark'] .page-sheet {
+  border-color: var(--color-rule-strong);
+}
+
+/*
+ * The lamp. A scanned page at night is paper under a weaker, warmer light - not a negative,
+ * which would turn a stamp, a signature or a red mark into colours the document never had,
+ * and would take the amber highlight with it. The bitmap is dimmed inside its own frame, so
+ * the citation boxes drawn on top keep the exact hue they have on paper.
+ */
+:root[data-scan-tone='lamp'] [data-scan-image] {
+  filter: brightness(0.72) contrast(1.04) sepia(0.1);
+}
+
+/*
+ * The active tab is underlined at the header's own rule, which a border would push aside:
+ * the line is drawn inside the tab's own box. It belongs to neither theme.
+ */
+.tab-current {
+  box-shadow: inset 0 -2px 0 var(--color-ink);
+}
+
+.tab-current-up {
+  box-shadow: inset 0 2px 0 var(--color-ink);
+}
+
+/*
+ * Hover is a mouse idea: on a touch screen it fires on tap and stays painted until the
+ * next tap elsewhere. Movement and colour that answer a pointer are gated behind this
+ * variant, so a phone never shows a state it cannot leave.
+ */
+@custom-variant can-hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+
+/**
+ * A device whose pointer can hover at all — not "while it hovers". `can-hover` names the
+ * hover itself; this one names the ability, for a control that stays hidden until the
+ * pointer arrives and is simply visible on a touch screen, which has no arrival.
+ */
+@custom-variant hoverable {
+  @media (hover: hover) and (pointer: fine) {
+    @slot;
+  }
+}
+
+@layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role='button'][aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  html {
+    color-scheme: light dark;
+    -webkit-text-size-adjust: 100%;
+    /* A tap paints a grey flash over the control on iOS; the design already shows state. */
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-color: var(--color-rule-strong) transparent;
+    /* Keep centered content and the sticky masthead steady when scrollbars toggle or
+       modal sheets lock body overflow. */
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    @apply bg-paper font-sans text-body text-ink antialiased;
+    /*
+     * A scroll that runs out of page must stop, not pull the whole app like a sheet of
+     * rubber and trigger a reload on a phone. `contain` keeps the document scrollable
+     * while forbidding the chained overscroll.
+     */
+    overscroll-behavior-y: contain;
+    /*
+     * The grain keeps a flat background from reading as an empty div, and it has to stay
+     * *under* the reading. A dot of one whole pixel is not grain: it lands on the grid as a
+     * small plus and repeats every 4px, which the eye finds before it finds the text. A
+     * half-pixel dot is dithered by the rasteriser instead - present as a texture, never as
+     * a pattern.
+     */
+    background-image: radial-gradient(
+      color-mix(in oklab, var(--color-ink) 5%, transparent) 0.5px,
+      transparent 0.5px
+    );
+    background-size: 3px 3px;
+  }
+
+  /*
+   * A denser screen must not draw a denser pattern: at 2x the same `3px` tile is six
+   * physical pixels, and the dot has to shrink with it or the paper turns into a weave -
+   * which is exactly what the old override did by growing the dot to 0.75px.
+   */
+  @media (min-resolution: 2dppx) {
+    body {
+      background-image: radial-gradient(
+        color-mix(in oklab, var(--color-ink) 4%, transparent) 0.25px,
+        transparent 0.25px
+      );
+      background-size: 3px 3px;
+    }
+  }
+
+  ::selection {
+    background: var(--color-marker-soft);
+    color: var(--color-ink);
+  }
+
+  /* One focus treatment for the whole app: an ink ring, never a browser default. */
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  /*
+   * A block on the scan is a control, so the keyboard must see where it stands. The ring is
+   * the box's own stroke rather than an outline: an outline around an SVG rectangle is drawn
+   * where the engine supports it and skipped where it does not, while a stroke is the shape.
+   */
+  [data-scan-block]:focus-visible {
+    outline: none;
+    stroke: var(--color-scan-edge);
+    stroke-width: 2.5;
+  }
+
+  /* Numbers that sit in columns must not dance between rows. */
+  .numeric {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum' 1;
+  }
+
+  /*
+   * Reduced motion means fewer and gentler animations, not none: colour still shows a
+   * state change, only movement and looping decorations are removed.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-property:
+        color, background-color, border-color, outline-color, fill, stroke, opacity, box-shadow !important;
+      transition-duration: 120ms !important;
+      transition-timing-function: ease-out !important;
+    }
+  }
+}
+
+@layer components {
+  /* Anything a person reads at length is serif. Answers and document pages share it. */
+  .prose-text {
+    @apply whitespace-pre-wrap font-serif text-read text-ink;
+    max-width: var(--container-measure);
+    /* A pasted URL or an OCR hash has no space to break at; it must break rather than
+       push the whole page sideways. */
+    overflow-wrap: anywhere;
+  }
+
+  /* For a container the reader types into: `w-fit` still breaks the unbreakable token. */
+  .wrap-anywhere {
+    overflow-wrap: anywhere;
+  }
+
+  /* A citation anchor looks like a marker stroke, because that is what it is. */
+  /* A highlighter stroke has square ends; so does every surface in this interface. */
+  .marker {
+    background: var(--color-marker);
+    color: var(--color-on-marker);
+    padding: 0 0.2em;
+  }
+
+  /* The hit the find bar is counting. Everything the query also matched stays a wash, so a
+     page of matches still says which one the reader was sent to. */
+  .marker-soft[data-hit-current='true'] {
+    background: var(--color-marker);
+  }
+
+  .marker-soft {
+    background: var(--color-marker-soft);
+    color: var(--color-ink);
+  }
+
+  /*
+   * The blocks a citation was built from, on the page the reader just opened.
+   *
+   * It is a wash rather than a stroke, and it sits on the block's own left edge instead of
+   * boxing the text: a box around a paragraph reads as a table cell, and the reader came to
+   * find a passage, not to be told the page has borders. The wash is the same marker the
+   * answer's own citations use, which is what makes the two ends of one gesture agree —
+   * `[1]` in the answer and this passage are the same source.
+   */
+  .cited-block {
+    background: color-mix(in oklab, var(--color-marker-soft) 70%, transparent);
+    box-shadow: inset 3px 0 0 var(--color-marker);
+    margin-inline: -0.75rem;
+    padding-inline: 0.75rem;
+  }
+
+  /*
+   * The citation anchor inside a sentence. It is sized in `em`, not in pixels: a chip that
+   * is 28px tall inside 16.5px text lifts every line it sits on and turns the paragraph's
+   * rhythm into a staircase. At 1.15em it is shorter than the 1.72 line-height, so the
+   * measure never moves, and it still grows with the text it belongs to (print, zoom).
+   */
+  /*
+ * A pinned composer is the end of the reading surface, so what scrolls under it has to
+ * disappear somewhere: text passing behind the field fades into the page instead of being
+ * sliced by the dock's edge. The gradient runs from the page's own paper, so over empty
+ * paper it is not a band — there is nothing for it to dim.
+ */
+  .composer-dock::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: 100%;
+    height: 2.5rem;
+    pointer-events: none;
+    background: linear-gradient(to top, var(--color-paper), transparent);
+  }
+
+  /*
+   * A box that holds more than it shows has to say so. The source panel can be taller than
+   * its ceiling and the question index taller than the window, and on a Mac the scrollbar is
+   * an overlay that appears only while the wheel moves — so a word cut by the bottom edge
+   * reads as a bug. This masks the last lines into transparency instead of painting a band
+   * over them: it needs no surface colour, and over empty space it hides nothing. The fade
+   * is three rem because what it hides is sometimes a row and not a line: a two-line row
+   * cut at the edge used to keep its name crisp and lose only its time, which reads as a
+   * rendering fault rather than as an edge.
+   */
+  .scroll-shade {
+    mask-image: linear-gradient(to top, transparent 0, black 3rem);
+  }
+
+  .cite {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35em;
+    height: 1.15em;
+    padding: 0 0.14em;
+    background: var(--color-marker);
+    color: var(--color-on-marker);
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    /* The chip sits on the text's own baseline, a hair above it: a marker stroke is drawn
+       over the line, not dropped under it. */
+    vertical-align: 0.1em;
+    line-height: 1;
+    transition: box-shadow 150ms var(--ease-out-quick);
+  }
+
+  /* A citation and its punctuation stay together; a run can break only between citations. */
+  .cite-item {
+    white-space: nowrap;
+  }
+
+  .cite-item + wbr + .cite-item {
+    margin-inline-start: 0.14em;
+  }
+
+  /* The run belongs to the sentence it supports, but many sources must not widen the page.
+     `wbr` in the component gives the browser a break between whole citation items. */
+  .cite-run {
+    white-space: normal;
+  }
+
+  /*
+   * A tap target larger than the stroke, without moving the text around it.
+   *
+   * On a finger the target is the whole line pitch (28px of 1.72 leading) and wider than the
+   * chip, which is the largest box that can be reached without covering the lines above and
+   * below: a 44px target inside 16.5px text overlaps its neighbours' text, and a tap on a
+   * word below would open a source the reader did not touch. The 44px law is kept by the
+   * surface that is built for touch — the numbered rows of «Источники», which are
+   * `min-h-11` — and the inline marker is the shortcut beside it (ADR-0096).
+   */
+  .cite::after {
+    content: '';
+    position: absolute;
+    inset: -0.55em;
+  }
+
+  @media (pointer: coarse) {
+    .cite::after {
+      inset: -0.65em -0.45em;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .cite:hover {
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-ink) 22%, transparent);
+    }
+  }
+
+  /* Small caps for labels that are structure, not content. */
+  .rule-label {
+    @apply font-mono text-caption font-medium uppercase tracking-[0.12em] text-ink-faint; /* design-allow: R3 ADR-0064 */
+  }
+
+  /*
+   * The row under the pointer lights up: five columns of numbers under one hairline are read
+   * as five lanes, and the eye loses the row on the second column (ADR-0104). A named class,
+   * not a `hover:` utility, because R4 keeps raw `hover:` out of the markup and a media query
+   * asking for a pointer is honest only where the pointer exists.
+   */
+  @media (hover: hover) and (pointer: fine) {
+    .row-track:hover {
+      background: color-mix(in oklab, var(--color-rule) 45%, transparent);
+    }
+  }
+
+  /*
+   * A document page on the desk: one flat sheet, nothing drawn on it. The frame says where
+   * the document starts and ends; crop marks only said the author liked print.
+   */
+  .page-sheet {
+    position: relative;
+    isolation: isolate;
+    width: 100%;
+    max-width: var(--container-sheet);
+    margin-inline: auto;
+    padding: 1.5rem;
+    background-color: var(--color-sheet);
+    border: 1px solid var(--color-rule);
+  }
+
+  @media (width >= 48rem) {
+    .page-sheet {
+      padding: 2.5rem var(--pad-sheet);
+    }
+  }
+
+  /*
+   * Two sheets side by side are a spread, not two pages on a desk: the column is half as
+   * wide, so the margin follows it. Without this the text in the left pane started 48px in
+   * while the scan in the right pane started 16px in, and the split read as two different
+   * layouts found in one screen.
+   */
+  .page-sheet-tight {
+    padding-inline: 1.25rem;
+  }
+
+  /*
+   * A scan already carries physical paper margins inside the bitmap. Bleeding it to the
+   * sheet edges (+144px width on desktop) makes document text 25% larger and readable
+   * without zoom, eliminating dead space and double margins.
+   */
+  .page-sheet-scan {
+    padding-inline: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  /*
+   * A table wider than the sheet scrolls sideways, and the reader has to see that it does.
+   * Shadows appear only when `useScrollEdges` detects off-screen columns, so tables that
+   * already fit never get edge smears and `.row-lift:hover` surfaces never get opaque
+   * `--color-sheet` patches.
+   */
+  .scroll-x[data-scroll-left='true'] {
+    background-image: radial-gradient(
+      farthest-side at 0 50%,
+      var(--color-scroll-shade),
+      transparent
+    );
+    background-position: left center;
+    background-size: 1.5rem 100%;
+    background-repeat: no-repeat;
+  }
+
+  .scroll-x[data-scroll-right='true'] {
+    background-image: radial-gradient(
+      farthest-side at 100% 50%,
+      var(--color-scroll-shade),
+      transparent
+    );
+    background-position: right center;
+    background-size: 1.5rem 100%;
+    background-repeat: no-repeat;
+  }
+
+  .scroll-x[data-scroll-left='true'][data-scroll-right='true'] {
+    background-image:
+      radial-gradient(farthest-side at 0 50%, var(--color-scroll-shade), transparent),
+      radial-gradient(farthest-side at 100% 50%, var(--color-scroll-shade), transparent);
+    background-position:
+      left center,
+      right center;
+    background-size:
+      1.5rem 100%,
+      1.5rem 100%;
+    background-repeat: no-repeat;
+  }
+
+  /* Overlay edge shadows for `DocumentTable` so sticky `thead` and `tbody` share one even fade. */
+  .scroll-frame[data-scroll-left='true']::before,
+  .scroll-frame[data-scroll-right='true']::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    width: 1.5rem;
+    pointer-events: none;
+    z-index: 20;
+  }
+
+  .scroll-frame[data-scroll-left='true']::before {
+    left: 0;
+    background: radial-gradient(farthest-side at 0 50%, var(--color-scroll-shade), transparent);
+  }
+
+  .scroll-frame[data-scroll-right='true']::after {
+    right: 0;
+    background: radial-gradient(farthest-side at 100% 50%, var(--color-scroll-shade), transparent);
+  }
+
+  /* The highlighter sweep under a matched fragment in search results. */
+  .highlight {
+    background: linear-gradient(
+      180deg,
+      transparent 8%,
+      var(--color-marker-soft) 8%,
+      var(--color-marker-soft) 92%,
+      transparent 92%
+    );
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  /*
+   * One field shape for every control that accepts typing: the same height, border and
+   * focus treatment, so a select and an input cannot drift apart.
+   */
+  .field {
+    @apply min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2.5 text-read text-ink outline-none transition-colors duration-150 ease-out-quick placeholder:text-ink-faint can-hover:border-ink-faint focus:border-ink md:min-h-9 md:text-body; /* design-allow: R6 ADR-0038 */
+  }
+
+  /*
+   * A search field's × is painted by the platform in the platform's palette: macOS blue on
+   * paper, white in a dark room - the one colour in the interface nobody chose, and wrong
+   * whenever the app's theme and the operating system's disagree. Off. The value is still
+   * cleared by Escape and by the keyboard, and a field that needs a visible clear gets one
+   * drawn from `ink-faint`, not from the system.
+   */
+  input[type='search']::-webkit-search-cancel-button,
+  input[type='search']::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  /* A row the pointer is over must look lit, not pressed. The page ground is darker than
+     the card in the dark theme and lighter in the light one, so a row that hovers to the
+     ground digs a hole in the dark theme. One mix towards the ink works in both: the row
+     steps away from the surface it stands on, whichever direction "away" is. A picked row
+     is the same step, only further: choosing is the same gesture as pointing, held. */
+  .row-lift {
+    transition: background-color 150ms var(--ease-out-quick);
+  }
+
+  .row-lift[data-picked='true'] {
+    background: color-mix(in oklab, var(--color-ink) 8%, var(--color-sheet));
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .row-lift:hover {
+      background: color-mix(in oklab, var(--color-ink) 4%, var(--color-sheet));
+    }
+
+    .row-lift[data-picked='true']:hover {
+      background: color-mix(in oklab, var(--color-ink) 12%, var(--color-sheet));
+    }
+  }
+}
+
+/*
+ * Windows high contrast picks the colours, and the washes this interface carries meaning
+ * with are the first thing it throws away: a cited passage, the row under the pointer and
+ * the box a citation stands on are all backgrounds, and backgrounds there are the page's
+ * own. The meaning moves to the borders and to the one highlight colour the system keeps.
+ */
+@media (forced-colors: active) {
+  .marker,
+  .marker-soft[data-hit-current='true'] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  /* A wash that cannot be shown is not replaced by a solid block: the text stays text. */
+  .marker-soft {
+    background: none;
+    color: CanvasText;
+  }
+
+  .cited-block {
+    background: none;
+    box-shadow: none;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .row-track:focus-visible,
+  .row-lift[data-picked='true'] {
+    background: none;
+    outline: 2px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  /* A row is lit by its background on screen and by a border here. A pointer that can point
+     gets the same border; the media query is the one the rest of the sheet uses. */
+  @media (hover: hover) and (pointer: fine) {
+    .row-track:hover,
+    .row-lift:hover {
+      background: none;
+      outline: 2px solid Highlight;
+      outline-offset: -1px;
+    }
+  }
+
+  /* The gradient that says "scrolls sideways" is a colour, and this mode has its own idea of
+     which colours mean anything: the edge it drew became a band of the page's colour. */
+  .scroll-x {
+    background: none;
+  }
+
+  .scroll-frame::before,
+  .scroll-frame::after {
+    display: none;
+  }
+
+  /*
+   * The scan's geometry is drawn by the app, not by the system. Left to itself this mode
+   * paints every transparent box, and the page disappears under a grid of empty rectangles;
+   * told to keep its colours, the app keeps its own fill and puts meaning on the stroke.
+   */
+  [data-scan-blocks] {
+    forced-color-adjust: none;
+  }
+
+  [data-scan-block][data-active='true'],
+  [data-scan-block]:focus-visible {
+    fill: none;
+    stroke: Highlight;
+    stroke-width: 2.5;
+  }
+
+  [data-region-drag],
+  [data-region-box] {
+    stroke: Highlight;
+  }
+}
+
+/*
+ * Printing a document is a supported outcome: the page is the product. Drop the shell,
+ * keep the sheet, and let the browser break between pages instead of inside a line.
+ */
+/* The sheet's own margins: a browser's default leaves a table's last column at the edge. */
+@page {
+  margin: 18mm;
+}
+
+@media print {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background: #fff !important;
+    background-image: none !important;
+    color: #000;
+  }
+
+  .print-hide {
+    display: none !important;
+  }
+
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  .page-sheet {
+    border: 0;
+    box-shadow: none;
+    break-inside: auto;
+  }
+
+  /* Ink on paper: the lamp is a screen, so it goes out before the page is printed. */
+  [data-scan-image] {
+    filter: none !important;
+  }
+
+  /*
+   * Paper has no rail to scroll. A table wider than the box on screen printed the columns
+   * that happened to fit and dropped the rest; on the sheet every column prints, and the
+   * table takes the width it needs.
+   */
+  .scroll-x {
+    overflow: visible !important;
+    max-height: none !important;
+    background: none !important;
+    mask-image: none !important;
+  }
+
+  .scroll-frame::before,
+  .scroll-frame::after {
+    display: none !important;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+}

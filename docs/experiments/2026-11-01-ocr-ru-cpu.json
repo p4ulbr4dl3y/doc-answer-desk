@@ -1,0 +1,294 @@
+{
+  "bench": "metrika-labs/ru-ocr-benchmark-hard",
+  "metrics": "corpus CER/WER = total edits / total reference units; 1-NED and exact are per-page means",
+  "runs": {
+    "tesseract": {
+      "pages": 155,
+      "summary": {
+        "pages": 155,
+        "wer": 0.3738,
+        "wer_mean": 0.3929,
+        "ned_mean": 0.7372,
+        "exact": 0.0065,
+        "empty": 1,
+        "runaway": 0,
+        "latency_s_mean": 1.218,
+        "pages_per_min": 49.27,
+        "cer": 0.2445,
+        "cer_mean": 0.263
+      },
+      "by_variant": {
+        "originals": {
+          "pages": 31,
+          "wer": 0.0821,
+          "wer_mean": 0.1009,
+          "ned_mean": 0.9528,
+          "exact": 0.0323,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 1.224,
+          "pages_per_min": 49.01,
+          "cer": 0.0362,
+          "cer_mean": 0.0473
+        },
+        "scan": {
+          "pages": 31,
+          "wer": 0.1794,
+          "wer_mean": 0.2081,
+          "ned_mean": 0.8876,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 1.492,
+          "pages_per_min": 40.22,
+          "cer": 0.0863,
+          "cer_mean": 0.1125
+        },
+        "low_quality": {
+          "pages": 31,
+          "wer": 0.2617,
+          "wer_mean": 0.2782,
+          "ned_mean": 0.8501,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 1.047,
+          "pages_per_min": 57.31,
+          "cer": 0.1204,
+          "cer_mean": 0.1503
+        },
+        "print_defects": {
+          "pages": 31,
+          "wer": 0.7467,
+          "wer_mean": 0.7892,
+          "ned_mean": 0.4238,
+          "exact": 0.0,
+          "empty": 1,
+          "runaway": 0,
+          "latency_s_mean": 1.347,
+          "pages_per_min": 44.54,
+          "cer": 0.5351,
+          "cer_mean": 0.5764
+        },
+        "distortions": {
+          "pages": 31,
+          "wer": 0.599,
+          "wer_mean": 0.5879,
+          "ned_mean": 0.5719,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 0.979,
+          "pages_per_min": 61.27,
+          "cer": 0.4444,
+          "cer_mean": 0.4286
+        }
+      },
+      "peak_rss_mb": 325.5,
+      "wall_s": 188.9
+    },
+    "ppocrv6-medium": {
+      "pages": 155,
+      "summary": {
+        "pages": 155,
+        "cer": 0.1482,
+        "cer_mean": 0.1411,
+        "wer": 0.2932,
+        "wer_mean": 0.2795,
+        "ned_mean": 0.8589,
+        "exact": 0.0,
+        "empty": 0,
+        "runaway": 0,
+        "latency_s_mean": 14.176,
+        "pages_per_min": 4.23
+      },
+      "by_variant": {
+        "originals": {
+          "pages": 31,
+          "cer": 0.0302,
+          "cer_mean": 0.035,
+          "wer": 0.1123,
+          "wer_mean": 0.1155,
+          "ned_mean": 0.965,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 15.043,
+          "pages_per_min": 3.99
+        },
+        "scan": {
+          "pages": 31,
+          "cer": 0.05,
+          "cer_mean": 0.0544,
+          "wer": 0.1914,
+          "wer_mean": 0.1839,
+          "ned_mean": 0.9456,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 15.951,
+          "pages_per_min": 3.76
+        },
+        "low_quality": {
+          "pages": 31,
+          "cer": 0.061,
+          "cer_mean": 0.0733,
+          "wer": 0.2076,
+          "wer_mean": 0.2117,
+          "ned_mean": 0.9267,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 12.769,
+          "pages_per_min": 4.7
+        },
+        "print_defects": {
+          "pages": 31,
+          "cer": 0.1016,
+          "cer_mean": 0.1088,
+          "wer": 0.3131,
+          "wer_mean": 0.3058,
+          "ned_mean": 0.8912,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 15.608,
+          "pages_per_min": 3.84
+        },
+        "distortions": {
+          "pages": 31,
+          "cer": 0.4983,
+          "cer_mean": 0.4337,
+          "wer": 0.6417,
+          "wer_mean": 0.5808,
+          "ned_mean": 0.5663,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 11.508,
+          "pages_per_min": 5.21
+        }
+      },
+      "peak_rss_mb": 5704.3,
+      "wall_s": 2197.4
+    },
+    "ppocrv6-tiny": {
+      "pages": 155,
+      "summary": {
+        "pages": 155,
+        "cer": 0.0885,
+        "cer_mean": 0.0839,
+        "wer": 0.1487,
+        "wer_mean": 0.1491,
+        "ned_mean": 0.9161,
+        "exact": 0.0323,
+        "empty": 0,
+        "runaway": 0,
+        "latency_s_mean": 2.483,
+        "pages_per_min": 24.17
+      },
+      "by_variant": {
+        "originals": {
+          "pages": 31,
+          "cer": 0.0372,
+          "cer_mean": 0.0377,
+          "wer": 0.0613,
+          "wer_mean": 0.0665,
+          "ned_mean": 0.9623,
+          "exact": 0.0323,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 3.57,
+          "pages_per_min": 16.81
+        },
+        "scan": {
+          "pages": 31,
+          "cer": 0.0126,
+          "cer_mean": 0.0165,
+          "wer": 0.0558,
+          "wer_mean": 0.0649,
+          "ned_mean": 0.9835,
+          "exact": 0.0968,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 3.498,
+          "pages_per_min": 17.15
+        },
+        "low_quality": {
+          "pages": 31,
+          "cer": 0.0298,
+          "cer_mean": 0.0391,
+          "wer": 0.1149,
+          "wer_mean": 0.1225,
+          "ned_mean": 0.9609,
+          "exact": 0.0323,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 1.374,
+          "pages_per_min": 43.67
+        },
+        "print_defects": {
+          "pages": 31,
+          "cer": 0.0418,
+          "cer_mean": 0.0515,
+          "wer": 0.1383,
+          "wer_mean": 0.1575,
+          "ned_mean": 0.9485,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 2.124,
+          "pages_per_min": 28.25
+        },
+        "distortions": {
+          "pages": 31,
+          "cer": 0.3212,
+          "cer_mean": 0.2746,
+          "wer": 0.3734,
+          "wer_mean": 0.3339,
+          "ned_mean": 0.7254,
+          "exact": 0.0,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 1.848,
+          "pages_per_min": 32.47
+        }
+      },
+      "peak_rss_mb": 3112.3,
+      "wall_s": 385.0
+    },
+    "unlimited": {
+      "pages": 31,
+      "summary": {
+        "pages": 31,
+        "cer": 0.0909,
+        "cer_mean": 0.1259,
+        "wer": 0.1363,
+        "wer_mean": 0.1743,
+        "ned_mean": 0.8785,
+        "exact": 0.0645,
+        "empty": 0,
+        "runaway": 0,
+        "latency_s_mean": 56.674,
+        "pages_per_min": 1.06
+      },
+      "by_variant": {
+        "originals": {
+          "pages": 31,
+          "cer": 0.0909,
+          "cer_mean": 0.1259,
+          "wer": 0.1363,
+          "wer_mean": 0.1743,
+          "ned_mean": 0.8785,
+          "exact": 0.0645,
+          "empty": 0,
+          "runaway": 0,
+          "latency_s_mean": 56.674,
+          "pages_per_min": 1.06
+        }
+      },
+      "peak_rss_mb": 337.1,
+      "wall_s": 1756.9
+    }
+  }
+}

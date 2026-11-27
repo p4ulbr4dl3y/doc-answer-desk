@@ -1,0 +1,83 @@
+{
+  "primary": "nli_max",
+  "mode": "row/segment level, max over segments per citation, then max over citations",
+  "counts": {
+    "dev_false_answers": 30,
+    "dev_answerable": 132,
+    "ood_false_answers": 14,
+    "clean_answerable": 356
+  },
+  "auc": {
+    "nli_max": {
+      "dev": 0.5454545454545454,
+      "ood_vs_clean": 0.6753611556982343
+    },
+    "nli_mean": {
+      "dev": 0.555050505050505,
+      "ood_vs_clean": 0.6835874799357945
+    },
+    "nli_min": {
+      "dev": 0.5805555555555556,
+      "ood_vs_clean": 0.6522873194221509
+    }
+  },
+  "operating": {
+    "nli_max": {
+      "threshold": 0.0007852050475776196,
+      "ood_refused_before": 47,
+      "ood_new_refusals": 1,
+      "ood_refusal": 0.7868852459016393,
+      "ood_total": 61,
+      "ood_false_left": 13,
+      "dev_near_miss_before": 70,
+      "dev_near_miss_new": 1,
+      "dev_near_miss_refusal": 0.71,
+      "dev_false_refusal_before": 6,
+      "dev_false_refusal_new": 3,
+      "dev_false_refusal_total": 0.06521739130434782,
+      "dev_answerable_total": 138,
+      "clean_false_refusal": 0.038461538461538464,
+      "clean_answerable_total": 364,
+      "dev_caught": 1,
+      "dev_false_refusal_from_threshold": 3
+    },
+    "nli_mean": {
+      "threshold": 0.0007852050475776196,
+      "ood_refused_before": 47,
+      "ood_new_refusals": 1,
+      "ood_refusal": 0.7868852459016393,
+      "ood_total": 61,
+      "ood_false_left": 13,
+      "dev_near_miss_before": 70,
+      "dev_near_miss_new": 1,
+      "dev_near_miss_refusal": 0.71,
+      "dev_false_refusal_before": 6,
+      "dev_false_refusal_new": 3,
+      "dev_false_refusal_total": 0.06521739130434782,
+      "dev_answerable_total": 138,
+      "clean_false_refusal": 0.04395604395604396,
+      "clean_answerable_total": 364,
+      "dev_caught": 1,
+      "dev_false_refusal_from_threshold": 3
+    },
+    "nli_min": {
+      "threshold": 0.0006857698317617178,
+      "ood_refused_before": 47,
+      "ood_new_refusals": 1,
+      "ood_refusal": 0.7868852459016393,
+      "ood_total": 61,
+      "ood_false_left": 13,
+      "dev_near_miss_before": 70,
+      "dev_near_miss_new": 2,
+      "dev_near_miss_refusal": 0.72,
+      "dev_false_refusal_before": 6,
+      "dev_false_refusal_new": 6,
+      "dev_false_refusal_total": 0.08695652173913043,
+      "dev_answerable_total": 138,
+      "clean_false_refusal": 0.07692307692307693,
+      "clean_answerable_total": 364,
+      "dev_caught": 2,
+      "dev_false_refusal_from_threshold": 6
+    }
+  }
+}

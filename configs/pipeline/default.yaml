@@ -1,0 +1,46 @@
+# Целевой пайплайн v1: ингест + dense-поиск с реранком, всё локально (ADR-0005).
+# Имена плагинов — реальные entry points из packages/; конфиг грузится `load_spec`
+# и проверяется тестом packages/core/tests/test_configs.py.
+#
+# `mode: dense`, а не hybrid: на размеченном наборе hybrid не добавляет ни одного
+# кандидата к dense top-40, а с реранком даёт побитово тот же результат
+# (docs/experiments/2026-10-30-golden-retrieval.md, ADR-0014). Hybrid остаётся
+# доступным режимом и вернётся в дефолт только после настоящего BM25 (s2-lexical-bm25).
+#
+# Ответчика в stages нет: это эталонный retrieval-конфиг. Готовые режимы с ответчиком -
+# `plain.yaml` (один проход) и `production.yaml` (плюс escalate_to: rewrite), ADR-0004.
+version: "2"
+corpus: docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: dense, rrf_k: 60}
+  rerank: {top_n: 8}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - {port: connector, plugin: files, config: {root: data/corpus}}
+  # dpi/max_side/ngram — значения референсного прогона корпуса (ADR-0005).
+  - port: ocr
+    plugin: unlimited
+    config:
+      dpi: 200
+      max_side: 2600
+      no_repeat_ngram_size: 24
+      no_repeat_ngram_window: 1024
+  - {port: chunker, plugin: layout, config: {reading_order: geometry, drop_once_only: true, cut_without_boilerplate: true, chars_per_token: 4.0}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:8090"
+      model: ru-reranker-edge-150m
+      batch: 8

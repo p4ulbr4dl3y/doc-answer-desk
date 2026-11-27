@@ -1,0 +1,5 @@
+{$OCRAG_SITE_ADDRESS:localhost} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy web-edge:80
+}

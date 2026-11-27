@@ -1,0 +1,98 @@
+{
+  "counts": {
+    "dev_false_answers": 30,
+    "dev_answerable": 132,
+    "ood_false_answers": 14,
+    "clean_answerable": 356
+  },
+  "auc": {
+    "reverse_max": {
+      "dev": 0.48333333333333334,
+      "ood_vs_clean": 0.8023675762439807
+    },
+    "reverse_min": {
+      "dev": 0.5714646464646465,
+      "ood_vs_clean": 0.8023675762439807
+    },
+    "reverse_mean": {
+      "dev": 0.5358585858585858,
+      "ood_vs_clean": 0.8045746388443018
+    },
+    "combined_max": {
+      "dev": 0.6964646464646465,
+      "ood_vs_clean": 0.9439775910364145
+    },
+    "combined_mean": {
+      "dev": 0.6967171717171717,
+      "ood_vs_clean": 0.9409763905562225
+    }
+  },
+  "operating": {
+    "reverse_max": {
+      "threshold": -3.8697001934051514,
+      "ood_answered": 14,
+      "ood_new_refusals": 4,
+      "ood_false_answers_left": 10,
+      "dev_answered": 162,
+      "dev_new_refusals": 2,
+      "dev_false_refusals": 1,
+      "clean_false_refusals": 11,
+      "clean_total": 357,
+      "dev_caught": 2,
+      "dev_false_refusal_from_threshold": 1
+    },
+    "reverse_min": {
+      "threshold": -4.098741054534912,
+      "ood_answered": 14,
+      "ood_new_refusals": 8,
+      "ood_false_answers_left": 6,
+      "dev_answered": 162,
+      "dev_new_refusals": 5,
+      "dev_false_refusals": 6,
+      "clean_false_refusals": 18,
+      "clean_total": 357,
+      "dev_caught": 5,
+      "dev_false_refusal_from_threshold": 6
+    },
+    "reverse_mean": {
+      "threshold": -3.16233491897583,
+      "ood_answered": 14,
+      "ood_new_refusals": 8,
+      "ood_false_answers_left": 6,
+      "dev_answered": 162,
+      "dev_new_refusals": 4,
+      "dev_false_refusals": 6,
+      "clean_false_refusals": 26,
+      "clean_total": 357,
+      "dev_caught": 4,
+      "dev_false_refusal_from_threshold": 6
+    },
+    "combined_max": {
+      "threshold": -3.8697001934051514,
+      "ood_answered": 14,
+      "ood_new_refusals": 13,
+      "ood_false_answers_left": 1,
+      "dev_answered": 162,
+      "dev_new_refusals": 6,
+      "dev_false_refusals": 6,
+      "clean_false_refusals": 24,
+      "clean_total": 357,
+      "dev_caught": 6,
+      "dev_false_refusal_from_threshold": 6
+    },
+    "combined_mean": {
+      "threshold": -4.5134278535842896,
+      "ood_answered": 14,
+      "ood_new_refusals": 13,
+      "ood_false_answers_left": 1,
+      "dev_answered": 162,
+      "dev_new_refusals": 7,
+      "dev_false_refusals": 2,
+      "clean_false_refusals": 11,
+      "clean_total": 357,
+      "dev_caught": 7,
+      "dev_false_refusal_from_threshold": 2
+    }
+  },
+  "primary": "reverse_min"
+}

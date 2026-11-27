@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: ocrrag-pgvector
+    environment:
+      POSTGRES_USER: ocrrag
+      POSTGRES_PASSWORD: ocrrag
+      POSTGRES_DB: ocrrag
+    ports:
+      - "55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ocrrag -d ocrrag"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    volumes:
+      - pgvector-data:/var/lib/postgresql/data
+
+volumes:
+  pgvector-data:

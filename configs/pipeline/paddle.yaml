@@ -1,0 +1,54 @@
+# Тот же пайплайн, что `default.yaml`, но OCR-стадия - PP-OCRv6 на CPU вместо
+# Unlimited-OCR-2. `default.yaml` не меняем: его значения привязаны к референсному
+# корпусу (ADR-0005), смена OCR-стадии требует переингеста и отдельного прогона eval.
+#
+# `size: tiny` - замеренный дефолт (`PP-OCRv6_small_det` + 2.4 МБ кириллическая rec):
+# CER 0.088 на ru-ocr-benchmark-hard, 24 страницы в минуту, 3.1 ГБ
+# (docs/experiments/2026-11-01-ocr-ru-cpu.md). `medium` меняет обе модели и стоит 6x
+# времени без выигрыша по WER.
+#
+# `layout: true` включает PP-DocLayoutV3: регионы и типизированные блоки. Текст читает
+# страничный детектор строк, регион задаёт только тип; блоки идут в порядке строк, а не
+# регионов, иначе формы и колонки подписей переставляются (ADR-0045). `tables: true`
+# отправляет табличные регионы в cell detection + SLANet, текст ячеек читает та же
+# кириллическая rec.
+version: "2"
+corpus: docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  # Страницы приходят с `ordered: true`; чанкер читает их как есть и не пересобирает
+  # порядок по геометрии. `respect_layout: true` разрешён, потому что OCR объявляет
+  # `layout` и `tables` (packages/core/src/ocrrag_core/rules.py).
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: dense, rrf_k: 60}
+  rerank: {top_n: 8}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - {port: connector, plugin: files, config: {root: data/corpus}}
+  - port: ocr
+    plugin: paddle
+    config:
+      size: tiny
+      dpi: 200
+      max_side: 2600
+      det_limit_side_len: 960
+      mkldnn: true
+      layout: true
+      tables: true
+  - {port: chunker, plugin: layout, config: {reading_order: geometry, drop_once_only: true, cut_without_boilerplate: true, chars_per_token: 4.0}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, hnsw_ef_search: 40, bm25_k1: 1.2, bm25_b: 0.75}}
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:8090"
+      model: ru-reranker-edge-150m
+      batch: 8

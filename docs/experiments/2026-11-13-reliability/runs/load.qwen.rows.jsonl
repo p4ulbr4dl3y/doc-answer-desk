@@ -1,0 +1,20 @@
+{"query": "Какова величина прогнозных расходов на лесное хозяйство за 2019 год?", "status": 200, "error": "", "refused": false, "citations": 1, "latency_s": 5.684932374977507, "concurrency": 1}
+{"query": "Какова площадь лесопатологических обследований, всего, по фактическим показателям за 2019 год?", "status": 200, "error": "", "refused": false, "citations": 2, "latency_s": 7.073556042043492, "concurrency": 1}
+{"query": "Какова величина поступлений от заготовки древесины в федеральный бюджет за 2019 год?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 12.651053917012177, "concurrency": 1}
+{"query": "Какова величина среднего размера платы за заготовку живицы на 2019 год?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 11.338921583024785, "concurrency": 1}
+{"query": "Сколько гектаров лесовосстановления всего запланировано на 2019 год?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 12.3044227079954, "concurrency": 1}
+{"query": "Какова плановая протяжённость прокладки просек и противопожарных разрывов на 2019 год?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 12.388674499932677, "concurrency": 1}
+{"query": "Каков государственный регистрационный номер приказа, дата государственной регистрации которого — 16.10.2018?", "status": 200, "error": "", "refused": false, "citations": 1, "latency_s": 6.950399416033179, "concurrency": 1}
+{"query": "Какова величина чистых иностранных активов на 01.04.2028?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 8.756410542060621, "concurrency": 1}
+{"query": "Какова величина ценных бумаг на 31.07.2028?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 12.126417291001417, "concurrency": 1}
+{"query": "Какова величина чистых иностранных активов на 01.06.2028?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 9.608170125051402, "concurrency": 1}
+{"query": "Какова величина прогнозных расходов на лесное хозяйство за 2019 год?", "status": 200, "error": "", "refused": false, "citations": 1, "latency_s": 20.375010499963537, "concurrency": 4}
+{"query": "Какова площадь лесопатологических обследований, всего, по фактическим показателям за 2019 год?", "status": 200, "error": "", "refused": false, "citations": 2, "latency_s": 20.000560833024792, "concurrency": 4}
+{"query": "Какова величина поступлений от заготовки древесины в федеральный бюджет за 2019 год?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 47.17544420796912, "concurrency": 4}
+{"query": "Какова величина среднего размера платы за заготовку живицы на 2019 год?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 35.041850792011246, "concurrency": 4}
+{"query": "Сколько гектаров лесовосстановления всего запланировано на 2019 год?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 28.1178450420266, "concurrency": 4}
+{"query": "Какова плановая протяжённость прокладки просек и противопожарных разрывов на 2019 год?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 26.779773624963127, "concurrency": 4}
+{"query": "Каков государственный регистрационный номер приказа, дата государственной регистрации которого — 16.10.2018?", "status": 200, "error": "", "refused": false, "citations": 1, "latency_s": 10.885754166985862, "concurrency": 4}
+{"query": "Какова величина чистых иностранных активов на 01.04.2028?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 23.261678332928568, "concurrency": 4}
+{"query": "Какова величина ценных бумаг на 31.07.2028?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 22.491249250015244, "concurrency": 4}
+{"query": "Какова величина чистых иностранных активов на 01.06.2028?", "status": 200, "error": "", "refused": true, "citations": 0, "latency_s": 22.251801208010875, "concurrency": 4}

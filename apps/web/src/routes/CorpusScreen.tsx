@@ -1,0 +1,396 @@
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useCallback, useMemo, useState } from 'react'
+
+import { can, documentsOf, useCorpusIndex, useMe, useUpdateDocumentMeta } from '@/api/queries'
+import { DocumentRow } from '@/components/DocumentRow'
+
+import { CorpusControls } from './corpus/Controls'
+import { FacetBar } from './corpus/Facets'
+import { ListSkeleton, PendingHeaderCheck, PendingHeaderTitle } from './corpus/ListSkeleton'
+import { SelectionBar } from './corpus/SelectionBar'
+import { useBulkJob } from './corpus/useBulkJob'
+import { useCorpusQuery } from './corpus/useCorpusQuery'
+import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
+import { encodeTag, filterParams, isFiltering, parseTag, tagFacets, toggleTag } from '@/lib/corpus'
+import type { CorpusFilters, Tag } from '@/lib/corpus'
+import {
+  collidingNames,
+  corpusPages,
+  documentName,
+  documentsLabel,
+  elideUnderNames,
+  fileLabel,
+} from '@/lib/format'
+import { CORPUS_PAGE_SIZE, DEFAULT_CORPUS_SORT, type CorpusSortOption } from '@/lib/search'
+import { uploadFormats } from '@/lib/upload'
+import { useChromeInset } from '@/hooks/useChromeInset'
+import { usePageTitle } from '@/hooks/usePageTitle'
+
+export function CorpusScreen() {
+  usePageTitle('Документы')
+  const me = useMe()
+  const navigate = useNavigate()
+  const search = useSearch({ from: '/corpus' })
+  const meta = useUpdateDocumentMeta()
+
+  const { query, setQuery, needle } = useCorpusQuery(search.q, navigate)
+  // Ordering lives in the URL with the filters: a link that names a corpus page has to
+  // mean the same list to the person who opens it.
+  const rawSort = search.sort ?? DEFAULT_CORPUS_SORT
+  const sort = rawSort === 'relevance' && !needle ? DEFAULT_CORPUS_SORT : rawSort
+  // Selection is deliberately not in the URL: narrowing the list must not drop what the
+  // reader already picked from another filter.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const inset = useChromeInset()
+
+  // The chips live in the URL, so a link means the same list to whoever opens it. They are
+  // also the server's parameters: the list arrives already narrowed, with `total` and the
+  // facets counted over the whole corpus rather than over the pages this screen loaded.
+  const tags = useMemo(
+    () => (search.tags ?? []).map(parseTag).filter((tag): tag is Tag => tag !== null),
+    [search.tags],
+  )
+  const filters = useMemo<CorpusFilters>(() => ({ tags }), [tags])
+  const filtering = isFiltering(filters)
+  const params = useMemo(() => filterParams(filters), [filters])
+  const index = useCorpusIndex(needle, sort, search.limit, true, params)
+
+  const documents = useMemo(() => documentsOf(index.data), [index.data])
+  // Every page describes the same set, so the first one is the answer about it: the total
+  // and the counts the chips print.
+  const page = index.data?.pages[0]
+  const total = page?.total ?? 0
+  // Whether the corpus itself has anything to order. Only an answer about the whole corpus
+  // can say so - no query, no chip, not the previous page kept on screen - and the verdict
+  // then holds while the reader types: a control that appeared with the first letter would
+  // squeeze the field under the cursor. Until the answer arrives the control stays.
+  const [orderable, setOrderable] = useState(true)
+  const settled = !index.isPending && !index.isError && !index.isPlaceholderData
+  if (settled && !needle && !filtering && orderable !== total > 1) setOrderable(total > 1)
+  // The server applied the chips before the cursor: what arrived is what the filters leave.
+  const shown = documents
+  // A file name distinguishes rows whose titles collide, as in the picker.
+  const colliding = useMemo(
+    () => collidingNames(shown.map((document) => documentName(document))),
+    [shown],
+  )
+  // Show only the distinguishing part of colliding file names.
+  const sourceLabels = useMemo(
+    () =>
+      elideUnderNames(
+        shown
+          .filter((document) => colliding.has(documentName(document)))
+          .map((document) => {
+            const name = documentName(document)
+            const file = fileLabel(document.source_name || document.source)
+            return { id: document.document_id, name, label: file === name ? '' : file }
+          })
+          .filter((row) => row.label.length > 0),
+      ),
+    [colliding, shown],
+  )
+  // Counted by the server over the corpus behind the query, before the chips narrow it: a
+  // selected chip must not erase the alternatives the reader did not select (ADR-0065).
+  const tagOptions = useMemo(() => tagFacets(page), [page])
+  const selectedIds = useMemo(
+    () => documents.filter((doc) => selected.has(doc.document_id)).map((doc) => doc.document_id),
+    [documents, selected],
+  )
+  const selectedShown = useMemo(
+    () => shown.filter((doc) => selected.has(doc.document_id)).length,
+    [shown, selected],
+  )
+  const allShownSelected = shown.length > 0 && selectedShown === shown.length
+  const partlySelected = selectedShown > 0 && !allShownSelected
+
+  // A page count is a sum, and a sum over pages nobody loaded is a guess. The number
+  // appears only when the whole (filtered) corpus is on screen; the footer says how many
+  // are still behind the button.
+  const whole = total > 0 && documents.length === total
+  const pages = whole ? corpusPages(documents, documents.length) : null
+  const hasMore = Boolean(index.hasNextPage) || documents.length < total
+
+  // The head of the list names its scope: the whole corpus, the count behind the search, or
+  // what the filters left. All three are the server's `total` now, so there is no "из
+  // загруженных" caveat left to print. While loading it can only name the screen — the count
+  // is not known yet, and a number that appears later moves the list under the reader's eyes.
+  // The page header already says «Документы»; saying it again here was a second h1/h2.
+  const heading =
+    index.isPending || index.isError
+      ? null
+      : filtering || (needle && total > 0)
+        ? `Найдено: ${documentsLabel(total)}`
+        : documentsLabel(total)
+
+  const canEdit = can(me.data, 'ingest')
+  const {
+    enqueue,
+    busy,
+    error: actionError,
+  } = useBulkJob({
+    onQueued: () => setSelected(new Set()),
+  })
+
+  function narrow(patch: { tags?: string[] }) {
+    void navigate({
+      to: '/corpus',
+      search: (prev) => ({ ...prev, limit: prev.limit ?? CORPUS_PAGE_SIZE, ...patch }),
+      replace: true,
+    })
+  }
+
+  function applyTag(tag: Tag) {
+    const next = toggleTag(tags, tag)
+    narrow({ tags: next.length > 0 ? next.map(encodeTag) : undefined })
+  }
+
+  function clearFilters() {
+    narrow({ tags: undefined })
+  }
+
+  function applySort(value: CorpusSortOption) {
+    void navigate({
+      to: '/corpus',
+      search: (prev) => ({
+        ...prev,
+        limit: prev.limit ?? CORPUS_PAGE_SIZE,
+        sort: value === DEFAULT_CORPUS_SORT ? undefined : value,
+      }),
+      replace: true,
+    })
+  }
+
+  const toggleSelection = useCallback((documentId: string, on: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(documentId)
+      else next.delete(documentId)
+      return next
+    })
+  }, [])
+
+  function toggleAll() {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      for (const doc of shown) {
+        if (allShownSelected) next.delete(doc.document_id)
+        else next.add(doc.document_id)
+      }
+      return next
+    })
+  }
+
+  function askSelected() {
+    if (selectedIds.length === 0) return
+    void navigate({
+      to: '/',
+      search: (prev) => ({ ...prev, docs: selectedIds }),
+    })
+  }
+
+  async function deleteSelected() {
+    await enqueue(
+      { action: 'delete', document_ids: selectedIds, attrs: {} },
+      'Не удалось создать задание. Попробуйте ещё раз.',
+    )
+    setConfirmDelete(false)
+  }
+
+  return (
+    // One centred column, the width a list is read at: the name, the file and the pencil
+    // were spread over 1240px, so a row was mostly a walk back from its own control to its
+    // own words. 48rem is the list's width (the search screen sits at the measure, 38rem:
+    // a fragment is read, a document is scanned by name).
+    <div className="mx-auto w-full max-w-3xl space-y-5">
+      {/* No "Загрузить" here: the «Загрузка» tab leads to the same place and is always on
+          screen, so a header button was a second name for one destination. An action does
+          appear on an empty list, where there is nothing else to click. */}
+      <PageHeader title="Документы" />
+
+      <CorpusControls
+        query={query}
+        onQuery={setQuery}
+        sort={sort}
+        onSort={applySort}
+        orderable={orderable}
+      />
+
+      {tagOptions.length > 0 || filtering ? (
+        <FacetBar
+          tags={tags}
+          tagOptions={tagOptions}
+          filtering={filtering}
+          onTag={applyTag}
+          onClear={clearFilters}
+        />
+      ) : null}
+
+      {/*
+        Selection follows the reader: the bar sticks to the top of the viewport while the
+        list scrolls, so the action is reachable from a row far below the first one. On a
+        phone the bar sits at the very top, above the system inset.
+      */}
+      {selectedIds.length > 0 ? (
+        <SelectionBar
+          count={selectedIds.length}
+          inset={inset}
+          canEdit={canEdit}
+          busy={busy}
+          confirm={confirmDelete}
+          onConfirmDelete={setConfirmDelete}
+          onDelete={() => void deleteSelected()}
+          onAsk={askSelected}
+          onClear={() => {
+            setSelected(new Set())
+            setConfirmDelete(false)
+          }}
+          error={actionError}
+        />
+      ) : null}
+
+      {/*
+        An empty list is not a card. A card is a surface for something to be in: with nothing
+        to be in it, a border, a heading row and a centred sentence under a left-aligned
+        heading is furniture, and the heading would be the second statement of the verdict
+        the sentence already gives. So the verdict stands on the page, where the search
+        screen's emptiness stands too.
+      */}
+      {!index.isPending && !index.isError && shown.length === 0 && !hasMore ? (
+        filtering ? (
+          <EmptyState title="Под фильтр ничего не подошло">
+            Попробуйте другой тег или снимите фильтры.
+          </EmptyState>
+        ) : needle ? (
+          <EmptyState
+            title="Ничего не нашлось"
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
+                Сбросить поиск
+              </Button>
+            }
+          >
+            Попробуйте другое слово.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            title="Документов пока нет"
+            // Only a reader who may upload is invited to: everyone else would land on
+            // «Загрузка недоступна».
+            action={
+              canEdit ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void navigate({ to: '/queue' })}
+                >
+                  Загрузить
+                </Button>
+              ) : undefined
+            }
+          >
+            {canEdit ? `Подойдут ${uploadFormats()}.` : 'Здесь появятся загруженные документы.'}
+          </EmptyState>
+        )
+      ) : null}
+
+      {/*
+        The list is its own table: the select-all box sits in the checkbox column it
+        controls, and the count sits where the titles start, so the two edges of the list
+        line up with the rows under them.
+      */}
+      {index.isPending || index.isError || shown.length > 0 || hasMore ? (
+        <Card
+          leading={
+            index.isPending ? (
+              <PendingHeaderCheck />
+            ) : shown.length > 0 ? (
+              <label
+                title="Выбрать все на этой странице"
+                className="flex size-11 shrink-0 items-center justify-center"
+              >
+                <Checkbox
+                  checked={allShownSelected}
+                  onChange={toggleAll}
+                  indeterminate={partlySelected}
+                />
+                <span className="sr-only">Выбрать все на этой странице</span>
+              </label>
+            ) : null
+          }
+          title={heading ?? undefined}
+          actions={
+            index.isPending ? (
+              <PendingHeaderTitle />
+            ) : pages ? (
+              <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
+                {pages}
+              </span>
+            ) : null
+          }
+        >
+          {index.isPending ? <ListSkeleton /> : null}
+
+          {index.isError ? (
+            <div className="px-4 py-4">
+              <ErrorNotice
+                error={index.error}
+                title="Список не загрузился"
+                onRetry={() => void index.refetch()}
+              />
+            </div>
+          ) : null}
+
+          {/* Keyboard only, and only when the list is long enough to be a maze. */}
+          {shown.length > 4 ? (
+            <a
+              href="#corpus-end"
+              className="sr-only focus:not-sr-only focus:mx-4 focus:mt-2 focus:inline-block focus:text-small focus:text-ink focus:underline focus:decoration-marker focus:decoration-2 focus:underline-offset-4"
+            >
+              В конец списка
+            </a>
+          ) : null}
+
+          <ul className="divide-y divide-rule">
+            {shown.map((document) => (
+              <DocumentRow
+                key={document.document_id}
+                document={document}
+                selected={selected.has(document.document_id)}
+                onSelect={toggleSelection}
+                activeTags={tags}
+                showSource={colliding.has(documentName(document))}
+                sourceLabel={sourceLabels.get(document.document_id)}
+                showAdded={sort === 'added'}
+                onRename={async (documentId, title) => {
+                  await meta.mutateAsync({ documentId, title })
+                }}
+                onFilterTag={applyTag}
+                canRename={canEdit}
+              />
+            ))}
+          </ul>
+
+          {/* The skip link above lands here, whether or not there is another page. */}
+          <div id="corpus-end" />
+
+          {hasMore ? (
+            <footer className="flex items-center justify-end border-t border-rule px-4 py-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-mr-3 numeric md:-mr-2.5"
+                onClick={() => void index.fetchNextPage()}
+                disabled={index.isFetchingNextPage}
+              >
+                {index.isFetchingNextPage
+                  ? 'Загружаю…'
+                  : `Показать ещё (${total - documents.length})`}
+              </Button>
+            </footer>
+          ) : null}
+        </Card>
+      ) : null}
+    </div>
+  )
+}

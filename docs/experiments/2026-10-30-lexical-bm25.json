@@ -1,0 +1,1853 @@
+{
+  "experiment": "lexical-bm25",
+  "date": "2026-10-30",
+  "commit": "8ad30be",
+  "branch": "feat/s2-lexical-bm25",
+  "corpus": {
+    "dir": "~/work/corpus/distill-ocr/subset30",
+    "version": "uocr2-q4km-ru-20261028",
+    "documents": 30,
+    "chunks": 517,
+    "avgdl": 245.584
+  },
+  "dataset": {
+    "file": "data/golden/distill-subset30-v0.jsonl",
+    "status": "silver",
+    "split": "dev",
+    "questions": 60,
+    "answerable": 50
+  },
+  "method": {
+    "k": 40,
+    "rrf_k": 60,
+    "rerank_top_n": 40,
+    "metrics_version": 1,
+    "bootstrap": {
+      "resamples": 10000,
+      "seed": 20261029,
+      "unit": "question"
+    },
+    "bm25": {
+      "k1": 1.2,
+      "b": 0.75,
+      "idf": "ln(1 + (N - df + 0.5) / (df + 0.5))"
+    },
+    "query": "lexemes of the question joined with | (OR), each wrapped in quote_literal",
+    "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_5280a270"
+  },
+  "runs": {
+    "lab_python_bm25": {
+      "why": "formula in Python over the stored tsv; isolates the formula from ingest",
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_5280a270",
+      "variants": {
+        "dense": {
+          "recall@10": 0.94,
+          "recall@40": 1.0,
+          "doc_recall@10": 0.98,
+          "mrr@10": 0.7465238095238095,
+          "ndcg@10": 0.7826917133993461
+        },
+        "lexical": {
+          "recall@10": 0.78,
+          "recall@40": 0.98,
+          "doc_recall@10": 0.98,
+          "mrr@10": 0.5151666666666667,
+          "ndcg@10": 0.5713350717852215
+        },
+        "bm25": {
+          "recall@10": 0.99,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.847,
+          "ndcg@10": 0.8739330363961534
+        },
+        "fused": {
+          "recall@10": 0.94,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.7210238095238095,
+          "ndcg@10": 0.7682277396184817
+        },
+        "fused_bm25": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.8274126984126984,
+          "ndcg@10": 0.8621362665743348
+        },
+        "fused_bm25_w0.5": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.805968253968254,
+          "ndcg@10": 0.8432309741519307
+        }
+      },
+      "candidates": {
+        "bm25_hits_mean": 36.53333333333333,
+        "new_candidates_lexical_mean": 24.916666666666668,
+        "new_candidates_bm25_mean": 22.716666666666665,
+        "relevant_only_in_lexical": 0,
+        "relevant_only_in_bm25": 0
+      }
+    },
+    "plugin_sql_bm25": {
+      "why": "same lab on the branch with BM25 inside search_lexical: `lexical` is SQL now",
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_5280a270",
+      "variants": {
+        "dense": {
+          "recall@10": 0.94,
+          "recall@40": 1.0,
+          "doc_recall@10": 0.98,
+          "mrr@10": 0.7465238095238095,
+          "ndcg@10": 0.7826917133993461
+        },
+        "lexical": {
+          "recall@10": 0.99,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.847,
+          "ndcg@10": 0.8739330363961534
+        },
+        "bm25": {
+          "recall@10": 0.99,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.847,
+          "ndcg@10": 0.8739330363961534
+        },
+        "fused": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.8274126984126984,
+          "ndcg@10": 0.8621362665743348
+        },
+        "fused_bm25": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.8274126984126984,
+          "ndcg@10": 0.8621362665743348
+        },
+        "fused_bm25_w0.5": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.805968253968254,
+          "ndcg@10": 0.8432309741519307
+        }
+      },
+      "parity": {
+        "lexical_sql_equals_bm25_python": {
+          "recall@10": true,
+          "recall@40": true,
+          "doc_recall@10": true,
+          "mrr@10": true,
+          "ndcg@10": true
+        },
+        "scores_identical_per_question": true
+      }
+    },
+    "rerank": {
+      "why": "ADR-0014 barrier: fused_bm25 + rerank must beat dense + rerank",
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_5280a270",
+      "variants": {
+        "dense": {
+          "recall@10": 0.94,
+          "recall@40": 1.0,
+          "doc_recall@10": 0.98,
+          "mrr@10": 0.7465238095238095,
+          "ndcg@10": 0.7826917133993461
+        },
+        "lexical": {
+          "recall@10": 0.99,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.847,
+          "ndcg@10": 0.8739330363961534
+        },
+        "bm25": {
+          "recall@10": 0.99,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.847,
+          "ndcg@10": 0.8739330363961534
+        },
+        "fused": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.8274126984126984,
+          "ndcg@10": 0.8621362665743348
+        },
+        "fused_bm25": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.8274126984126984,
+          "ndcg@10": 0.8621362665743348
+        },
+        "fused_bm25_w0.5": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.805968253968254,
+          "ndcg@10": 0.8432309741519307
+        },
+        "fused_bm25+rerank": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.9211904761904762,
+          "ndcg@10": 0.9364561100607176
+        }
+      },
+      "dense_rerank_baseline": "docs/experiments/2026-10-30-lexical-or-semantics.json (same set/spec)"
+    },
+    "rerank_lexical_first_stage": {
+      "why": "is the invariance specific to fusion, or does the first stage not matter at all?",
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_5280a270",
+      "variants": {
+        "dense": {
+          "recall@10": 0.94,
+          "recall@40": 1.0,
+          "doc_recall@10": 0.98,
+          "mrr@10": 0.7465238095238095,
+          "ndcg@10": 0.7826917133993461
+        },
+        "lexical": {
+          "recall@10": 0.99,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.847,
+          "ndcg@10": 0.8739330363961534
+        },
+        "bm25": {
+          "recall@10": 0.99,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.847,
+          "ndcg@10": 0.8739330363961534
+        },
+        "fused": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.8274126984126984,
+          "ndcg@10": 0.8621362665743348
+        },
+        "fused_bm25": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.8274126984126984,
+          "ndcg@10": 0.8621362665743348
+        },
+        "fused_bm25_w0.5": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.805968253968254,
+          "ndcg@10": 0.8432309741519307
+        },
+        "bm25+rerank": {
+          "recall@10": 1.0,
+          "recall@40": 1.0,
+          "doc_recall@10": 1.0,
+          "mrr@10": 0.9211904761904762,
+          "ndcg@10": 0.9364561100607176
+        }
+      }
+    }
+  },
+  "heldout": {
+    "why": "informational replication of the ranking win; not used to pick formula or weights",
+    "split": "heldout",
+    "answerable": 25,
+    "variants": {
+      "dense": {
+        "recall@10": 0.92,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.7879999999999999,
+        "ndcg@10": 0.8062637809140923
+      },
+      "lexical": {
+        "recall@10": 0.94,
+        "recall@40": 0.96,
+        "doc_recall@10": 0.96,
+        "mrr@10": 0.8346666666666667,
+        "ndcg@10": 0.8516448334812006
+      },
+      "bm25": {
+        "recall@10": 0.94,
+        "recall@40": 0.96,
+        "doc_recall@10": 0.96,
+        "mrr@10": 0.8346666666666667,
+        "ndcg@10": 0.8516448334812006
+      },
+      "fused": {
+        "recall@10": 0.925,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.8461111111111111,
+        "ndcg@10": 0.8430066370828415
+      },
+      "fused_bm25": {
+        "recall@10": 0.925,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.8461111111111111,
+        "ndcg@10": 0.8430066370828415
+      },
+      "fused_bm25_w0.5": {
+        "recall@10": 0.92,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.7646666666666667,
+        "ndcg@10": 0.7910684981508982
+      }
+    },
+    "note": "`lexical` here is the plugin (already bm25), so it equals `bm25`; ts_rank_cd baseline for heldout was not rerun"
+  },
+  "bootstrap": {
+    "ts_rank_cd_to_bm25": {
+      "ndcg@10": {
+        "comparison": "dev: ts_rank_cd -> bm25",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.3025979646109318,
+        "low": 0.21059217592721727,
+        "high": 0.39877188655188744,
+        "share_positive": 1.0,
+        "better": 31,
+        "worse": 1,
+        "equal": 18
+      },
+      "mrr@10": {
+        "comparison": "dev: ts_rank_cd -> bm25",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.33183333333333337,
+        "low": 0.231,
+        "high": 0.43616666666666665,
+        "share_positive": 1.0,
+        "better": 29,
+        "worse": 0,
+        "equal": 21
+      },
+      "recall@10": {
+        "comparison": "dev: ts_rank_cd -> bm25",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.21,
+        "low": 0.1,
+        "high": 0.32,
+        "share_positive": 1.0,
+        "better": 11,
+        "worse": 0,
+        "equal": 39
+      }
+    },
+    "dense_to_bm25": {
+      "ndcg@10": {
+        "comparison": "dev: dense -> bm25",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.09124132299680739,
+        "low": 0.01398870759506364,
+        "high": 0.1751172336173771,
+        "share_positive": 0.99,
+        "better": 16,
+        "worse": 9,
+        "equal": 25
+      },
+      "mrr@10": {
+        "comparison": "dev: dense -> bm25",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.10047619047619047,
+        "low": 0.005476190476190473,
+        "high": 0.2005952380952381,
+        "share_positive": 0.9812,
+        "better": 14,
+        "worse": 8,
+        "equal": 28
+      },
+      "recall@10": {
+        "comparison": "dev: dense -> bm25",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.05,
+        "low": -0.01,
+        "high": 0.12,
+        "share_positive": 0.9147,
+        "better": 3,
+        "worse": 1,
+        "equal": 46
+      }
+    },
+    "dense_to_fused_bm25": {
+      "ndcg@10": {
+        "comparison": "dev: dense -> fused_bm25",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.07944455317498889,
+        "low": 0.028912609168492878,
+        "high": 0.1304861642954564,
+        "share_positive": 0.9988,
+        "better": 17,
+        "worse": 3,
+        "equal": 30
+      },
+      "mrr@10": {
+        "comparison": "dev: dense -> fused_bm25",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.08088888888888889,
+        "low": 0.014833333333333334,
+        "high": 0.14972222222222223,
+        "share_positive": 0.9924,
+        "better": 14,
+        "worse": 3,
+        "equal": 33
+      },
+      "recall@10": {
+        "comparison": "dev: dense -> fused_bm25",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.06,
+        "low": 0.0,
+        "high": 0.14,
+        "share_positive": 0.9557,
+        "better": 3,
+        "worse": 0,
+        "equal": 47
+      }
+    },
+    "fused_tsrank_to_fused_bm25": {
+      "ndcg@10": {
+        "comparison": "dev: fused(ts_rank_cd) -> fused_bm25",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.09390852695585306,
+        "low": 0.03613002893997149,
+        "high": 0.15418394645330655,
+        "share_positive": 0.9996,
+        "better": 17,
+        "worse": 4,
+        "equal": 29
+      },
+      "mrr@10": {
+        "comparison": "dev: fused(ts_rank_cd) -> fused_bm25",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.1063888888888889,
+        "low": 0.035555555555555556,
+        "high": 0.18,
+        "share_positive": 0.9989,
+        "better": 16,
+        "worse": 3,
+        "equal": 31
+      },
+      "recall@10": {
+        "comparison": "dev: fused(ts_rank_cd) -> fused_bm25",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.06,
+        "low": 0.0,
+        "high": 0.14,
+        "share_positive": 0.9527,
+        "better": 3,
+        "worse": 0,
+        "equal": 47
+      }
+    },
+    "dense_rerank_to_fused_bm25_rerank": {
+      "ndcg@10": {
+        "comparison": "dev: dense+rerank -> fused_bm25+rerank",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      "mrr@10": {
+        "comparison": "dev: dense+rerank -> fused_bm25+rerank",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      "recall@10": {
+        "comparison": "dev: dense+rerank -> fused_bm25+rerank",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      }
+    },
+    "heldout_dense_to_bm25": {
+      "ndcg@10": {
+        "comparison": "heldout: dense -> bm25",
+        "metric": "ndcg@10",
+        "questions": 25,
+        "delta": 0.04538105256710811,
+        "low": -0.07373756148129006,
+        "high": 0.1575607633488323,
+        "share_positive": 0.7866,
+        "better": 8,
+        "worse": 3,
+        "equal": 14
+      },
+      "mrr@10": {
+        "comparison": "heldout: dense -> bm25",
+        "metric": "mrr@10",
+        "questions": 25,
+        "delta": 0.04666666666666667,
+        "low": -0.08533333333333333,
+        "high": 0.1733333333333333,
+        "share_positive": 0.7662,
+        "better": 6,
+        "worse": 3,
+        "equal": 16
+      },
+      "recall@10": {
+        "comparison": "heldout: dense -> bm25",
+        "metric": "recall@10",
+        "questions": 25,
+        "delta": 0.02,
+        "low": -0.12,
+        "high": 0.16,
+        "share_positive": 0.5438,
+        "better": 2,
+        "worse": 2,
+        "equal": 21
+      }
+    },
+    "dense_rerank_to_bm25_rerank": {
+      "ndcg@10": {
+        "comparison": "dev: dense+rerank -> bm25+rerank",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      "mrr@10": {
+        "comparison": "dev: dense+rerank -> bm25+rerank",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      "recall@10": {
+        "comparison": "dev: dense+rerank -> bm25+rerank",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      }
+    }
+  },
+  "sensitivity": {
+    "why": "is the win an artefact of the exact weights? five neighbouring points, dev only",
+    "note": "each row is a separate lab run; weights stay at the literature defaults",
+    "settings": {
+      "0.5/0.75": {
+        "recall@10": 0.99,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.865,
+        "ndcg@10": 0.8879317988782783
+      },
+      "1.2/0.0": {
+        "recall@10": 0.97,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.8595555555555555,
+        "ndcg@10": 0.8787903160955669
+      },
+      "1.2/0.5": {
+        "recall@10": 0.99,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.8503333333333333,
+        "ndcg@10": 0.8765516314675825
+      },
+      "1.2/0.75": {
+        "recall@10": 0.99,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.847,
+        "ndcg@10": 0.8739330363961534
+      },
+      "1.2/1.0": {
+        "recall@10": 0.99,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.8615238095238095,
+        "ndcg@10": 0.8857121376353945
+      },
+      "2.0/0.75": {
+        "recall@10": 0.97,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.8581904761904763,
+        "ndcg@10": 0.8777378844170312
+      }
+    }
+  },
+  "latency_ms": {
+    "why": "lexical branch only, same 517-chunk namespace, warm connection, 20 dev queries",
+    "note": "measured with no reranker traffic; `ts_rank_cd` statement from a92d254",
+    "bm25": {
+      "p50": 112.7,
+      "p90": 251.9,
+      "max": 339.2,
+      "mean": 131.3,
+      "n": 20
+    },
+    "ts_rank_cd": {
+      "p50": 5.5,
+      "p90": 7.0,
+      "max": 8.8,
+      "mean": 4.6,
+      "n": 20
+    },
+    "first_call_ms": 245
+  },
+  "per_question": [
+    {
+      "id": "gs-001",
+      "terms": [
+        "1/26",
+        "5",
+        "акт",
+        "ведом",
+        "дерев",
+        "древесин",
+        "запас",
+        "перечетн",
+        "указа"
+      ],
+      "dense_rank": 8,
+      "lexical_rank": 24,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 24,
+      "new_candidates_bm25": 16,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-008",
+      "terms": [
+        "выявл",
+        "заповедник",
+        "нарушен",
+        "насажден",
+        "обследова",
+        "описан",
+        "площад",
+        "совпа",
+        "таксацион",
+        "территор",
+        "устойчив",
+        "утриш",
+        "характеристик"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 28,
+      "new_candidates_bm25": 14,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-009",
+      "terms": [
+        "2",
+        "37/26",
+        "акт",
+        "берез",
+        "ведом",
+        "высот",
+        "м",
+        "перечетн",
+        "указа"
+      ],
+      "dense_rank": 19,
+      "lexical_rank": 15,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 29,
+      "new_candidates_bm25": 17,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-010",
+      "terms": [
+        "37/26",
+        "аварийн",
+        "акт",
+        "дерев",
+        "лосин",
+        "назнач",
+        "национальн",
+        "остр",
+        "парк",
+        "рубк",
+        "скольк"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 5,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 14,
+      "new_candidates_bm25": 9,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-011",
+      "terms": [
+        "42/26",
+        "аварийн",
+        "акт",
+        "дерев",
+        "как",
+        "лосин",
+        "национальн",
+        "обследован",
+        "остр",
+        "парк",
+        "составл",
+        "числ"
+      ],
+      "dense_rank": 10,
+      "lexical_rank": 6,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 16,
+      "new_candidates_bm25": 13,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-012",
+      "terms": [
+        "звоня",
+        "как",
+        "мошенничеств",
+        "номер",
+        "полиц",
+        "попытк",
+        "представ",
+        "след",
+        "сообщ",
+        "сотрудник"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 33,
+      "new_candidates_bm25": 33,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-013",
+      "terms": [
+        "заявлен",
+        "несоглас",
+        "пода"
+      ],
+      "dense_rank": 39,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 31,
+      "new_candidates_bm25": 29,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-014",
+      "terms": [
+        "2063",
+        "вид",
+        "выда",
+        "государствен",
+        "деятельн",
+        "лиценз",
+        "петербургск",
+        "санкт",
+        "санкт-петербургск",
+        "университет"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 21,
+      "new_candidates_bm25": 20,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-015",
+      "terms": [
+        "закрепл",
+        "как",
+        "лиценз",
+        "наименован",
+        "сокращен",
+        "университет"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 32,
+      "new_candidates_bm25": 32,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-017",
+      "terms": [
+        "безопасн",
+        "главн",
+        "прав",
+        "телефон"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 24,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 31,
+      "new_candidates_bm25": 28,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-019",
+      "terms": [
+        "гражда",
+        "должност",
+        "иностра",
+        "работа",
+        "разн",
+        "скольк",
+        "спбгу"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 2,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 17,
+      "new_candidates_bm25": 18,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-020",
+      "terms": [
+        "документ",
+        "как",
+        "медицинск",
+        "нужн",
+        "освидетельствован",
+        "получен",
+        "предостав",
+        "работ",
+        "разрешен",
+        "срок",
+        "течен"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 17,
+      "new_candidates_bm25": 19,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-021",
+      "terms": [
+        "визов",
+        "въезжа",
+        "дне",
+        "договор",
+        "документ",
+        "заключен",
+        "иностранц",
+        "необходим",
+        "отвед",
+        "получен",
+        "режим",
+        "скольк",
+        "трудов"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 20,
+      "new_candidates_bm25": 20,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-022",
+      "terms": [
+        "взиман",
+        "закон",
+        "косвен",
+        "налог",
+        "оказан",
+        "порядк",
+        "протокол",
+        "ратифицирова",
+        "услуг",
+        "федеральн",
+        "форм",
+        "электрон"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 20,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 36,
+      "new_candidates_bm25": 34,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-023",
+      "terms": [
+        "2023",
+        "nps",
+        "адаптац",
+        "год",
+        "значен",
+        "как",
+        "нов",
+        "перв",
+        "показа",
+        "полугод",
+        "программ",
+        "росс",
+        "сотрудник",
+        "фнс",
+        "ца"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 3,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 27,
+      "new_candidates_bm25": 23,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-024",
+      "terms": [
+        "317",
+        "внес",
+        "изменен",
+        "информатизац",
+        "как",
+        "котор",
+        "план",
+        "предыдущ",
+        "распоряжен",
+        "редакц",
+        "утвержд",
+        "фнс"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 3,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 27,
+      "new_candidates_bm25": 17,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-025",
+      "terms": [
+        "долж",
+        "издан",
+        "информатизац",
+        "план",
+        "размещ",
+        "распоряжен",
+        "сайт",
+        "срок",
+        "фнс"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 27,
+      "new_candidates_bm25": 18,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-026",
+      "terms": [
+        "волг",
+        "выпуст",
+        "мальк",
+        "осетров",
+        "скольк"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 0,
+      "new_candidates_bm25": 0,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-028",
+      "terms": [
+        "младшеклассник",
+        "продленк",
+        "репетиторств",
+        "скольк",
+        "сто"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 0,
+      "new_candidates_bm25": 0,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-029",
+      "terms": [
+        "акциз",
+        "бензин",
+        "дизел"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 0,
+      "new_candidates_bm25": 0,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-031",
+      "terms": [
+        "-3",
+        "2014",
+        "аис",
+        "год",
+        "налог",
+        "предусмотр",
+        "рубл",
+        "скольк",
+        "тысяч",
+        "эксплуатац"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 29,
+      "bm25_rank": 4,
+      "new_candidates_lexical": 24,
+      "new_candidates_bm25": 14,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-032",
+      "terms": [
+        "информатизац",
+        "период",
+        "план",
+        "фнс"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 36,
+      "bm25_rank": 3,
+      "new_candidates_lexical": 17,
+      "new_candidates_bm25": 13,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-034",
+      "terms": [
+        "как",
+        "качеств",
+        "менеджмент",
+        "размеща",
+        "сведен",
+        "финансов",
+        "форм",
+        "цел"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 32,
+      "new_candidates_bm25": 31,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-036",
+      "terms": [
+        "б",
+        "здоров",
+        "описыва",
+        "риск",
+        "связа",
+        "спокойн",
+        "стрессоустойчив",
+        "терпелив",
+        "тип"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 5,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 37,
+      "new_candidates_bm25": 37,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-037",
+      "terms": [
+        "институт",
+        "институт-организатор",
+        "кадров",
+        "организатор",
+        "платформ"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 3,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 31,
+      "new_candidates_bm25": 29,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-038",
+      "terms": [
+        "608",
+        "вступа",
+        "как",
+        "минздрав",
+        "отдельн",
+        "подпункт",
+        "положен",
+        "постановлен",
+        "сил",
+        "утвержден",
+        "числ"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 2,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 31,
+      "new_candidates_bm25": 31,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-041",
+      "terms": [
+        "заместител",
+        "имет",
+        "минздрав",
+        "министр",
+        "разреш",
+        "росс",
+        "скольк"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 17,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 35,
+      "new_candidates_bm25": 31,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-042",
+      "terms": [
+        "2012",
+        "аппарат",
+        "год",
+        "минздрав",
+        "предельн",
+        "работник",
+        "установл",
+        "центральн",
+        "числен"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 32,
+      "new_candidates_bm25": 31,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-043",
+      "terms": [
+        "аппарат",
+        "здравоохранен",
+        "министерств",
+        "размеща",
+        "центральн"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 3,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 18,
+      "new_candidates_bm25": 19,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-044",
+      "terms": [
+        "ohranatruda.ru",
+        "баннер",
+        "месяц",
+        "порта",
+        "размещен",
+        "сквозн",
+        "скольк",
+        "сто",
+        "шапк"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 2,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 36,
+      "new_candidates_bm25": 35,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-045",
+      "terms": [
+        "баннер",
+        "долж",
+        "раздел",
+        "размер",
+        "спонсор",
+        "форум"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 35,
+      "new_candidates_bm25": 34,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-046",
+      "terms": [
+        "12",
+        "баннер",
+        "месяц",
+        "раздел",
+        "размещен",
+        "скидк",
+        "скольк",
+        "состав",
+        "спонсор",
+        "стоимост",
+        "учет",
+        "форум"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 36,
+      "new_candidates_bm25": 36,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-047",
+      "terms": [
+        "обсужден",
+        "обществен",
+        "профстандарт",
+        "срок"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 30,
+      "new_candidates_bm25": 30,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-048",
+      "terms": [
+        "координир",
+        "профессиональн",
+        "разработк",
+        "стандарт"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 10,
+      "new_candidates_bm25": 9,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-049",
+      "terms": [
+        "2021",
+        "актуализирова",
+        "бюджет",
+        "вмест",
+        "год",
+        "инициативн",
+        "порядк",
+        "профессиональн",
+        "разработа",
+        "скольк",
+        "стандарт",
+        "счет"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 4,
+      "bm25_rank": 3,
+      "new_candidates_lexical": 21,
+      "new_candidates_bm25": 19,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-051",
+      "terms": [
+        "2021",
+        "вни",
+        "год",
+        "мероприят",
+        "приня",
+        "семинар",
+        "скольк",
+        "труд",
+        "участ",
+        "человек"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 10,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 33,
+      "new_candidates_bm25": 23,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-054",
+      "terms": [
+        "а",
+        "как",
+        "менеджмент",
+        "мосводокана",
+        "отношен",
+        "проверя",
+        "систем",
+        "услуг",
+        "экологическ"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 5,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 32,
+      "new_candidates_bm25": 31,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-055",
+      "terms": [
+        "-2015",
+        "9001",
+        "а",
+        "гост",
+        "действ",
+        "ис",
+        "качеств",
+        "менеджмент",
+        "мосводокана",
+        "р",
+        "сертифицирова",
+        "систем",
+        "стандарт",
+        "экологическ"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 29,
+      "new_candidates_bm25": 28,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-056",
+      "terms": [
+        "баренцев",
+        "доб",
+        "краб",
+        "минт",
+        "скольк"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 15,
+      "new_candidates_bm25": 15,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-057",
+      "terms": [
+        "биткоин",
+        "друг",
+        "криптовалют",
+        "майнинг",
+        "налог",
+        "облага"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 26,
+      "new_candidates_bm25": 25,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-058",
+      "terms": [
+        "2025",
+        "год",
+        "онколог",
+        "поликлиник",
+        "приня",
+        "регион",
+        "скольк",
+        "стоматолог"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 33,
+      "new_candidates_bm25": 28,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-059",
+      "terms": [
+        "вид",
+        "водн",
+        "доб",
+        "как",
+        "мир",
+        "результат",
+        "российск",
+        "синхронистк",
+        "спорт",
+        "чемпионат"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 40,
+      "new_candidates_bm25": 39,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-061",
+      "terms": [
+        "а",
+        "дат",
+        "действ",
+        "качеств",
+        "менеджмент",
+        "мосводокана",
+        "сертификат",
+        "систем"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 31,
+      "new_candidates_bm25": 30,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-062",
+      "terms": [
+        "мосводокана",
+        "нача",
+        "перв",
+        "сертификацион",
+        "цикл"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 3,
+      "bm25_rank": 2,
+      "new_candidates_lexical": 29,
+      "new_candidates_bm25": 30,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-063",
+      "terms": [
+        "11.3",
+        "дат",
+        "един",
+        "кодекс",
+        "налогов",
+        "применя",
+        "сальд",
+        "стат",
+        "счет"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 3,
+      "bm25_rank": 2,
+      "new_candidates_lexical": 34,
+      "new_candidates_bm25": 29,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-064",
+      "terms": [
+        "безвозмездн",
+        "бракова",
+        "ввозн",
+        "взам",
+        "дета",
+        "как",
+        "ндс",
+        "облага",
+        "основан",
+        "переда",
+        "поставщик"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 29,
+      "new_candidates_bm25": 27,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-069",
+      "terms": [
+        "назнач",
+        "налогоплательщик",
+        "неявк",
+        "повестк",
+        "причин",
+        "уважительн",
+        "штраф"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 20,
+      "new_candidates_bm25": 21,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-070",
+      "terms": [
+        "возника",
+        "доход",
+        "как",
+        "лиц",
+        "ндфл",
+        "недвижим",
+        "облага",
+        "обмен",
+        "случа",
+        "физическ"
+      ],
+      "dense_rank": 11,
+      "lexical_rank": 31,
+      "bm25_rank": 6,
+      "new_candidates_lexical": 26,
+      "new_candidates_bm25": 16,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-071",
+      "terms": [
+        "антимонопольн",
+        "групп",
+        "комплаенс",
+        "мер",
+        "направл",
+        "организацион",
+        "правов"
+      ],
+      "dense_rank": 7,
+      "lexical_rank": 8,
+      "bm25_rank": 6,
+      "new_candidates_lexical": 25,
+      "new_candidates_bm25": 24,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-073",
+      "terms": [
+        "дпсп",
+        "зкс",
+        "означа",
+        "сокращен"
+      ],
+      "dense_rank": 8,
+      "lexical_rank": 6,
+      "bm25_rank": 2,
+      "new_candidates_lexical": 12,
+      "new_candidates_bm25": 12,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-077",
+      "terms": [
+        "готов",
+        "график",
+        "заседан",
+        "план",
+        "план-график",
+        "правлен",
+        "представля",
+        "утвержден"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 22,
+      "new_candidates_bm25": 24,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-080",
+      "terms": [
+        "государств",
+        "как",
+        "конституц",
+        "объявля",
+        "отношен",
+        "религ",
+        "российск",
+        "федерац"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": 10,
+      "bm25_rank": 4,
+      "new_candidates_lexical": 13,
+      "new_candidates_bm25": 14,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-081",
+      "terms": [
+        "квалификац",
+        "периодичн",
+        "повышен",
+        "тренер"
+      ],
+      "dense_rank": 3,
+      "lexical_rank": 4,
+      "bm25_rank": 4,
+      "new_candidates_lexical": 26,
+      "new_candidates_bm25": 26,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-082",
+      "terms": [
+        "возглавля",
+        "движен",
+        "кем",
+        "паралимпийск",
+        "росс"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 1,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 27,
+      "new_candidates_bm25": 21,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-083",
+      "terms": [
+        "выплат",
+        "договор",
+        "должн",
+        "задержа",
+        "лиг",
+        "нарушен",
+        "профессиональн",
+        "срок",
+        "существен",
+        "счита"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 2,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 22,
+      "new_candidates_bm25": 21,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-084",
+      "terms": [
+        "заместител",
+        "кем",
+        "количеств",
+        "министр",
+        "спорт",
+        "устанавлива"
+      ],
+      "dense_rank": 1,
+      "lexical_rank": 18,
+      "bm25_rank": 1,
+      "new_candidates_lexical": 18,
+      "new_candidates_bm25": 24,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-085",
+      "terms": [
+        "минспорт",
+        "росс",
+        "структур"
+      ],
+      "dense_rank": 2,
+      "lexical_rank": null,
+      "bm25_rank": 10,
+      "new_candidates_lexical": 32,
+      "new_candidates_bm25": 30,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-086",
+      "terms": [
+        "2026",
+        "биотоплив",
+        "год",
+        "контракт",
+        "котельн",
+        "поставк",
+        "установл",
+        "цен"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 34,
+      "new_candidates_bm25": 33,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-087",
+      "terms": [
+        "заказник",
+        "косул",
+        "обита",
+        "скольк"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 0,
+      "new_candidates_bm25": 0,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    },
+    {
+      "id": "gs-088",
+      "terms": [
+        "вахтовик",
+        "дне",
+        "крайн",
+        "отпуск",
+        "полож",
+        "работ",
+        "район",
+        "север",
+        "скольк"
+      ],
+      "dense_rank": null,
+      "lexical_rank": null,
+      "bm25_rank": null,
+      "new_candidates_lexical": 32,
+      "new_candidates_bm25": 33,
+      "relevant_only_in_lexical": false,
+      "relevant_only_in_bm25": false
+    }
+  ]
+}

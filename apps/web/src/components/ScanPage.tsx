@@ -1,0 +1,479 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+
+import { usePageImage } from '@/api/queries'
+import type { Page, PageBlock } from '@/api/types'
+import { bboxFraction, type FractionRect } from '@/lib/bbox'
+import { useBlobUrl } from '@/hooks/useBlobUrl'
+import { ApiError } from '@/lib/errors'
+import { pageLabel } from '@/lib/format'
+import { BLOCK_TYPE_WORD, BLOCK_TYPES } from '@/lib/corrections'
+import { blockReads } from '@/lib/document'
+import { clampInFigure, figurePopoverAnchor } from '@/lib/popover'
+import { regionBox, type RegionBox } from '@/lib/region'
+
+import { BlockTooltip } from './BlockTooltip'
+import { PinnedBlock } from './PinnedBlock'
+import { ScanBlocks } from './ScanBlocks'
+import { ScanViewer } from './ScanViewer'
+import { boxBetween, capturePointer, point, regionErrorMessage } from './scanInteraction'
+import { Button, CloseButton, ErrorNotice, Spinner } from './ui'
+import { Select } from './select'
+
+/**
+ * The scan itself, with the OCR geometry drawn on top.
+ *
+ * Every block is a transparent box in page fractions, so the overlay follows the raster
+ * whatever `max_side` produced it. Blocks named by a citation are outlined; the rest only
+ * reveal themselves on hover, and the hover text is the OCR's own words, not a re-read.
+ */
+export function ScanPage({
+  documentId,
+  page,
+  activeBlockIds = [],
+  expandable = false,
+  flat = false,
+  stickyOffset = 'window',
+  scrollToActive = true,
+  region = null,
+  regionBusy = false,
+  regionError = null,
+  regionTexts = [],
+  onSelectRegion,
+  onSaveBlock,
+  onDeleteBlock,
+  onAddRegionBlock,
+  onDismissRegion,
+}: {
+  documentId: string
+  page: Page
+  activeBlockIds?: readonly string[]
+  /** Opens the page in a viewer that zooms: fitted to a phone, a scan is a thumbnail. */
+  expandable?: boolean
+  /** Inside a page sheet the scan needs no frame of its own. */
+  flat?: boolean
+  /** Whether sticky offset tracks the window chrome or an internal pane container. */
+  stickyOffset?: 'pane' | 'window'
+  /** A split follows the text itself; scrolling to the active box would fight that. */
+  scrollToActive?: boolean
+  /** The rectangle this page already had read, in page units, so it stays on the scan. */
+  region?: RegionBox | null
+  regionBusy?: boolean
+  regionError?: unknown
+  regionTexts?: readonly string[]
+  /** Offered only where a page can be corrected: reading a region exists to fix a page. */
+  onSelectRegion?: (box: RegionBox) => void
+  /** Save an inline correction of a single block. */
+  onSaveBlock?: (blockId: string, text: string, type: string) => Promise<boolean>
+  /** Delete a single block inline. */
+  onDeleteBlock?: (blockId: string) => Promise<boolean>
+  /** Save a newly recognized region directly to the page layout. */
+  onAddRegionBlock?: (text: string, type: string, box: RegionBox) => Promise<boolean>
+  /** Dismiss the current region selection. */
+  onDismissRegion?: () => void
+}) {
+  const image = usePageImage(documentId, page.index)
+  const url = useBlobUrl(image.data)
+  const [hovered, setHovered] = useState<PageBlock | null>(null)
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
+  // The block a reader pinned, and where it stands on the scan. What the popover holds and
+  // what it saves lives in `PinnedBlock`: reading needs the block's plain twin and correcting
+  // needs its own text, and one field cannot be both (ADR-0098, ADR-0106).
+  const [pinned, setPinned] = useState<{ block: PageBlock; rect: FractionRect } | null>(null)
+  const [regionDraftText, setRegionDraftText] = useState('')
+  const [regionDraftType, setRegionDraftType] = useState('text')
+  const [regionSaving, setRegionSaving] = useState(false)
+  const regionRef = useRef<HTMLDivElement | null>(null)
+  /** The types a reader can give a block: what the server names, and nothing else. */
+  const typeOptions = useMemo(
+    () => BLOCK_TYPES.map((type) => ({ value: type, label: BLOCK_TYPE_WORD[type] ?? type })),
+    [],
+  )
+  const [expanded, setExpanded] = useState(false)
+  /** Tracks whether the pointer moved enough during pointerdown to count as a drag, so following click event is ignored. */
+  const didDragRef = useRef(false)
+  /** The drag in progress, in page fractions; `null` between drags. */
+  const [drag, setDrag] = useState<{ from: FractionRect; to: FractionRect } | null>(null)
+  /* The same drag in a ref: pointer events of one gesture can arrive before React has
+     re-rendered, and reading the drag from state would then be reading `null`. */
+  const dragRef = useRef<{ from: FractionRect; to: FractionRect } | null>(null)
+  const expandRef = useRef<HTMLButtonElement | null>(null)
+
+  const boxes = useMemo(
+    () =>
+      page.blocks.flatMap((block) => {
+        const rect = bboxFraction(block.bbox, page)
+        return rect ? [{ block, rect }] : []
+      }),
+    [page],
+  )
+
+  const active = useMemo(() => new Set(activeBlockIds), [activeBlockIds])
+  const marked = boxes.some(({ block }) => active.has(block.block_id))
+  const firstActive = boxes.find(({ block }) => active.has(block.block_id))?.block.block_id
+  const activeRef = useRef<SVGRectElement | null>(null)
+
+  const gone = image.error instanceof ApiError && [410, 415].includes(image.error.status)
+
+  // A page can be taller than the dock. Bring the cited line into view instead of making
+  // the reader hunt for an amber frame somewhere below the fold.
+  useEffect(() => {
+    if (!scrollToActive || !url || !firstActive) return
+    const frame = requestAnimationFrame(() =>
+      activeRef.current?.scrollIntoView({ block: 'nearest' }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [scrollToActive, url, firstActive])
+
+  // A region a person drew opens with the words already read in it: the form starts from
+  // what was recognised, not from an empty box they would have to retype.
+  useEffect(() => {
+    if (region) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setRegionDraftText(regionTexts && regionTexts.length > 0 ? regionTexts.join('\n') : '')
+      setRegionDraftType('text')
+      const frame = requestAnimationFrame(() => {
+        regionRef.current?.scrollIntoView({ block: 'nearest' })
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+  }, [region, regionTexts])
+
+  useEffect(() => {
+    if (!region) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        onDismissRegion?.()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [region, onDismissRegion])
+
+  const selected = region ? bboxFraction([region.x0, region.y0, region.x1, region.y1], page) : null
+
+  useLayoutEffect(() => {
+    if (selected && !drag) clampInFigure(regionRef.current)
+  }, [selected, drag, regionBusy, regionError])
+
+  // The geometry arrives with the page and the raster arrives after it. The page's own shape
+  // therefore holds the space the scan will take, so the text beside it is not pushed down
+  // the moment the image lands — the box and the image are the same rectangle.
+  const pageShape = page.width > 0 && page.height > 0 ? `${page.width} / ${page.height}` : null
+
+  // A drag that covers a few pixels is a click on the scan, not a region: reading a smudge
+  // costs a model call and answers with nothing. The server refuses it too; refusing here
+  // keeps a stray click from looking like a broken button.
+  const dragged = drag ? boxBetween(drag.from, drag.to) : null
+
+  return (
+    <div className="space-y-2" data-scan-page={page.index}>
+      {image.isPending ? (
+        <div
+          data-scan-placeholder="true"
+          style={pageShape ? { aspectRatio: pageShape } : undefined}
+          className={`flex items-center justify-center bg-paper ${flat ? '' : 'border border-rule'} ${
+            pageShape ? '' : 'py-8'
+          }`}
+        >
+          <Spinner label="Загружаю скан…" />
+        </div>
+      ) : null}
+
+      {image.isError ? (
+        gone ? (
+          <p className="border border-rule bg-paper px-3 py-2 text-small text-ink-soft">
+            Скана этой страницы нет: документ добавлен как текст. Текст рядом остаётся доступным.
+          </p>
+        ) : (
+          <ErrorNotice
+            error={image.error}
+            title="Скан не загрузился"
+            onRetry={() => void image.refetch()}
+          />
+        )
+      ) : null}
+
+      {url ? (
+        <figure
+          onClick={() => {
+            if (drag || didDragRef.current) return
+            if (pinned) {
+              setPinned(null)
+              return
+            }
+            if (region && onDismissRegion) {
+              onDismissRegion()
+              return
+            }
+            if (expandable && !onSelectRegion) setExpanded(true)
+          }}
+          data-region-select={onSelectRegion ? 'true' : undefined}
+          onPointerDown={
+            onSelectRegion
+              ? (event) => {
+                  didDragRef.current = false
+                  const at = point(event)
+                  dragRef.current = { from: at, to: at }
+                }
+              : undefined
+          }
+          onPointerMove={
+            onSelectRegion
+              ? (event) => {
+                  if (!dragRef.current) return
+                  const at = point(event)
+                  const moved =
+                    Math.abs(dragRef.current.from.x - at.x) > 0.01 ||
+                    Math.abs(dragRef.current.from.y - at.y) > 0.01
+                  if (moved) {
+                    if (!didDragRef.current) {
+                      capturePointer(event.currentTarget, event.pointerId)
+                      setHovered(null)
+                      setCursor(null)
+                      setPinned(null)
+                      if (region && onDismissRegion) onDismissRegion()
+                    }
+                    didDragRef.current = true
+                    dragRef.current = { from: dragRef.current.from, to: at }
+                    setDrag(dragRef.current)
+                  }
+                }
+              : undefined
+          }
+          onPointerUp={
+            onSelectRegion
+              ? (event) => {
+                  const started = dragRef.current
+                  dragRef.current = null
+                  setDrag(null)
+                  if (didDragRef.current) {
+                    setTimeout(() => {
+                      didDragRef.current = false
+                    }, 100)
+                    if (started) {
+                      const box = regionBox(page, started.from, point(event))
+                      if (box) onSelectRegion(box)
+                    }
+                  }
+                  setHovered(null)
+                  setCursor(null)
+                }
+              : undefined
+          }
+          className={`group group/scan isolate relative block w-full max-w-full select-none ${
+            flat ? '' : 'border border-rule bg-paper'
+          } ${expandable && !onSelectRegion ? 'cursor-zoom-in' : ''} ${
+            onSelectRegion ? 'cursor-crosshair touch-none' : ''
+          }`}
+        >
+          {expandable ? (
+            <div
+              className={`pointer-events-none sticky z-10 -mb-13 flex justify-end pr-2 pt-2 md:-mb-10 ${
+                stickyOffset === 'pane'
+                  ? 'top-0'
+                  : 'top-[calc(env(safe-area-inset-top)+4.25rem)] md:top-[6.5rem]'
+              }`}
+            >
+              <button
+                ref={expandRef}
+                type="button"
+                aria-label="Развернуть скан"
+                title="Развернуть скан"
+                /* The figure below starts a region drag from a pointer down; the button is
+                   a control, so the drag must not begin under it. */
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setExpanded(true)
+                }}
+                /* On a desktop the button stays hidden until the pointer or keyboard arrives.
+                   On touch screens without hover it remains visible. */
+                className="pointer-events-auto flex size-11 md:size-8 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-hover/scan:opacity-100 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="size-3.5"
+                  aria-hidden="true"
+                >
+                  <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
+                </svg>
+              </button>
+            </div>
+          ) : null}
+          <div className="relative block w-full leading-none">
+            <img
+              src={url}
+              alt={`Скан, ${pageLabel(page.index, page.index)}`}
+              className="block w-full"
+              data-scan-image="true"
+              /* The raster is decoded off the main thread: the geometry drawn over it is
+                 ready first, and a page of text beside it stays scrollable while it decodes. */
+              decoding="async"
+            />
+            {boxes.length > 0 || onSelectRegion || selected ? (
+              <ScanBlocks
+                boxes={boxes}
+                active={active}
+                pinnedId={pinned?.block.block_id}
+                hoveredId={hovered?.block_id}
+                drag={Boolean(drag)}
+                dragged={dragged}
+                selected={selected}
+                firstActive={firstActive}
+                activeRef={activeRef}
+                didDragRef={didDragRef}
+                tooltips={!drag && !pinned && !region}
+                onPick={(box) => {
+                  setHovered(null)
+                  setCursor(null)
+                  setPinned(box)
+                }}
+                onHover={(block, at) => {
+                  setHovered(block)
+                  setCursor(at)
+                }}
+                onLeave={() => {
+                  setHovered(null)
+                  setCursor(null)
+                }}
+              />
+            ) : null}
+          </div>
+          {pinned ? (
+            <PinnedBlock
+              block={pinned.block}
+              rect={pinned.rect}
+              onSave={onSaveBlock}
+              onDelete={onDeleteBlock}
+              onClose={() => setPinned(null)}
+            />
+          ) : null}
+          {selected && region && !drag ? (
+            <div
+              ref={regionRef}
+              data-region-popover="true"
+              onClick={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+              style={{ ...figurePopoverAnchor(selected, false), maxHeight: 'calc(100% - 1rem)' }}
+              className="absolute z-30 w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 text-ink shadow-pop transition-all animate-fade-in"
+            >
+              <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-2">
+                {regionBusy ? (
+                  <span className="text-caption font-medium text-ink-soft">Новый блок</span>
+                ) : regionError ? (
+                  <span className="text-caption font-medium text-rust">Область не прочитана</span>
+                ) : (
+                  <Select
+                    value={regionDraftType}
+                    options={typeOptions}
+                    onChange={setRegionDraftType}
+                    label="Тип блока"
+                    className="w-36 shrink-0"
+                  />
+                )}
+                {onDismissRegion ? <CloseButton label="Закрыть" onClick={onDismissRegion} /> : null}
+              </div>
+
+              {regionBusy ? (
+                <div className="flex items-center justify-center py-6">
+                  <Spinner label="Читаю область…" />
+                </div>
+              ) : regionError ? (
+                <div className="space-y-3 py-1">
+                  <p className="text-small text-rust">{regionErrorMessage(regionError)}</p>
+                  <div className="flex justify-end">
+                    <Button variant="secondary" size="sm" onClick={onDismissRegion}>
+                      Закрыть
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <form
+                  onSubmit={async (event) => {
+                    event.preventDefault()
+                    if (regionSaving || !onAddRegionBlock) return
+                    setRegionSaving(true)
+                    try {
+                      const ok = await onAddRegionBlock(regionDraftText, regionDraftType, region)
+                      if (ok && onDismissRegion) onDismissRegion()
+                    } finally {
+                      setRegionSaving(false)
+                    }
+                  }}
+                  className="space-y-2"
+                >
+                  <textarea
+                    value={regionDraftText}
+                    onChange={(event) => setRegionDraftText(event.target.value)}
+                    rows={3}
+                    aria-label="Текст блока"
+                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-read py-1.5 md:text-small"
+                    placeholder="Текст блока…"
+                  />
+                  {!regionDraftText.trim() ? (
+                    <p className="text-caption text-ink-faint">
+                      Движок не увидел текст. Вы можете ввести его вручную.
+                    </p>
+                  ) : null}
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    {onDismissRegion ? (
+                      <Button type="button" variant="secondary" size="sm" onClick={onDismissRegion}>
+                        Отмена
+                      </Button>
+                    ) : (
+                      <span />
+                    )}
+                    {onAddRegionBlock ? (
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        disabled={regionSaving || !regionDraftText.trim()}
+                      >
+                        {regionSaving ? 'Сохранение…' : 'Добавить блок'}
+                      </Button>
+                    ) : null}
+                  </div>
+                </form>
+              )}
+            </div>
+          ) : null}
+        </figure>
+      ) : null}
+
+      {expanded && url ? (
+        <ScanViewer
+          src={url}
+          alt={`Скан, ${pageLabel(page.index, page.index)}`}
+          caption={`Скан, ${pageLabel(page.index, page.index)}`}
+          onClose={() => {
+            setExpanded(false)
+            // The overlay is gone: the control that opened it takes the focus back.
+            expandRef.current?.focus()
+          }}
+        />
+      ) : null}
+
+      {activeBlockIds.length > 0 && !marked && url ? (
+        <p className="text-caption text-ink-faint">
+          Фрагмент, из которого взята цитата, не удалось отметить на этой странице.
+        </p>
+      ) : null}
+
+      {hovered &&
+      cursor &&
+      !pinned &&
+      !region &&
+      !drag &&
+      blockReads(hovered).trim().length > 0 &&
+      typeof document !== 'undefined' ? (
+        <BlockTooltip block={hovered} at={cursor} />
+      ) : null}
+    </div>
+  )
+}

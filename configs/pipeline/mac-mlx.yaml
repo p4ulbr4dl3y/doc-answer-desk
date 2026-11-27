@@ -1,0 +1,163 @@
+# Полная спека ocrrag под Apple Silicon (Metal / MLX стек):
+# - port: connector -> plugin: files (root: data/corpus)
+# - port: ocr       -> plugin: hybrid (digital bypass + paddle + Unlimited-OCR-2 :8099)
+# - port: chunker   -> plugin: layout
+# - port: embedder  -> plugin: giga (MLX Giga-Embeddings bf16 :8098)
+# - port: store     -> plugin: pgvector (dim: 1024)
+# - port: reranker  -> plugin: llamacpp (MLX ru-reranker-edge-150m fp16 :8090, batch: 8)
+# - port: answerer  -> plugin: plain (mlx_lm.server Qwen3-1.7B-MLX-8bit :8081), escalate_to: rewrite
+# - port: answerer  -> plugin: rewrite (mlx_lm.server Qwen3-1.7B-MLX-8bit :8081, dual-aspect rewrite)
+#
+# Все четыре модельных сервера - MLX (Metal), llama.cpp на этом стенде не нужен.
+# Параметры сэмплинга ответчика - ровно рекомендация карточки Qwen3 для non-thinking
+# (`enable_thinking: false`): temperature 0.7, top_p 0.8, top_k 20, min_p 0.
+# `presence_penalty` не ставится, repetition penalty не используется.
+version: "2"
+corpus: mac_docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120, escalation_s: 30.0}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: hybrid, rrf_k: 60}
+  rerank: {top_n: 15}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - port: connector
+    plugin: files
+    config:
+      root: data/corpus
+
+  - port: ocr
+    plugin: hybrid
+    config:
+      digital_extraction: true
+      min_digital_chars: 50
+      vlm_for_tables: true
+      fast_engine_name: paddle
+      vlm_engine_name: unlimited
+      vlm_settings:
+        base_url: "http://127.0.0.1:8099"
+        dpi: 200
+        max_side: 2600
+        no_repeat_ngram_size: 24
+        no_repeat_ngram_window: 1024
+
+  - port: chunker
+    plugin: layout
+    config:
+      # The chunk budget is a contract with the embedder, so it is counted by the embedder's
+      # own vocabulary. The file is `docs/artifacts.md`'s `tokenizer-giga.json`; a missing
+      # file is a configuration error, not a reason to fall back to a char ratio.
+      tokenizer_path: "~/models/gguf/tokenizer-giga.json"
+      reading_order: geometry
+      drop_once_only: true
+      cut_without_boilerplate: true
+
+  - port: embedder
+    plugin: giga
+    config:
+      base_url: "http://127.0.0.1:8098"
+      dim: 1024
+
+  - port: store
+    plugin: pgvector
+    config:
+      dsn: "postgresql://localhost:5432/ocrrag"
+      dim: 1024
+      table: mac_chunks
+      hnsw_ef_search: 40
+      bm25_k1: 1.2
+      bm25_b: 0.75
+
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:8090"
+      model: ru-reranker-edge-150m
+      batch: 8
+
+  - port: answerer
+    id: plain
+    plugin: plain
+    escalate_to: rewrite
+    config:
+      base_url: "http://127.0.0.1:8081"
+      # `mlx_lm.server` трактует `model` как путь к каталогу, а не как имя (llama.cpp имя
+      # игнорирует): любое другое значение он пробует скачать с хаба и отдаёт 404.
+      model: "/Users/yegor/.cache/ocrrag/mlx/Qwen3-1.7B-MLX-8bit"
+      # Параметры из карточки Qwen3 (Best Practices, non-thinking): 0.7 / 0.8 / 20 / 0.
+      # `presence_penalty` не ставим: карточка разрешает 0..2 только как лекарство от
+      # бесконечных повторов, и предупреждает, что высокое значение даёт смешение языков и
+      # падение качества - а нам нельзя терять повторяющиеся [id] и суммы. `mlx_lm.server`
+      # читает top_p/top_k/min_p из тела запроса, поэтому они в `extra_body` (транспорт),
+      # а не в полях плагина (политика).
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
+      # `mlx_lm.server` не реализует `response_format` (ни 0.31, ни 0.32), поэтому грамматики
+      # здесь нет: `json_schema` выключен, а форма ответа просится в промпте (JSON_INSTRUCTION).
+      # Отказ остаётся полем, когда модель его вернула; если JSON не пришёл - `refused=None`
+      # ("модель не спросили"), и текст не разбирается. Жёсткая гарантия - прод-стек
+      # (llama.cpp + грамматика), Mac-стенд её не обещает.
+      json_verdict: true
+      json_schema: false
+      # `auto` runs a second, thinking pass whenever the direct one refuses or cites nothing.
+      # Measured on this box over nine questions: one pass answers in 3-18 s, `auto` takes
+      # 7 min 10 s for the same nine (45 s a turn), and it does buy something - refusals go
+      # 1 -> 0, because the one question the direct pass refused ("сколько стоит кг сыра")
+      # comes back with the right number. Since the escalation fix a refusing second pass no
+      # longer retracts a direct answer (`direct:kept`), so the old objection is gone; what
+      # remains is the price. The stand is for reading fragments fast, so it stays off.
+      thinking: "off"
+      temperature: 0.7
+      max_tokens: 400
+      # Prefill is the whole latency budget (M2, ~450 tok/s whatever the micro-batch), so
+      # the prompt is the knob: 5 fragments of 1800 chars keep the turn near 4k tokens
+      # instead of 8-9k. Both passes read the same evidence.
+      max_hits: 5
+      # Same caps as production, and this was measured, not copied: nine questions over the
+      # stand corpus give ok=7 refusal=1 at 3200/24000 against ok=4 refusal=4 at 1800/9000,
+      # because a cut fragment loses the table row the answer lives in. The remaining
+      # refusal is the message order, not the budget (see `user_message`).
+      max_hit_chars: 3200
+      max_context_chars: 24000
+      max_history_tokens: 0
+      # Явно, а не по умолчанию плагина: на этом маке ответ за 0.3-0.4 с, но первый
+      # проход после загрузки весов дольше, и 120 с - потолок, после которого лучше
+      # внятная ошибка, чем висящий запрос.
+      timeout_s: 120
+      retry_attempts: 2
+
+  - port: answerer
+    id: rewrite
+    plugin: rewrite
+    config:
+      base_url: "http://127.0.0.1:8081"
+      # `mlx_lm.server` трактует `model` как путь к каталогу, а не как имя (llama.cpp имя
+      # игнорирует): любое другое значение он пробует скачать с хаба и отдаёт 404.
+      model: "/Users/yegor/.cache/ocrrag/mlx/Qwen3-1.7B-MLX-8bit"
+      extra_body: {chat_template_kwargs: {enable_thinking: false}, top_p: 0.8, top_k: 20, min_p: 0.0}
+      json_verdict: true
+      json_schema: false
+      temperature: 0.7
+      max_tokens: 400
+      max_hits: 5
+      # Same caps as production, and this was measured, not copied: nine questions over the
+      # stand corpus give ok=7 refusal=1 at 3200/24000 against ok=4 refusal=4 at 1800/9000,
+      # because a cut fragment loses the table row the answer lives in. The remaining
+      # refusal is the message order, not the budget (see `user_message`).
+      max_hit_chars: 3200
+      max_context_chars: 24000
+      max_history_tokens: 0
+      # Явно, а не по умолчанию плагина: на этом маке ответ за 0.3-0.4 с, но первый
+      # проход после загрузки весов дольше, и 120 с - потолок, после которого лучше
+      # внятная ошибка, чем висящий запрос.
+      timeout_s: 120
+      retry_attempts: 2
+      num_queries: 2

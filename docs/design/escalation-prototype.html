@@ -1,0 +1,1456 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      Глубокий поиск: прототип экрана, а не экран. Ни одного импорта из apps/web —
+      только скопированные токены и файлы шрифтов, чтобы цвет и кегль не врали.
+
+      Открывать по http, иначе браузер не отдаст шрифты из node_modules:
+        python3 -m http.server 8899      # из корня репозитория
+        http://localhost:8899/docs/design/escalation-prototype.html
+
+      Сцены: 1 обычный ответ · 2 отказ, ручка выключена · 3 идёт второй проход ·
+      4 второй проход молчит · 5 глубокий нашёл · 6 глубокий не нашёл ·
+      7 не уложился во время · 8 повтор в журнале · 9 ручки поиска.
+      Клавиши: 1…9 — сцена, T — тема. Переключатель в правом верхнем углу.
+    -->
+    <title>Глубокий поиск — прототип</title>
+    <style>
+      /* Шрифты — те же файлы, что собирает apps/web. По http, см. комментарий выше. */
+      @font-face {
+        font-family: 'Source Serif 4';
+        src: url('../../apps/web/node_modules/@fontsource-variable/source-serif-4/files/source-serif-4-cyrillic-wght-normal.woff2')
+          format('woff2');
+        font-weight: 200 900;
+      }
+      @font-face {
+        font-family: 'IBM Plex Sans';
+        src: url('../../apps/web/node_modules/@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-cyrillic-wght-normal.woff2')
+          format('woff2');
+        font-weight: 100 700;
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        src: url('../../apps/web/node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-cyrillic-400-normal.woff2')
+          format('woff2');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        src: url('../../apps/web/node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-cyrillic-500-normal.woff2')
+          format('woff2');
+        font-weight: 500;
+      }
+
+      /* Токены — копия apps/web/src/styles.css, один в один. */
+      :root {
+        --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+        --font-serif: 'Source Serif 4', 'Iowan Old Style', Georgia, serif;
+        --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+
+        --text-micro: 11px;
+        --text-caption: 12px;
+        --text-caption--lh: 16px;
+        --text-small: 13px;
+        --text-small--lh: 18px;
+        --text-body: 14px;
+        --text-body--lh: 20px;
+        --text-read: 16.5px;
+        --text-read--lh: 1.72;
+        --text-title-sm: 17px;
+        --text-title: 21px;
+        --text-title--lh: 28px;
+        --text-heading: 26px;
+        --text-heading--lh: 32px;
+
+        --paper: #e9eae3;
+        --paper-deep: #dfe1d8;
+        --sheet: #fbfcf7;
+        --ink: #191a14;
+        --ink-soft: #4a4c42;
+        --ink-faint: #5b5d50;
+        --rule: #d4d6ca;
+        --rule-strong: #8b8e7f;
+
+        --marker: #f2d64b;
+        --marker-soft: #f7f0c4;
+        --on-marker: #191a14;
+        --jade: #2b6749;
+        --jade-soft: #e0ebe2;
+        --rust: #9e352b;
+        --rust-soft: #f6e4e0;
+
+        --measure: 36rem;
+        --radius-control: 0px;
+        --radius-panel: 0px;
+        --shadow-pop: 0 4px 12px -8px rgb(25 26 20 / 0.45), 0 1px 0 rgb(25 26 20 / 0.06);
+        --ease-out-quick: cubic-bezier(0.2, 0, 0, 1);
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      }
+
+      :root[data-theme='dark'] {
+        --paper: #14150e;
+        --paper-deep: #101108;
+        --sheet: #26271c;
+        --ink: #eef0e3;
+        --ink-soft: #c3c6b5;
+        --ink-faint: #a3a695;
+        --rule: #2e3025;
+        --rule-strong: #737668;
+        --marker: #e9cc3e;
+        --marker-soft: #3b3720;
+        --jade: #8cc5a4;
+        --jade-soft: #1b2a21;
+        --rust: #e5948a;
+        --rust-soft: #2e1c18;
+        --shadow-pop: 0 4px 12px -8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.4);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        min-height: 100vh;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: var(--text-body);
+        line-height: var(--text-body--lh);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* Фокус — единственное кольцо в системе: 2px чернил, 2px воздуха. */
+      :focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+      }
+
+      /* ── Колонка: одна мера, как в диалоге продукта. ───────────────────────────── */
+      .desk {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        max-width: var(--measure);
+        margin: 0 auto;
+        padding: 3.5rem 1.25rem 0;
+      }
+      @media (min-width: 768px) {
+        .desk {
+          padding-top: 5rem;
+        }
+      }
+
+      .rule-label {
+        margin: 0;
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        font-weight: 500;
+        line-height: var(--text-caption--lh);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--ink-faint);
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        color: var(--ink-faint);
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ── Шапка диалога: заголовок читают, мету считают. ─────────────────────────── */
+      .session h1 {
+        margin: 0;
+        font-family: var(--font-serif);
+        font-size: var(--text-title);
+        line-height: var(--text-title--lh);
+        font-weight: 400;
+        letter-spacing: -0.01em;
+        text-wrap: balance;
+      }
+      .session-meta {
+        margin-top: 0.375rem;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--rule);
+      }
+
+      /* ── Тёрн: вопрос слева линейкой, ответ — колонкой. ─────────────────────────── */
+      .turns {
+        flex: 1;
+        list-style: none;
+        margin: 0;
+        padding: 1.75rem 0 9rem;
+      }
+      .turn + .turn {
+        margin-top: 3rem;
+      }
+      .ask {
+        border-left: 2px solid var(--ink);
+        padding-left: 0.75rem;
+      }
+      .ask p {
+        margin: 0;
+        font-family: var(--font-serif);
+        font-size: var(--text-read);
+        line-height: var(--text-read--lh);
+        color: var(--ink);
+        text-wrap: pretty;
+      }
+      .ask-note {
+        margin: 0 0 0.5rem;
+      }
+      .ask-note .mono:first-child {
+        color: var(--ink-soft);
+      }
+
+      /* ── Шапка ответа: что это и чем добыто. ────────────────────────────────────── */
+      .head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.25rem;
+        margin-top: 1.25rem;
+        padding-bottom: 0.75rem;
+        border-bottom: 1px solid var(--rule);
+      }
+      .head .when {
+        margin-left: auto;
+      }
+      .provenance {
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        color: var(--ink-faint);
+      }
+      .provenance::before {
+        content: '·';
+        margin-right: 0.25rem;
+      }
+
+      .copy {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        margin: 0 0 -0.5rem 0;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: var(--radius-control);
+        background: transparent;
+        color: var(--ink-faint);
+        cursor: pointer;
+        transition: color 150ms var(--ease-out-quick), border-color 150ms var(--ease-out-quick);
+      }
+      .copy svg {
+        width: 15px;
+        height: 15px;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .copy:hover {
+          color: var(--ink);
+          border-color: var(--rule-strong);
+        }
+      }
+
+      /* ── Ответ: набор. ─────────────────────────────────────────────────────────── */
+      .prose {
+        margin: 1.25rem 0 0;
+        font-family: var(--font-serif);
+        font-size: var(--text-read);
+        line-height: 1.72;
+        color: var(--ink);
+        text-wrap: pretty;
+        overflow-wrap: break-word;
+      }
+
+      /* Цитата: единственное место маркера в системе. */
+      .cite {
+        position: relative;
+        display: inline-block;
+        min-width: 1.35em;
+        padding: 0 0.28em;
+        background: var(--marker);
+        color: var(--on-marker);
+        font-family: var(--font-mono);
+        font-size: 0.72em;
+        font-weight: 500;
+        line-height: 1.25;
+        vertical-align: 0.14em;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      /* Число и его слово не разъезжаются по разным строкам: иначе читатель парой
+         считает соседнее слово. */
+      .cite-run {
+        white-space: nowrap;
+      }
+      .cite + .cite {
+        margin-left: 0.14em;
+      }
+
+      /* ── Источники: номер, имя, страница. ──────────────────────────────────────── */
+      .sources {
+        margin-top: 2rem;
+        padding-top: 0.875rem;
+        border-top: 1px solid var(--rule);
+      }
+      .sources ol {
+        list-style: none;
+        margin: 0.375rem 0 0;
+        padding: 0;
+      }
+      .sources li + li {
+        border-top: 1px solid var(--rule);
+      }
+      .source-row {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        width: 100%;
+        min-height: 44px;
+        padding: 0.375rem 0.25rem 0.375rem 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .source-row {
+          min-height: 36px;
+        }
+        .source-row:hover {
+          background: var(--marker-soft);
+        }
+      }
+      .source-num {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        flex: none;
+        border: 1px solid var(--ink);
+        background: var(--ink);
+        color: var(--paper);
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+      }
+      .source-main {
+        flex: 1;
+        min-width: 0;
+      }
+      .source-name {
+        display: block;
+        font-size: var(--text-small);
+        line-height: var(--text-small--lh);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .source-page {
+        display: block;
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        color: var(--ink-faint);
+      }
+      .source-arrow {
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        color: var(--ink-faint);
+      }
+
+      /* ── Кнопки. ───────────────────────────────────────────────────────────────── */
+      /* Кнопка: primary — действие страницы, secondary — параллельное, ghost — тихое. */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        min-height: 44px;
+        padding: 0.5rem 0.875rem;
+        border: 1px solid var(--rule-strong);
+        border-radius: var(--radius-control);
+        background: var(--sheet);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: var(--text-body);
+        font-weight: 500;
+        line-height: var(--text-body--lh);
+        cursor: pointer;
+        transition: background-color 150ms var(--ease-out-quick), color 150ms var(--ease-out-quick),
+          border-color 150ms var(--ease-out-quick);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .btn {
+          min-height: 36px;
+          padding: 0.375rem 0.75rem;
+        }
+      }
+      /* sm: действие рядом с объяснением, не действие страницы. */
+      .btn-sm {
+        font-size: var(--text-small);
+        line-height: var(--text-small--lh);
+        padding: 0.375rem 0.625rem;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .btn-sm {
+          min-height: 32px;
+          padding: 0.25rem 0.5rem;
+        }
+      }
+      .btn-primary {
+        border-color: var(--ink);
+        background: var(--ink);
+        color: var(--sheet);
+      }
+      /* Выключенная кнопка теряет контраст, но не форму: бледный прямоугольник на месте
+         чёрного читается как сломанный экран. */
+      .btn-primary[disabled] {
+        border-color: var(--rule);
+        background: var(--rule);
+        color: var(--ink-soft);
+        cursor: not-allowed;
+      }
+      .btn-ghost[aria-expanded='true'] {
+        color: var(--ink);
+        background: color-mix(in oklab, var(--rule) 60%, transparent);
+      }
+      .btn-ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--ink-soft);
+        padding: 0.5rem 0.375rem;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .btn-ghost {
+          padding: 0.375rem 0.375rem;
+        }
+        .btn-ghost:hover {
+          color: var(--ink);
+          background: color-mix(in oklab, var(--rule) 60%, transparent);
+        }
+        .btn-primary:not([disabled]):hover {
+          background: var(--ink-soft);
+          border-color: var(--ink-soft);
+        }
+        .btn:not(.btn-primary):not(.btn-ghost):hover {
+          border-color: var(--ink-faint);
+          background: color-mix(in oklab, var(--rule) 60%, transparent);
+        }
+      }
+
+      /* Раскрывающаяся строка: тот же текст, что читался бы без действия. */
+      .row-btn {
+        min-height: 2rem;
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.375rem;
+        margin: 1.25rem 0 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--ink-soft);
+        font-family: var(--font-sans);
+        font-size: var(--text-small);
+        line-height: var(--text-small--lh);
+        cursor: pointer;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .row-btn:hover {
+          color: var(--ink);
+        }
+      }
+      .chev {
+        width: 9px;
+        height: 5px;
+        flex: none;
+        align-self: center;
+        transition: transform 150ms var(--ease-out-quick);
+      }
+      .chev.up {
+        transform: rotate(180deg);
+      }
+
+      /* Раскрытая причина отказа: текст первого прохода, дословно. */
+      .first-refusal {
+        margin: 0.75rem 0 0;
+        padding-left: 0.875rem;
+        border-left: 1px solid var(--rule);
+        font-family: var(--font-sans);
+        font-size: var(--text-small);
+        line-height: 1.6;
+        color: var(--ink-soft);
+      }
+      .first-refusal[hidden] {
+        display: none;
+      }
+
+      /* ── Вердикт: строка на бумаге, не карточка. ────────────────────────────────── */
+      .verdict {
+        margin-top: 0.75rem;
+        padding: 0.75rem 0.875rem;
+        border: 1px solid var(--rule);
+        border-radius: var(--radius-panel);
+      }
+      .verdict p {
+        margin: 0;
+        font-size: var(--text-small);
+        line-height: var(--text-small--lh);
+        color: var(--ink-soft);
+      }
+      .verdict .door {
+        display: flex;
+        flex-wrap: wrap;
+        /* Базовая линия кнопки и первой строки объяснения не совпадает: у кнопки свой
+           line-height и паддинг, и подпись уезжает на 3–4px вниз. Ряд центрируется
+           по блоку, а не по строке. */
+        align-items: center;
+        gap: 0.5rem 1rem;
+        margin-top: 0.75rem;
+      }
+      .verdict .why {
+        flex: 0 1 auto;
+        min-width: 0;
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        color: var(--ink-faint);
+      }
+      /* Тесный экран: объяснение под действием, а не втиснуто в треть ширины. */
+      @media (max-width: 520px) {
+        .verdict .door .why {
+          flex-basis: 100%;
+          order: 2;
+        }
+      }
+      /* Неудачный второй проход — состояние, а не ошибка читателя: рамка остаётся
+         линией, слово называет причину. Красный в приложении значит «сломалось у нас». */
+
+
+      /* Палец не попадает в 18px и в 24px: на тач-экране цели вырастают до 44px. */
+      @media (pointer: coarse) {
+        .row-btn {
+          min-height: 2.75rem;
+        }
+        .copy {
+          width: 44px;
+          height: 44px;
+        }
+        .steps .exit .btn {
+          min-height: 2.75rem;
+          padding-inline: 0.5rem;
+        }
+      }
+      /* ── Стадии: фаза, шаги, часы. ─────────────────────────────────────────────── */
+      .steps {
+        margin-top: 1.25rem;
+      }
+      .phase {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.5rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--rule);
+      }
+      .phase .label {
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        color: var(--ink);
+      }
+      .phase .clock {
+        margin-left: auto;
+        padding-left: 0.75rem;
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        color: var(--ink-faint);
+        font-variant-numeric: tabular-nums;
+      }
+      .steps ol {
+        list-style: none;
+        margin: 0.5rem 0 0;
+        padding: 0;
+        display: grid;
+        gap: 0.375rem;
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        color: var(--ink-faint);
+      }
+      .steps li {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5rem;
+      }
+      .steps .glyph {
+        width: 0.75rem;
+        flex: none;
+        text-align: center;
+      }
+      .steps li.done .glyph {
+        color: var(--jade);
+      }
+      .steps li.active {
+        color: var(--ink);
+      }
+      .steps li.stalled {
+        color: var(--rust);
+      }
+      .steps li.stalled .glyph {
+        color: var(--rust);
+      }
+      .steps .exit {
+        margin-left: 0.25rem;
+      }
+      .steps .exit .btn {
+        min-height: 1.5rem;
+        padding: 0.125rem 0.375rem;
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        color: var(--ink);
+        background: transparent;
+        border-color: transparent;
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.25em;
+        text-decoration-color: var(--ink-faint);
+      }
+      .steps .exit .btn:hover {
+        text-decoration-color: var(--ink);
+      }
+      .steps .exit .btn {
+        min-height: 32px;
+      }
+      @media (min-width: 768px) {
+        .steps .exit .btn {
+          min-height: 28px;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .steps li.active .glyph {
+          animation: pulse 1.6s ease-in-out infinite;
+        }
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.35;
+        }
+      }
+
+      /* ── Док: поле ввода — конец поверхности чтения. ───────────────────────────── */
+      .dock {
+        position: sticky;
+        bottom: 0;
+        z-index: 10;
+        padding-bottom: max(1rem, env(safe-area-inset-bottom));
+        background: var(--paper);
+      }
+      .dock::before {
+        content: '';
+        position: absolute;
+        inset-inline: 0;
+        bottom: 100%;
+        height: 2.5rem;
+        pointer-events: none;
+        background: linear-gradient(to top, var(--paper), transparent);
+      }
+      .composer {
+        position: relative;
+        border: 1px solid var(--rule-strong);
+        border-radius: var(--radius-panel);
+        background: var(--sheet);
+        transition: border-color 150ms var(--ease-out-quick);
+      }
+      .composer:focus-within {
+        border-color: var(--ink);
+      }
+      .composer textarea {
+        display: block;
+        width: 100%;
+        min-height: 58px;
+        padding: 0.75rem 0.875rem 0.25rem;
+        border: 0;
+        border-radius: var(--radius-panel);
+        background: transparent;
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: var(--text-read);
+        line-height: 1.5;
+        resize: none;
+        outline: none;
+      }
+      .composer textarea::placeholder {
+        color: var(--ink-faint);
+      }
+      .composer textarea:disabled {
+        color: var(--ink-faint);
+        -webkit-text-fill-color: var(--ink-faint);
+        opacity: 1;
+      }
+      @media (min-width: 768px) {
+        .composer textarea {
+          font-size: var(--text-body);
+        }
+      }
+      .composer-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-height: 44px;
+        padding: 0.25rem 0.5rem 0.5rem;
+      }
+      .composer-row .right {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-left: auto;
+      }
+      /* Поле закрыто, но его место и высота остаются: экран не прыгает на конце хода. */
+      .composer.busy {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        min-height: 6.5rem;
+      }
+      .composer.busy .composer-row {
+        min-height: 44px;
+        padding: 0.5rem;
+      }
+      .composer-note {
+        padding-left: 0.375rem;
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        color: var(--ink-faint);
+      }
+
+      /* ── Ручки поиска: попап висит на своём триггере. ──────────────────────────── */
+      /* Попап встаёт над композером и выравнивается по своему триггеру: вертикаль
+         считается от карточки, горизонталь — от кнопки (как roomAround/panelAnchor). */
+      .popover {
+        position: absolute;
+        left: var(--pop-x, 1rem);
+        /* Панель кончается там, где начинается карточка: считается от её верха, а не от
+           собственной высоты, — иначе высота панели влияет на её же место. */
+        top: -0.5rem;
+        transform: translateY(-100%);
+        width: 20rem;
+        max-width: calc(100vw - 2.5rem);
+        padding: 0.875rem;
+        border: 1px solid var(--rule-strong);
+        border-radius: var(--radius-panel);
+        background: var(--sheet);
+        box-shadow: var(--shadow-pop);
+      }
+      /* Тесный экран: настройки встают внутрь карточки, над строкой действий — поле и
+         отправка остаются на месте. Панель ничего не накрывает. */
+      @media (max-width: 640px) {
+        .popover {
+          position: static;
+          /* Без сброса transform статичный блок уезжает вверх на свою высоту. */
+          top: auto;
+          transform: none;
+          width: auto;
+          max-width: none;
+          margin: 0 -1px;
+          padding: 0.75rem;
+          border-inline: 0;
+          border-bottom: 0;
+          box-shadow: none;
+        }
+      }
+      .popover .rows {
+        margin-top: 0.5rem;
+      }
+      .knob {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        min-height: 44px;
+        border-top: 1px solid var(--rule);
+      }
+      .knob:first-child {
+        border-top: 0;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .knob {
+          min-height: 36px;
+        }
+      }
+      .knob .name {
+        flex: 1;
+        font-size: var(--text-small);
+        line-height: var(--text-small--lh);
+      }
+      .knob .value {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        min-height: 32px;
+        padding: 0 0.375rem;
+        border: 1px solid transparent;
+        border-radius: var(--radius-control);
+        background: transparent;
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: var(--text-caption);
+        line-height: var(--text-caption--lh);
+        cursor: pointer;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .knob .value:hover {
+          border-color: var(--rule-strong);
+        }
+      }
+      .knob .value.on {
+        color: var(--ink);
+      }
+      /* Короткое окно не держит выбиралку сбоку: панель встаёт над композером во всю
+         его ширину, поле остаётся на экране. */
+      @media (max-width: 640px) {
+        .popover {
+          left: 0;
+          right: 0;
+          width: auto;
+          max-width: none;
+        }
+      }
+      .popover .reset {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 0.5rem;
+        padding-top: 0.5rem;
+        border-top: 1px solid var(--rule);
+      }
+
+      /* ── Переключатель сцен: инструмент прототипа, не продукт. ─────────────────── */
+      .demo {
+        position: fixed;
+        top: 0.5rem;
+        right: 0.75rem;
+        z-index: 40;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 0.25rem;
+        font-family: var(--font-mono);
+        font-size: var(--text-micro);
+        line-height: 1.4;
+        opacity: 0.45;
+        transition: opacity 150ms var(--ease-out-quick);
+      }
+      .demo:hover,
+      .demo:focus-within {
+        opacity: 1;
+      }
+      /* Прокрутил — значит читает: инструмент уходит, поле не перекрывает текст. */
+      .demo[data-scrolled='true'] {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .demo-toggle {
+        min-height: 24px;
+        padding: 0 0.25rem;
+        border: 0;
+        background: transparent;
+        color: var(--ink-faint);
+        font: inherit;
+        cursor: pointer;
+      }
+      .demo-list {
+        display: none;
+        list-style: none;
+        margin: 0;
+        padding: 0.25rem;
+        border: 1px solid var(--rule);
+        background: var(--sheet);
+      }
+      .demo[data-open='true'] .demo-list,
+      .demo:focus-within .demo-list,
+      .demo:hover .demo-list {
+        display: block;
+      }
+      .demo-list button {
+        display: block;
+        width: 100%;
+        min-height: 24px;
+        padding: 0 0.375rem;
+        border: 0;
+        background: transparent;
+        color: var(--ink-soft);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .demo-list button[aria-current='true'] {
+        color: var(--ink);
+        background: var(--marker-soft);
+      }
+
+      /* ── Сцены. Продукт показывает одну; остальные спрятаны. ───────────────────── */
+      .scene {
+        display: none;
+      }
+      body[data-scene='pass'] .scene[data-for~='pass'],
+      body[data-scene='door'] .scene[data-for~='door'],
+      body[data-scene='deep'] .scene[data-for~='deep'],
+      body[data-scene='stall'] .scene[data-for~='stall'],
+      body[data-scene='found'] .scene[data-for~='found'],
+      body[data-scene='none'] .scene[data-for~='none'],
+      body[data-scene='late'] .scene[data-for~='late'],
+      body[data-scene='again'] .scene[data-for~='again'],
+      body[data-scene='knobs'] .scene[data-for~='knobs'],
+      .scene.static {
+        display: block;
+      }
+      /* В сценах «идёт» и «молчит» поле закрыто, в остальных — открыто. */
+      body[data-scene='deep'] .composer.idle,
+      body[data-scene='stall'] .composer.idle {
+        display: none;
+      }
+      body:not([data-scene='deep']):not([data-scene='stall']) .composer.busy {
+        display: none;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-property: color, background-color, border-color, outline-color, opacity !important;
+          transition-duration: 120ms !important;
+        }
+      }
+    </style>
+  </head>
+
+  <body data-scene="found">
+    <main class="desk">
+      <header class="session">
+        <h1>Сроки оплаты по договору поставки</h1>
+        <div class="session-meta">
+          <p class="mono num">01.11.2026, 03:02</p>
+        </div>
+      </header>
+
+      <ol class="turns">
+        <!-- 1 · Обычный ответ: как экран выглядит без глубокого поиска. -->
+        <li class="turn scene" data-for="pass">
+          <div class="ask"><p>Какие сроки оплаты указаны в договоре поставки?</p></div>
+          <div class="head">
+            <h2 class="rule-label">Ответ</h2>
+            <span class="mono num when">03:02</span>
+            <button type="button" class="copy" aria-label="Скопировать ответ">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <rect x="9" y="9" width="11" height="11" /><path d="M5 15V4h11" />
+              </svg>
+            </button>
+          </div>
+          <p class="prose">
+            Оплата идёт двумя частями: 30% аванса в течение 5 банковских дней с даты <span class="cite-run">подписания <span class="cite">1</span></span> и 70% в течение 10 банковских дней с даты приёмки <span class="cite-run">товара <span class="cite">2</span></span>.
+          </p>
+          <div class="sources">
+            <h3 class="rule-label">Источники</h3>
+            <ol>
+              <li>
+                <button type="button" class="source-row">
+                  <span class="source-num">1</span>
+                  <span class="source-main">
+                    <span class="source-name" title="Договор поставки № 41">Договор поставки № 41</span>
+                    <span class="source-page">стр. 3</span>
+                  </span>
+                  <span class="source-arrow" aria-hidden="true">›</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="source-row">
+                  <span class="source-num">2</span>
+                  <span class="source-main">
+                    <span class="source-name" title="Договор поставки № 41">Договор поставки № 41</span>
+                    <span class="source-page">стр. 4</span>
+                  </span>
+                  <span class="source-arrow" aria-hidden="true">›</span>
+                </button>
+              </li>
+            </ol>
+          </div>
+        </li>
+
+        <!-- 2 · Отказ при выключенной ручке: дверь стоит на самом отказе. -->
+        <li class="turn scene" data-for="door">
+          <div class="ask"><p>Какие сроки оплаты указаны в договоре поставки?</p></div>
+          <div class="head">
+            <h2 class="rule-label">Ответа нет</h2>
+            <span class="mono num when">03:02</span>
+          </div>
+          <div class="verdict">
+            <p>Договор говорит об оплате, но срока не назначает.</p>
+            <div class="door">
+              <button type="button" class="btn btn-sm btn-primary">Спросить глубже</button>
+              <span class="why">Второй проход — только после отказа.</span>
+            </div>
+          </div>
+        </li>
+
+        <!-- 3 · Идёт второй проход: отказ снят с экрана, но не исчез. -->
+        <li class="turn scene" data-for="deep">
+          <div class="ask"><p>Какие сроки оплаты указаны в договоре поставки?</p></div>
+          <button type="button" class="row-btn" aria-expanded="false" aria-controls="refusal-deep">
+            Первый проход ответил отказом
+            <svg class="chev" viewBox="0 0 10 6" aria-hidden="true">
+              <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.2" />
+            </svg>
+          </button>
+          <p class="first-refusal" id="refusal-deep" hidden>
+            По этим документам ответа на вопрос нет: договор говорит об оплате, но срока не
+            назначает.
+          </p>
+          <div class="steps" role="status">
+            <div class="phase">
+              <span class="label">Глубокий поиск</span>
+              <span class="mono">· 6 фрагментов</span>
+              <span class="clock">72 с</span>
+            </div>
+            <ol>
+              <li class="done">
+                <span class="glyph" aria-hidden="true">✓</span>
+                <span class="label">Уточняю запрос</span>
+                <span class="mono">· 3 запроса</span>
+              </li>
+              <li class="active">
+                <span class="glyph" aria-hidden="true">●</span>
+                <span class="label">Пишу ответ</span>
+              </li>
+            </ol>
+          </div>
+        </li>
+
+        <!-- 4 · Второй проход молчит: состояние, у которого есть выход. -->
+        <li class="turn scene" data-for="stall">
+          <div class="ask"><p>Какие сроки оплаты указаны в договоре поставки?</p></div>
+          <button type="button" class="row-btn" aria-expanded="false" aria-controls="refusal-stall">
+            Первый проход ответил отказом
+            <svg class="chev" viewBox="0 0 10 6" aria-hidden="true">
+              <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.2" />
+            </svg>
+          </button>
+          <p class="first-refusal" id="refusal-stall" hidden>
+            По этим документам ответа на вопрос нет: договор говорит об оплате, но срока не
+            назначает.
+          </p>
+          <div class="steps" role="status">
+            <div class="phase">
+              <span class="label">Глубокий поиск</span>
+              <span class="mono">· 6 фрагментов</span>
+              <span class="clock">96 с</span>
+            </div>
+            <ol>
+              <li class="done">
+                <span class="glyph" aria-hidden="true">✓</span>
+                <span class="label">Уточняю запрос</span>
+                <span class="mono">· 3 запроса</span>
+              </li>
+              <li class="stalled">
+                <span class="glyph" aria-hidden="true">○</span>
+                <span class="label">Модель не отвечает</span>
+                <span class="exit"><button type="button" class="btn btn-sm">Повторить</button></span>
+              </li>
+            </ol>
+          </div>
+        </li>
+
+        <!-- 5 · Глубокий нашёл: отказ сжат в строку, ответ добыт вторым проходом. -->
+        <li class="turn scene" data-for="found">
+          <div class="ask"><p>Какие сроки оплаты указаны в договоре поставки?</p></div>
+          <div class="head">
+            <h2 class="rule-label">Ответ</h2>
+            <span class="provenance num">Глубокий поиск · 42 с</span>
+            <span class="mono num when">03:14</span>
+            <button type="button" class="copy" aria-label="Скопировать ответ">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <rect x="9" y="9" width="11" height="11" /><path d="M5 15V4h11" />
+              </svg>
+            </button>
+          </div>
+          <button type="button" class="row-btn" aria-expanded="false" aria-controls="refusal-found">
+            Первый проход ответил отказом
+            <svg class="chev" viewBox="0 0 10 6" aria-hidden="true">
+              <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.2" />
+            </svg>
+          </button>
+          <p class="first-refusal" id="refusal-found" hidden>
+            По этим документам ответа на вопрос нет: договор говорит об оплате, но срока не
+            назначает.
+          </p>
+          <p class="prose">
+            Оплата идёт двумя частями: 30% аванса в течение 5 банковских дней с даты <span class="cite-run">подписания <span class="cite">1</span></span> и 70% в течение 10 банковских дней с даты приёмки <span class="cite-run">товара <span class="cite">2</span></span>. Отсрочка сверх этих сроков возможна только дополнительным
+            соглашением <span class="cite-run">сторон <span class="cite">3</span></span>.
+          </p>
+          <div class="sources">
+            <h3 class="rule-label">Источники</h3>
+            <ol>
+              <li>
+                <button type="button" class="source-row">
+                  <span class="source-num">1</span>
+                  <span class="source-main">
+                    <span class="source-name" title="Договор поставки № 41">Договор поставки № 41</span>
+                    <span class="source-page">стр. 3</span>
+                  </span>
+                  <span class="source-arrow" aria-hidden="true">›</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="source-row">
+                  <span class="source-num">2</span>
+                  <span class="source-main">
+                    <span class="source-name" title="Договор поставки № 41">Договор поставки № 41</span>
+                    <span class="source-page">стр. 4</span>
+                  </span>
+                  <span class="source-arrow" aria-hidden="true">›</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="source-row">
+                  <span class="source-num">3</span>
+                  <span class="source-main">
+                    <span class="source-name" title="Приложение № 2">Приложение № 2</span>
+                    <span class="source-page">стр. 1</span>
+                  </span>
+                  <span class="source-arrow" aria-hidden="true">›</span>
+                </button>
+              </li>
+            </ol>
+          </div>
+        </li>
+
+        <!-- 6 · Глубокий тоже не нашёл: отказ стал сильнее и объяснил цену. -->
+        <li class="turn scene" data-for="none">
+          <div class="ask"><p>Какие сроки оплаты указаны в договоре поставки?</p></div>
+          <div class="head">
+            <h2 class="rule-label">Ответа нет</h2>
+            <span class="provenance num">Глубокий поиск · 61 с</span>
+            <span class="mono num when">03:14</span>
+          </div>
+          <div class="verdict">
+            <p>В договоре и приложениях условие о сроке оплаты не найдено.</p>
+            <div class="door">
+              <button type="button" class="btn btn-sm">Повторить</button>
+            </div>
+          </div>
+        </li>
+
+        <!-- 7 · Второй проход не дошёл до конца: состояние названо, выход есть. -->
+        <li class="turn scene" data-for="late">
+          <div class="ask"><p>Какие сроки оплаты указаны в договоре поставки?</p></div>
+          <div class="head">
+            <h2 class="rule-label">Ответа нет</h2>
+            <span class="provenance num">Глубокий поиск · 120 с</span>
+            <span class="mono num when">03:16</span>
+          </div>
+          <div class="verdict">
+            <p>Второй проход не дошёл до конца.</p>
+            <div class="door">
+              <button type="button" class="btn btn-sm">Повторить</button>
+            </div>
+          </div>
+        </li>
+
+        <!-- 8 · Повтор в журнале: тот же вопрос глубже, чтобы экран не читался сломанным. -->
+        <li class="turn scene" data-for="again">
+          <div class="ask"><p>Какие сроки оплаты указаны в договоре поставки?</p></div>
+          <div class="head">
+            <h2 class="rule-label">Ответа нет</h2>
+            <span class="mono num when">03:02</span>
+          </div>
+          <div class="verdict">
+            <p>Договор говорит об оплате, но срока не назначает.</p>
+            <div class="door">
+              <button type="button" class="btn btn-sm btn-primary">Спросить глубже</button>
+              <span class="why">Второй проход — только после отказа.</span>
+            </div>
+          </div>
+        </li>
+        <li class="turn scene" data-for="again">
+          <div class="ask-note">
+            <p class="mono">Тот же вопрос · глубокий поиск</p>
+          </div>
+          <div class="ask">
+            <p>Какие сроки оплаты указаны в договоре поставки?</p>
+          </div>
+          <div class="head">
+            <h2 class="rule-label">Ответ</h2>
+            <span class="provenance num">Глубокий поиск · 42 с</span>
+            <span class="mono num when">03:15</span>
+            <button type="button" class="copy" aria-label="Скопировать ответ">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <rect x="9" y="9" width="11" height="11" /><path d="M5 15V4h11" />
+              </svg>
+            </button>
+          </div>
+          <button type="button" class="row-btn" aria-expanded="false" aria-controls="refusal-again">
+            Первый проход ответил отказом
+            <svg class="chev" viewBox="0 0 10 6" aria-hidden="true">
+              <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.2" />
+            </svg>
+          </button>
+          <p class="first-refusal" id="refusal-again" hidden>
+            По этим документам ответа на вопрос нет: договор говорит об оплате, но срока не
+            назначает.
+          </p>
+          <p class="prose">
+            Оплата идёт двумя частями: 30% аванса в течение 5 банковских дней с даты <span class="cite-run">подписания <span class="cite">1</span></span> и 70% в течение 10 банковских дней с даты приёмки <span class="cite-run">товара <span class="cite">2</span></span>.
+          </p>
+          <div class="sources">
+            <h3 class="rule-label">Источники</h3>
+            <ol>
+              <li>
+                <button type="button" class="source-row">
+                  <span class="source-num">1</span>
+                  <span class="source-main">
+                    <span class="source-name" title="Договор поставки № 41">Договор поставки № 41</span>
+                    <span class="source-page">стр. 3</span>
+                  </span>
+                  <span class="source-arrow" aria-hidden="true">›</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="source-row">
+                  <span class="source-num">2</span>
+                  <span class="source-main">
+                    <span class="source-name" title="Договор поставки № 41">Договор поставки № 41</span>
+                    <span class="source-page">стр. 4</span>
+                  </span>
+                  <span class="source-arrow" aria-hidden="true">›</span>
+                </button>
+              </li>
+            </ol>
+          </div>
+        </li>
+
+        <!-- 9 · Ручки: третья стоит рядом с двумя, потому что она о том же — как искать. -->
+        <li class="turn scene" data-for="knobs">
+          <div class="ask"><p>Что сказано о неустойке за просрочку платежа?</p></div>
+          <div class="head">
+            <h2 class="rule-label">Ответ</h2>
+            <span class="mono num when">03:20</span>
+            <button type="button" class="copy" aria-label="Скопировать ответ">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <rect x="9" y="9" width="11" height="11" /><path d="M5 15V4h11" />
+              </svg>
+            </button>
+          </div>
+          <p class="prose">
+            За просрочку платежа договор назначает неустойку 0,1% от суммы долга за каждый день
+            <span class="cite-run">просрочки <span class="cite">1</span></span>. Неустойка начисляется до дня фактической оплаты
+            <span class="cite-run">включительно <span class="cite">2</span></span>.
+          </p>
+        </li>
+      </ol>
+
+      <div class="dock">
+        <!-- Пока ход идёт, поле закрыто: подпись вместо обещаний, «Стоп» на месте отправки. -->
+        <!-- Пустое поле на время хода — это контрол, который нельзя нажать: его нет.
+             Остаётся строка, которая говорит, что будет после ответа, и «Стоп». -->
+        <div class="composer busy">
+          <div class="composer-row">
+            <span class="composer-note">Следующий вопрос — после ответа.</span>
+            <div class="right">
+              <button type="button" class="btn btn-ghost">Стоп</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer idle">
+          <textarea rows="2" placeholder="Следующий вопрос" aria-label="Следующий вопрос"></textarea>
+          <!-- Настройки. Панель — часть композера, а не второй экран: на телефоне она
+               занимает его место, на широком встаёт над ним по своему триггеру. -->
+          <div class="popover scene" data-for="knobs" id="knobs-panel" role="dialog" aria-label="Настройки поиска">
+            <p class="rule-label">Поиск</p>
+            <div class="rows">
+              <div class="knob">
+                <span class="name">Фрагментов в ответе</span>
+                <button type="button" class="value">
+                  10
+                  <svg class="chev" viewBox="0 0 10 6" aria-hidden="true">
+                    <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.2" />
+                  </svg>
+                </button>
+              </div>
+              <div class="knob">
+                <span class="name">Из одного документа</span>
+                <button type="button" class="value">
+                  любое
+                  <svg class="chev" viewBox="0 0 10 6" aria-hidden="true">
+                    <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.2" />
+                  </svg>
+                </button>
+              </div>
+              <div class="knob">
+                <span class="name">Глубокий поиск</span>
+                <button type="button" class="value on">
+                  после отказа
+                  <svg class="chev" viewBox="0 0 10 6" aria-hidden="true">
+                    <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.2" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="reset">
+              <button type="button" class="btn btn-ghost">Сбросить</button>
+            </div>
+          </div>
+          <div class="composer-row">
+            <button type="button" class="btn btn-ghost">Прикрепить</button>
+            <button type="button" class="btn btn-ghost" id="knobs-button" aria-expanded="false" aria-controls="knobs-panel">
+              Настройки
+            </button>
+            <div class="right">
+              <button type="button" class="btn btn-primary" disabled>Спросить</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Переключатель сцен. В продукте его нет: он вне <main>. -->
+    <div class="demo" aria-label="Сцены прототипа">
+      <button type="button" class="demo-toggle" aria-expanded="false" aria-controls="demo-list">
+        сцена <span id="demo-num">5</span>/9
+      </button>
+      <ol class="demo-list" id="demo-list">
+        <li><button type="button" data-go="pass">1 · обычный ответ</button></li>
+        <li><button type="button" data-go="door">2 · отказ, ручка выключена</button></li>
+        <li><button type="button" data-go="deep">3 · идёт второй проход</button></li>
+        <li><button type="button" data-go="stall">4 · второй проход молчит</button></li>
+        <li><button type="button" data-go="found">5 · глубокий нашёл</button></li>
+        <li><button type="button" data-go="none">6 · глубокий не нашёл</button></li>
+        <li><button type="button" data-go="late">7 · не уложился во время</button></li>
+        <li><button type="button" data-go="again">8 · повтор в журнале</button></li>
+        <li><button type="button" data-go="knobs">9 · ручки поиска</button></li>
+      </ol>
+    </div>
+
+    <script>
+      // Переключатель сцен и темы. В продукте этого нет; клавиши объявлены в шапке файла.
+      const ORDER = ['pass', 'door', 'deep', 'stall', 'found', 'none', 'late', 'again', 'knobs']
+      const NUM = { pass: 1, door: 2, deep: 3, stall: 4, found: 5, none: 6, late: 7, again: 8, knobs: 9 }
+      const body = document.body
+      const demo = document.querySelector('.demo')
+      const toggle = document.querySelector('.demo-toggle')
+      const num = document.getElementById('demo-num')
+      const items = [...document.querySelectorAll('.demo-list [data-go]')]
+
+      function select(name) {
+        if (!ORDER.includes(name)) return
+        body.dataset.scene = name
+        document.getElementById('knobs-button').setAttribute('aria-expanded', String(name === 'knobs'))
+        num.textContent = String(NUM[name])
+        for (const item of items) {
+          item.setAttribute('aria-current', String(item.dataset.go === name))
+        }
+        history.replaceState(null, '', '#' + name)
+      }
+
+      for (const item of items) {
+        item.addEventListener('click', () => {
+          select(item.dataset.go)
+          demo.dataset.open = 'false'
+          toggle.setAttribute('aria-expanded', 'false')
+        })
+      }
+
+      toggle.addEventListener('click', () => {
+        const open = demo.dataset.open !== 'true'
+        demo.dataset.open = String(open)
+        toggle.setAttribute('aria-expanded', String(open))
+      })
+
+      // Тема: явный выбор читателя выше комнаты — как в продукте.
+      const root = document.documentElement
+      const room = window.matchMedia('(prefers-color-scheme: dark)')
+      function paint(dark) {
+        root.dataset.theme = dark ? 'dark' : 'light'
+      }
+      paint(room.matches)
+      room.addEventListener('change', (event) => {
+        if (!root.dataset.themePinned) paint(event.matches)
+      })
+      function setTheme(dark) {
+        root.dataset.themePinned = 'true'
+        paint(dark)
+      }
+
+      // R15: односимвольные клавиши читаются по коду, а не по символу раскладки.
+      document.addEventListener('keydown', (event) => {
+        const target = event.target
+        if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+          return
+        }
+        if (event.metaKey || event.ctrlKey || event.altKey) return
+        const digit = /^Digit([1-9])$/.exec(event.code)
+        if (digit) {
+          event.preventDefault()
+          select(ORDER[Number(digit[1]) - 1])
+          return
+        }
+        if (event.code === 'KeyT') {
+          event.preventDefault()
+          setTheme(root.dataset.theme !== 'dark')
+        }
+      })
+
+      // Горизонталь панели — по триггеру. Сторона и высота в продукте измеряются;
+      // здесь измеряется одна координата, потому что места над композером хватает.
+      const knobsButton = document.getElementById('knobs-button')
+      const idleComposer = document.querySelector('.composer.idle')
+      function placePanel() {
+        // offsetParent кнопки — сам композер (position: relative), вычитать его левый край не нужно.
+        const left = knobsButton.offsetLeft
+        idleComposer.style.setProperty('--pop-x', left + 'px')
+      }
+      window.addEventListener('resize', placePanel)
+
+      // Сцена — состояние инструмента, а не постоянные чернила поверх журнала.
+      const onScroll = () => {
+        demo.dataset.scrolled = String(window.scrollY > 24)
+      }
+      window.addEventListener('scroll', onScroll, { passive: true })
+      onScroll()
+      placePanel()
+
+      for (const row of document.querySelectorAll('.row-btn[aria-controls]')) {
+        const panel = document.getElementById(row.getAttribute('aria-controls'))
+        if (!panel) continue
+        row.addEventListener('click', () => {
+          const open = row.getAttribute('aria-expanded') !== 'true'
+          row.setAttribute('aria-expanded', String(open))
+          panel.hidden = !open
+          const chev = row.querySelector('.chev')
+          if (chev) chev.classList.toggle('up', open)
+        })
+      }
+
+      const fromHash = location.hash.slice(1)
+      select(ORDER.includes(fromHash) ? fromHash : 'found')
+    </script>
+  </body>
+</html>
