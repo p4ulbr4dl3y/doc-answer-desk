@@ -20,6 +20,7 @@ from ocrrag_core import (
     match_window,
     matched_terms,
     plain_text,
+    strip_context_prefix,
     table_row_window,
 )
 from pydantic import Field
@@ -103,7 +104,7 @@ class SearchHit(ServiceModel):
             claim=claim or None,
             limit=SEARCH_SNIPPET_CHARS,
         )
-        plain = plain_text(hit.chunk.text)
+        plain = plain_text(strip_context_prefix(hit.chunk.text))
         matched = has_match(snippet, claim) if claim else True
         return cls(
             chunk_id=hit.chunk.id,

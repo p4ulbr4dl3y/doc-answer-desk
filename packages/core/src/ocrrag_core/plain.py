@@ -247,6 +247,23 @@ def table_head(table: TableData) -> tuple[str, ...]:
     return ()
 
 
+# The breadcrumb a chunker writes on a chunk's first line (`[Документ: X | Раздел: Y]`) so
+# that the embedder and the model see where the passage sits. It is for them, not for the
+# reader: a search row or a citation that starts with it spends its four lines on a title the
+# row already prints and cuts the passage itself to «21.1.1…».
+#
+# The core does not name the chunker's words (ARCH033); it knows the line by its shape: a
+# whole first line in brackets made of `Key: value` fields separated by ` | `.
+_CONTEXT_PREFIX = re.compile(
+    r"\A[ \t]*\[[^\[\]\n:|]+: [^\[\]\n|]*(?: \| [^\[\]\n:|]+: [^\[\]\n|]*)*\][ \t]*(?:\n|\Z)"
+)
+
+
+def strip_context_prefix(text: str) -> str:
+    """`text` without the chunker's leading `[Key: value | Key: value]` line, if it has one."""
+    return _CONTEXT_PREFIX.sub("", text, count=1)
+
+
 def plain_text(text: str) -> str:
     """Stored markup as a reader reads it, with the tables of it still rows.
 
@@ -349,6 +366,7 @@ def plain_document(doc: Document) -> str:
 
 
 __all__ = [
+    "strip_context_prefix",
     "CELL_DIVIDER",
     "ROW_MARK",
     "parse_fenced_code",
