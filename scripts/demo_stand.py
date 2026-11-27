@@ -228,6 +228,8 @@ def main() -> int:
     )
     parser.add_argument("--llm-url", default=None)
     parser.add_argument("--llm-model", default="Qwen/Qwen3-8B")
+    parser.add_argument("--embed-url", default=None, help="llama-server --embeddings (Giga)")
+    parser.add_argument("--rerank-url", default=None, help="llama-server --reranking")
     parser.add_argument("--no-seed", action="store_true")
     args = parser.parse_args()
 
@@ -237,6 +239,8 @@ def main() -> int:
         llm_url=args.llm_url,
         llm_model=args.llm_model,
         host=args.host,
+        embed_url=args.embed_url,
+        rerank_url=args.rerank_url,
     )
 
     if not args.no_seed:

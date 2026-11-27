@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import os
 import json
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -35,6 +35,8 @@ def build_kuznitsa_app(
     embed_cache: str | Path | None = None,
     rerank_cache: str | Path | None = None,
     host: str = "127.0.0.1",
+    embed_url: str | None = None,
+    rerank_url: str | None = None,
 ) -> Litestar:
     """Create a complete Litestar app wired with Softline `.docx` regulations & Quality KB."""
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -54,8 +56,29 @@ def build_kuznitsa_app(
     registry = Registry()
     registry.load()
     registry.register_instance("ocr", OfficeLocalOcr())
-    registry.register_instance("embedder", RussianNgramEmbedder(dim=512))
-    registry.register_instance("store", RussianHybridStore(dim=512))
+    # Real models are opt-in: `embed_url` swaps the n-gram stub for Giga (1024-dim) on a
+    # `llama-server --embeddings --pooling mean`, `rerank_url` adds the GGUF reranker on a
+    # `llama-server --reranking`. The in-process hybrid store stays: it is dim-agnostic.
+    embed_dim = 1024 if embed_url else 512
+    if embed_url:
+        embedder_stage: dict = {
+            "port": "embedder",
+            "plugin": "giga",
+            "config": {"base_url": embed_url, "dim": embed_dim},
+        }
+    else:
+        registry.register_instance("embedder", RussianNgramEmbedder(dim=embed_dim))
+        embedder_stage = {"port": "embedder", "plugin": "ru_ngram"}
+    registry.register_instance("store", RussianHybridStore(dim=embed_dim))
+    reranker_stages: list[dict] = []
+    if rerank_url:
+        reranker_stages.append(
+            {
+                "port": "reranker",
+                "plugin": "llamacpp",
+                "config": {"base_url": rerank_url, "model": "ru-reranker-edge-150m", "batch": 8},
+            }
+        )
 
     effective_base_url = llm_url or "http://standalone.local/v1"
     # Vendors fronted by a gateway (e.g. OpenCode Go) may require routing headers.
@@ -135,6 +158,7 @@ def build_kuznitsa_app(
             },
             "embed": {"batch": 64},
             "retrieve": {"k": 40, "mode": "hybrid", "rrf_k": 60},
+            **({"rerank": {"top_n": 16}} if rerank_url else {}),
             "answer": {
                 "max_citations": 5,
                 "prompt": "cite_v1",
@@ -185,8 +209,9 @@ def build_kuznitsa_app(
                     "chars_per_token": 2.0,
                 },
             },
-            {"port": "embedder", "plugin": "ru_ngram"},
+            embedder_stage,
             {"port": "store", "plugin": "ru_hybrid"},
+            *reranker_stages,
             answerer_stage,
         ],
     }
