@@ -57,6 +57,10 @@ async function mockQueue(page: Page, onRetry: () => void): Promise<void> {
   await page.route('**/documents**', (route) => route.fulfill({ json: EMPTY_DOCUMENTS }))
   await page.route('**/sessions**', (route) => route.fulfill({ json: { sessions: [] } }))
   await page.route('**/jobs', (route) => route.fulfill({ json: { jobs: [FAILED] } }))
+  // The queue follows its jobs over SSE; an empty stream keeps the list on the poll.
+  await page.route('**/jobs/stream', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }),
+  )
   await page.route('**/jobs/job-1/retry', (route) => {
     onRetry()
     return route.fulfill({ status: 202, json: CHILD })

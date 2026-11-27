@@ -1,4 +1,5 @@
 import { expect, test as base } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 /**
  * Functional browser tests own every API response. A missing page.route must never fall
@@ -30,5 +31,19 @@ export const test = base.extend<{ isolatedApi: void }>({
     { auto: true },
   ],
 })
+
+/**
+ * How far the page scrolls sideways, in CSS pixels: 0 means nothing pushed it wider.
+ *
+ * `scrollWidth === viewport width` held only where scrollbars overlay the page (macOS): a
+ * Linux or Windows Chromium gives the vertical scrollbar its own 15px, the layout box is
+ * 305px wide at a 320px viewport, and a page with no overflow at all failed the check.
+ * `clientWidth` is the box the content actually has.
+ */
+export async function horizontalOverflow(page: Page): Promise<number> {
+  return page.evaluate(() =>
+    Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  )
+}
 
 export { expect }

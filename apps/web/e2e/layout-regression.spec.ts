@@ -1,4 +1,4 @@
-import { expect, test } from './test'
+import { expect, horizontalOverflow, test } from './test'
 import type { Page } from '@playwright/test'
 
 const ME = { kind: 'local', scopes: ['*'] }
@@ -188,7 +188,7 @@ test('the corpus search keeps a useful width on a 320px screen', async ({ page }
 
   expect(searchBox?.width).toBeGreaterThanOrEqual(250)
   expect(sortBox?.y).toBeGreaterThan(searchBox?.y ?? 0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  expect(await horizontalOverflow(page)).toBe(0)
 })
 
 test('a long run of source markers wraps without horizontal page overflow', async ({ page }) => {
@@ -211,7 +211,7 @@ test('a long run of source markers wraps without horizontal page overflow', asyn
   expect(metrics.fragmentCount).toBeGreaterThan(1)
   expect(metrics.right).toBeLessThanOrEqual(320)
   expect(metrics.itemRights.every((right) => right <= 320)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  expect(await horizontalOverflow(page)).toBe(0)
 })
 
 test('desktop question numbers align with the first line of each question', async ({ page }) => {
