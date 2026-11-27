@@ -302,3 +302,145 @@ async def test_quality_kb_dir_env_and_email_env(
     )
     assert created.email_to == "desk-to@softline.example"
     assert tickets._kb_dir == kb_dir
+
+
+def test_original_question_opens_the_clarification_chain() -> None:
+    from ocrrag_core import Citation
+    from ocrrag_services.quality_tickets import original_question
+
+    chain = (
+        Turn(role="user", text="Кто назначает руководителя проекта на этапе реализации?"),
+        Turn(role="assistant", text="Уточните, пожалуйста, подразделение?"),
+        Turn(role="user", text="Не знаю, подразделение любое"),
+        Turn(role="assistant", text="О каком подразделении идёт речь?"),
+    )
+    assert (
+        original_question(chain, "Затрудняюсь ответить")
+        == "Кто назначает руководителя проекта на этапе реализации?"
+    )
+    # A first question with no clarification behind it is the question itself.
+    assert original_question((), "Каков SLA?") == "Каков SLA?"
+    # An earlier unanswered message is not part of the chain.
+    assert (
+        original_question((Turn(role="user", text="Подскажите по ТехД"),), "Каков SLA?")
+        == "Каков SLA?"
+    )
+    # A grounded answer closes the previous chain.
+    cited = Turn(
+        role="assistant",
+        text="Скоринг ведёт АМ [c1].",
+        citations=(Citation(chunk_id="c1", document_id="d1", page_from=1, page_to=1, snippet=""),),
+    )
+    after = (*chain[:2], Turn(role="user", text="ТехД"), cited)
+    assert original_question(after, "А срок?") == "А срок?"
+
+
+async def test_repeated_question_reuses_the_open_ticket_and_sends_one_letter(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "tickets"
+    tickets = QualityTicketService(root)
+    first = await tickets.create(
+        LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="Каков срок согласования SLA?")
+    )
+    again = await tickets.create(
+        LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="  каков СРОК согласования sla  ")
+    )
+    other = await tickets.create(
+        LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="Каков срок оплаты?")
+    )
+    assert again.number == first.number == "СК-0001"
+    assert other.number == "СК-0002"
+    assert sorted(p.name for p in (root / "outbox").iterdir()) == ["sk-0001.json", "sk-0002.json"]
+
+
+async def test_escalation_after_clarifications_files_the_original_question(
+    tmp_path: Path,
+) -> None:
+    tickets = QualityTicketService(tmp_path / "tickets")
+    chain = (
+        Turn(role="user", text="Кто назначает руководителя проекта на этапе реализации?"),
+        Turn(role="assistant", text="Уточните, пожалуйста, подразделение?"),
+    )
+    escalated = await maybe_escalate_ticket(
+        tickets,
+        LOCAL_PRINCIPAL,
+        "s1",
+        "Затрудняюсь ответить",
+        chain,
+        Answer(text="Однозначного ответа нет.", refused=True, attrs={"decision": "escalate"}),
+    )
+    ticket = await tickets.get_ticket(LOCAL_PRINCIPAL, escalated.attrs["ticket_id"])
+    assert ticket.question == "Кто назначает руководителя проекта на этапе реализации?"
+    assert ticket.dialogue[-1].text == "Затрудняюсь ответить"
+
+
+async def test_a_failing_ticket_store_does_not_fail_the_escalation(tmp_path: Path) -> None:
+    root = tmp_path / "tickets"
+    root.mkdir(parents=True)
+    (root / "tickets.json").write_text('{"truncated": ', encoding="utf-8")
+    answer = Answer(
+        text="В действующих регламентах нет ответа.",
+        refused=True,
+        attrs={"decision": "escalate"},
+    )
+    escalated = await maybe_escalate_ticket(
+        QualityTicketService(root), LOCAL_PRINCIPAL, None, "Вопрос?", (), answer
+    )
+    assert escalated.text == answer.text
+    assert escalated.refused is True
+    assert escalated.attrs["ticket_error"] == "StoreUnavailable"
+    assert "ticket_number" not in escalated.attrs
+
+
+async def test_concurrent_resolves_publish_exactly_one_ruling(tmp_path: Path) -> None:
+    import anyio
+    from ocrrag_services import TicketAlreadyResolved
+
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    registry = Registry()
+    registry.register_instance(
+        "connector", FakeConnector({"reg.txt": "1.1. Скоринг ведёт АМ.".encode()})
+    )
+    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", FakeStore())
+    registry.register_instance("answerer", FakeAnswerer())
+
+    tickets = QualityTicketService(tmp_path / "tickets", kb_dir=tmp_path / "quality_kb")
+    async with await PipelineService.open(
+        spec,
+        registry=registry,
+        uploads_root=tmp_path / "uploads",
+        page_cache_root=tmp_path / "pages",
+        layouts_path=tmp_path / "layouts.json",
+    ) as service:
+        created = await tickets.create(
+            LOCAL_PRINCIPAL, QualityTicketCreateRequest(question="Какой SLA у нестандартного?")
+        )
+        ingested: list[str] = []
+        real_ingest = service.ingest_upload
+
+        async def counting_ingest(*args, **kwargs):  # noqa: ANN002, ANN003
+            ingested.append(kwargs.get("name", ""))
+            return await real_ingest(*args, **kwargs)
+
+        service.ingest_upload = counting_ingest  # type: ignore[method-assign]
+        outcomes: list[str] = []
+
+        async def publish(tag: str) -> None:
+            body = QualityTicketResolveRequest(specialist_answer=f"[{tag}] Три рабочих дня.")
+            try:
+                await tickets.resolve(LOCAL_PRINCIPAL, service, created.id, body)
+                outcomes.append("published")
+            except TicketAlreadyResolved:
+                outcomes.append("conflict")
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(publish, "A")
+            tg.start_soon(publish, "B")
+
+        assert sorted(outcomes) == ["conflict", "published"]
+        assert len(ingested) == 1, "the losing publish must not leave a ruling in the corpus"
