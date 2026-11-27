@@ -13,10 +13,10 @@ deliberate - a log that silently drops fields is worse than an explicit error.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
+import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +26,40 @@ import anyio
 from ocrrag_core import AnswerPart, Citation, EscalationInfo, OcrRagError, Spec, Turn
 from ocrrag_lib_fsutil import ensure_private_dir, open_private_fd
 from pydantic import Field, TypeAdapter, ValidationError
+
+if sys.platform == "win32":
+    import msvcrt
+
+    # Windows byte-range locks are mandatory: locking byte 0 would make every reader of the
+    # journal fail. One byte far past any real journal size is the advisory stand-in.
+    _LOCK_OFFSET: Final[int] = 0x7FFFFFFE
+
+    def _lock(fd: int) -> None:
+        os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
+        while True:
+            try:
+                # LK_LOCK gives up after ~10 s of retries; a writer must wait, not fail.
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                return
+            except OSError:
+                continue
+
+    def _unlock(fd: int) -> None:
+        os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def _lock(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+
+    def _unlock(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+# Without O_BINARY Windows opens the fd in text mode and `os.write` turns LF into CRLF.
+_O_BINARY: Final[int] = getattr(os, "O_BINARY", 0)
 
 # A session id is minted by whoever starts the dialogue, so the rule is a wire contract,
 # not a filesystem detail: a browser must be able to generate one that the server accepts.
@@ -329,7 +363,7 @@ class SessionLog:
     def _start_sync(self, path: Path, line: str) -> None:
         ensure_private_dir(path.parent)
         try:
-            fd = open_private_fd(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            fd = open_private_fd(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY)
         except FileExistsError as exc:
             raise SessionExists(f"session already exists: {path.name}") from exc
         try:
@@ -343,11 +377,11 @@ class SessionLog:
         self, path: Path, event: Event, taken: Callable[[Sequence[Event]], bool] | None
     ) -> Event | None:
         try:
-            fd = open_private_fd(path, os.O_RDWR | os.O_APPEND)
+            fd = open_private_fd(path, os.O_RDWR | os.O_APPEND | _O_BINARY)
         except FileNotFoundError as exc:
             raise SessionNotFound(f"session not found: {path.name}") from exc
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            _lock(fd)
             _truncate_partial_tail(fd)
             if taken is not None and taken(self._read_sync(path)):
                 return None
@@ -357,7 +391,7 @@ class SessionLog:
             self._summaries.pop(path, None)
             return stored
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            _unlock(fd)
             os.close(fd)
 
     def _read_sync(self, path: Path) -> list[Event]:
