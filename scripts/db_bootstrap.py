@@ -81,6 +81,26 @@ def main() -> int:
                 )
             )
 
+        # Each role writes into its own schema, exactly as `scripts/db_roles.sql` sets it up.
+        # Without these grants and search paths every table a role created landed in
+        # `public`, where CREATE was just revoked, and `make test-integration` failed with
+        # «permission denied for schema public» against the very roles it bootstrapped.
+        cur.execute("GRANT USAGE, CREATE ON SCHEMA store TO ocrrag_store")
+        cur.execute("GRANT USAGE, CREATE ON SCHEMA state TO ocrrag_state")
+        cur.execute("GRANT USAGE, CREATE ON SCHEMA keys TO ocrrag_keys")
+        cur.execute("GRANT USAGE ON SCHEMA audit TO ocrrag_keys, ocrrag_audit")
+        for role, schema in (
+            ("ocrrag_store", "store"),
+            ("ocrrag_state", "state"),
+            ("ocrrag_keys", "keys"),
+            ("ocrrag_audit", "audit"),
+        ):
+            cur.execute(
+                sql.SQL("ALTER ROLE {} SET search_path = {}, public").format(
+                    sql.Identifier(role), sql.Identifier(schema)
+                )
+            )
+
     print("db_bootstrap: ok")
     return 0
 
