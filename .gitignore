@@ -29,6 +29,10 @@ data/jobs/
 *.sqlite
 *.db
 
+# recorded demo tours are jury artifacts, not repo files (see demo-video.sh)
+*.mp4
+*.webm
+
 # os / editor
 .DS_Store
 .idea/
