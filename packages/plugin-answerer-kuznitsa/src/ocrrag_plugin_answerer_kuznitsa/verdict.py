@@ -217,6 +217,21 @@ def count_prior_clarifications(history: Sequence[Turn]) -> int:
     return rounds
 
 
+def chain_user_words(history: Sequence[Turn], query: str) -> str:
+    """The employee's own words in the current clarification chain, oldest first.
+
+    The chain starts after the last grounded answer (an assistant turn with citations):
+    a unit named for an earlier, answered question must not settle a new one.
+    """
+    words: list[str] = [query]
+    for turn in reversed(history):
+        if turn.role == "assistant" and turn.citations:
+            break
+        if turn.role == "user" and turn.text.strip():
+            words.append(turn.text.strip())
+    return " ".join(reversed(words))
+
+
 def _write_trace_sync(trace_dir: str, payload: Mapping[str, Any]) -> None:
     root = Path(trace_dir)
     ensure_private_dir(root)

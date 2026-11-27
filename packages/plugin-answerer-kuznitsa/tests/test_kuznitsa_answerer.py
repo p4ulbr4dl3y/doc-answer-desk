@@ -505,8 +505,8 @@ def test_focus_documents_narrows_to_a_title_the_question_names() -> None:
     assert focus_documents(
         "Как инициируется анкетирование заказчика в проектной деятельности Дирекции ИБ?", hits
     ) == frozenset({"d2"})
-    # «Дирекции ИБ» alone leaves two ИБ documents tied: no filtering.
-    assert focus_documents("Кто назначает РП в Дирекции ИБ?", hits) is None
+    # «Дирекции ИБ» alone leaves two ИБ documents tied: both stay, the other unit goes.
+    assert focus_documents("Кто назначает РП в Дирекции ИБ?", hits) == frozenset({"d2", "d3"})
     # A topic that no title carries is not a document choice.
     assert focus_documents("Сколько стоит лицензия Microsoft 365?", hits) is None
 
@@ -882,3 +882,129 @@ async def test_answer_replays_finished_text_as_paced_deltas() -> None:
             await plugin.aclose()
     finally:
         chat_mod.asyncio.sleep = orig_sleep
+
+
+def test_definition_questions_are_not_junctions() -> None:
+    from ocrrag_plugin_answerer_kuznitsa import is_definition_question
+
+    hits = [
+        _document_hit("t1", "d1", "Организация проектной деятельности Тех дирекции", "ТКП — ..."),
+        _document_hit("i1", "d2", "Проектная деятельность Дирекции ИБ", "ТКП — ..."),
+    ]
+    for question in (
+        "Что такое ТКП?",
+        "что означает РТЗ",
+        "А что такое CRM и для чего она используется?",
+        "Как расшифровывается УПД?",
+        "Кто такой TPS?",
+    ):
+        assert is_definition_question(question), question
+        assert clarify_options(question, hits) is None, question
+    # A process question without a unit is still a junction.
+    assert not is_definition_question("Кто назначает руководителя проекта?")
+    assert clarify_options("Кто назначает руководителя проекта?", hits) is not None
+
+
+def _verdicts(*payloads: dict[str, Any]) -> httpx.MockTransport:
+    queue = list(payloads)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = queue.pop(0) if len(queue) > 1 else queue[0]
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+async def test_first_turn_clarify_is_repaired_when_the_question_pins_one_document() -> None:
+    clarify = {
+        "decision": "clarify",
+        "text": "О какой именно технической дирекции идёт речь?",
+        "clarify_options": ["ТехД", "Дирекция ИБ"],
+        "missing_topic": "",
+        "citations": [],
+    }
+    answer = {
+        "decision": "answer",
+        "text": "Скоринг проводит менеджер по продаже решений (SS) [t1].",
+        "clarify_options": [],
+        "missing_topic": "",
+        "citations": ["t1"],
+    }
+    hits = [
+        _document_hit(
+            "t1", "d1", "Организация проектной деятельности Тех дирекции", "4.1. Скоринг — SS."
+        ),
+        _document_hit("i1", "d2", "Пресейловая деятельность Дирекции ИБ", "2.1. Скоринг — АМ."),
+    ]
+    plugin = KuznitsaAnswerer(transport=_verdicts(clarify, answer))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer(
+            "Кто проводит первичный скоринг возможной сделки в технических дирекциях?",
+            hits,
+            AnswerOptions(),
+        )
+        assert ans.attrs["focus_documents"] == "1"
+        assert ans.attrs["decision"] == "answer"
+        assert ans.attrs["guard_tripped"] == "focused_clarify_repair"
+        assert [c.chunk_id for c in ans.citations] == ["t1"]
+    finally:
+        await plugin.aclose()
+
+    # No document is pinned («Кто назначает РП?»): the model's clarify stands.
+    plugin = KuznitsaAnswerer(transport=_verdicts(clarify))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer("Кто назначает РП?", hits, AnswerOptions())
+        assert ans.attrs["decision"] == "clarify"
+        assert "guard_tripped" not in ans.attrs
+    finally:
+        await plugin.aclose()
+
+
+def test_named_unit_keeps_its_documents_and_drops_other_directorates() -> None:
+    hits = [
+        _document_hit("t1", "d1", "Организация проектной деятельности Тех дирекции", "9.3. ОУП."),
+        _document_hit("p1", "d2", "Проектная деятельность Дирекции ИБ", "5.1. Координатор."),
+        _document_hit("s1", "d3", "Пресейловая деятельность Дирекции ИБ", "2.1. Заявка."),
+    ]
+    assert focus_documents("Кто согласует бюджет в Дирекции ИБ?", hits) == (frozenset({"d2", "d3"}))
+
+
+async def test_exhausted_clarifications_escalate_a_guess_across_regulations() -> None:
+    answer = {
+        "decision": "answer",
+        "text": "РП назначает руководитель отдела управления проектами [t1].",
+        "clarify_options": [],
+        "missing_topic": "",
+        "citations": ["t1"],
+    }
+    hits = [
+        _document_hit("t1", "d1", "Организация проектной деятельности Тех дирекции", "9.3. ОУП."),
+        _document_hit("p1", "d2", "Проектная деятельность Дирекции ИБ", "5.1. Координатор."),
+    ]
+    vague = (
+        Turn(role="user", text="Кто назначает руководителя проекта на этапе реализации?"),
+        Turn(role="assistant", text="Уточните, пожалуйста, подразделение?"),
+        Turn(role="user", text="Не знаю, подразделение любое"),
+        Turn(role="assistant", text="О каком подразделении идёт речь?"),
+    )
+    plugin = KuznitsaAnswerer(transport=_verdicts(answer))
+    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        ans = await plugin.answer("Затрудняюсь ответить", hits, AnswerOptions(history=vague))
+        assert ans.attrs["decision"] == "escalate"
+        assert ans.attrs["guard_tripped"] == "clarify_loop_guard"
+        assert ans.refused is True
+
+        # The employee named the unit along the way: the answer stands.
+        named = (*vague[:2], Turn(role="user", text="Технические дирекции"), vague[3])
+        ans = await plugin.answer("на этапе реализации", hits, AnswerOptions(history=named))
+        assert ans.attrs["decision"] == "answer"
+    finally:
+        await plugin.aclose()

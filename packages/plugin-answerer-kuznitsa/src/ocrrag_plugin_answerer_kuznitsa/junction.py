@@ -29,6 +29,20 @@ DEFAULT_EXEMPT_MARKERS: Final[tuple[str, ...]] = ("разъяснен",)
 
 _TITLE_RE: Final[re.Pattern[str]] = re.compile(r"\[Документ:\s*([^|\]\n]+)")
 _MAX_OPTION_CHARS: Final[int] = 120
+# A definition («Что такое ТКП?», «Что означает РТЗ?») is the same in every regulation that
+# uses the term: the fragments span several documents because the term is common, not
+# because the answer depends on the directorate. Asking «which unit?» there is noise.
+_DEFINITION_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\s*(?:а\s+)?(?:что\s+(?:такое|означает|значит|подразумевается\s+под)|"
+    r"что\s+за\s|как\s+расшифровыва|расшифру|дай(?:те)?\s+определение|"
+    r"определение\s|кто\s+такой|кто\s+такая|кто\s+такие)",
+    re.IGNORECASE,
+)
+
+
+def is_definition_question(text: str) -> bool:
+    """Whether the question asks what a term means rather than how a process runs."""
+    return bool(_DEFINITION_RE.match(_norm(text)))
 
 
 def _norm(text: str) -> str:
@@ -73,8 +87,11 @@ def clarify_options(
     """Documents to offer as choices when the question is an unresolved junction.
 
     `None` means "not a junction": the fragments come from one document, the question
-    already names the unit that separates them, or one fragment is a published ruling.
+    already names the unit that separates them, the question asks for a definition, or one
+    fragment is a published ruling.
     """
+    if is_definition_question(query):
+        return None
     titles = _titles(hits, limit)
     if len(titles) < 2 or named_units(query, prefixes):
         return None
@@ -104,7 +121,7 @@ _STOP_STEMS: Final[frozenset[str]] = frozenset(
 _MIN_SHARED_PREFIX: Final[int] = 6
 # Words that name a directorate or a business unit. A question that mentions one of them
 # cannot be answered from a document that belongs to another.
-DEFAULT_FOCUS_UNITS: Final[tuple[str, ...]] = ("тех", "дбрцт", "дирекц")
+DEFAULT_FOCUS_UNITS: Final[tuple[str, ...]] = ("тех", "дбрцт", "дирекц", "иб")
 
 
 def _shares_word(left: str, right: str) -> bool:
@@ -200,9 +217,13 @@ def focus_documents(
             scores[doc] = 2 * len(distinctive) + len(generic)
 
     ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    # The named unit already vetoed the other directorates' documents. When no single title
+    # wins on its distinctive words, keep the unit's documents together rather than letting
+    # an answer about «Дирекция ИБ» quote the Technical directorate's regulation.
+    narrowed = frozenset(candidates) if len(candidates) < len(titles) else None
     if not ranked:
-        return None
+        return narrowed
     best_doc, best = ranked[0]
     if len(ranked) > 1 and ranked[1][1] == best:
-        return None
+        return narrowed
     return frozenset({best_doc})

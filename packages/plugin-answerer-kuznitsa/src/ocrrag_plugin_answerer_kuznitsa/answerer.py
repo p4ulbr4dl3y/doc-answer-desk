@@ -45,6 +45,7 @@ from .verdict import (
     ESCALATE_FALLBACK,
     DecisionKind,
     append_private_trace,
+    chain_user_words,
     count_prior_clarifications,
     parse_kuznitsa_verdict,
 )
@@ -285,9 +286,12 @@ class KuznitsaAnswerer:
         # still asks keeps its `clarify`; the loop guard still caps the rounds. The repair
         # only runs when the follow-up names the missing key (a unit): a still-vague user
         # ("любое подразделение") must keep clarifying until the loop guard escalates.
+        # The same holds on the first turn when the question already pins one document
+        # (`focus`): «…в технических дирекциях?» leaves nothing to choose between. A unit
+        # with two regulations (Дирекция ИБ: пресейл and проекты) is still a real choice.
         if (
             verdict.decision == "clarify"
-            and prior_clarifies >= 1
+            and (prior_clarifies >= 1 or (focus is not None and len(focus) == 1))
             and not clarify_exhausted
             and self._settings.repair_followup_clarify
             and self._client is not None
@@ -303,7 +307,9 @@ class KuznitsaAnswerer:
             )
             if repaired_verdict is not None:
                 verdict = repaired_verdict
-                guard_tripped = "followup_clarify_repair"
+                guard_tripped = (
+                    "followup_clarify_repair" if prior_clarifies >= 1 else "focused_clarify_repair"
+                )
         decision: DecisionKind = verdict.decision
         text = verdict.text
         options = verdict.clarify_options
@@ -312,9 +318,10 @@ class KuznitsaAnswerer:
         # A committed answer to a question that names no directorate or stage is not
         # decidable from fragments spanning several documents, no matter how confident the
         # model sounds. Ask instead; the loop guard below still caps the number of rounds.
+        own_words = chain_user_words(opts.history, query)
         if decision == "answer" and self._settings.junction_check:
             junction = clarify_options(
-                f"{query} {effective_query}",
+                f"{own_words} {effective_query}",
                 selection.hits,
                 prefixes=self._settings.junction_unit_prefixes,
                 exempt_markers=self._settings.junction_exempt_markers,
@@ -324,6 +331,24 @@ class KuznitsaAnswerer:
                 options = junction
                 text = clarify_question(junction)
                 guard_tripped = "junction_guard"
+
+        # With the clarification budget spent, a committed answer is only safe if the
+        # employee's own words picked the unit. The condensed query may carry a unit the
+        # model inferred from its own options; «Затрудняюсь ответить» picks nothing, and an
+        # answer from one of several regulations would be a guess - the case calls for
+        # «не могу дать однозначный ответ» and a hand-off instead.
+        if (
+            decision == "answer"
+            and clarify_exhausted
+            and self._settings.junction_check
+            and clarify_options(
+                own_words,
+                selection.hits,
+                prefixes=self._settings.junction_unit_prefixes,
+                exempt_markers=self._settings.junction_exempt_markers,
+            )
+        ):
+            decision = "clarify"
 
         # Hard loop-guard: never exceed `max_clarify_rounds` consecutive clarifications.
         if decision == "clarify" and clarify_exhausted:
