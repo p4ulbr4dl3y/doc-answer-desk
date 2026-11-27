@@ -88,7 +88,14 @@ export function SessionScreen() {
 
   // A map is worth its margin only when the territory is bigger than the window: one
   // question is the question printed twice, and two are decided by whether they fit.
-  const showIndex = useIndexWorthIt(turns.outline.length, messagesRef)
+  const indexWorthIt = useIndexWorthIt(turns.outline.length, messagesRef)
+  // The rail recentres the grid, and the dialogue column moves sideways with it. Sending a
+  // question is what makes the dialogue tall enough for an index, so the column used to jump
+  // 200px left under the reader's pointer, and «Стоп» was no longer where «Спросить» had
+  // been. The layout holds while a turn runs and settles once the answer has landed.
+  const [settledIndex, setSettledIndex] = useState(indexWorthIt)
+  if (!ask.live && settledIndex !== indexWorthIt) setSettledIndex(indexWorthIt)
+  const showIndex = ask.live ? settledIndex : indexWorthIt
 
   // The margin has a resident only when the index or the source dock is actually visible.
   // When neither is active, the dialogue centers itself cleanly on the paper.
