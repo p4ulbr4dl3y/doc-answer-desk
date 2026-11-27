@@ -24,6 +24,7 @@ from typing import Any
 
 from eval_report import VariantMetrics, matches_any, render_markdown_report
 from litestar.testing import TestClient
+from ocrrag_lib_pgstate import anyio_backend_options
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAB_DIR = REPO_ROOT / "labs" / "hackathon-ii-kuznitsa"
@@ -181,7 +182,8 @@ def run_variant(
             llm_api_key=llm_api_key,
             **(app_kwargs or {}),
         )
-        with TestClient(app) as client:
+        # Windows needs a selector loop for the pgvector pool (`--retrieval prod`).
+        with TestClient(app, backend_options=anyio_backend_options()) as client:
             _wait_ingest(client, timeout_s=ingest_timeout_s)
             docs_resp = client.get("/v1/documents?limit=100").json()
             docs = docs_resp["documents"]

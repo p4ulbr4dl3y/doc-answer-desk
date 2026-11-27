@@ -2124,6 +2124,7 @@ source = { editable = "apps/cli" }
 dependencies = [
     { name = "anyio" },
     { name = "ocrrag-core" },
+    { name = "ocrrag-lib-pgstate" },
     { name = "ocrrag-services" },
 ]
 
@@ -2131,6 +2132,7 @@ dependencies = [
 requires-dist = [
     { name = "anyio", specifier = ">=4.4,<5" },
     { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-lib-pgstate", editable = "packages/lib-pgstate" },
     { name = "ocrrag-services", editable = "services" },
 ]
 

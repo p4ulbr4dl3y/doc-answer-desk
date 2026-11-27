@@ -19,7 +19,7 @@ from threading import Thread
 from typing import Any
 
 import httpx
-import uvicorn
+from ocrrag_api.serve import serve
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAB_DIR = REPO_ROOT / "labs" / "hackathon-ii-kuznitsa"
@@ -251,7 +251,7 @@ def main() -> int:
         )
         seeder.start()
 
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info", log_config=LOG_CONFIG)
+    serve(app, host=args.host, port=args.port, log_level="info", log_config=LOG_CONFIG)
     return 0
 
 

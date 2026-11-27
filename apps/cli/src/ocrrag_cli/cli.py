@@ -19,6 +19,7 @@ from importlib.metadata import version as package_version
 
 import anyio
 from ocrrag_core import Registry
+from ocrrag_lib_pgstate import anyio_backend_options
 
 from .commands import ask, doctor, documents, index, search, sessions, sources
 from .config import Context, resolve
@@ -76,7 +77,8 @@ def main(
         registry=registry,
     )
     try:
-        return anyio.run(args.run, context, args)
+        # Windows needs a selector loop for the Postgres-backed stores.
+        return anyio.run(args.run, context, args, backend_options=anyio_backend_options())
     except EXPECTED as exc:
         kind, code = classify(exc)
         screen.fail(kind, str(exc))

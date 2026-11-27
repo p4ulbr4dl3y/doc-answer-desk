@@ -10,10 +10,13 @@ share.
 from __future__ import annotations
 
 from .dsn_policy import assert_databases_are_not_public_secrets
+from .loop import anyio_backend_options, loop_factory
 from .probe import CONNECT_TIMEOUT, sync_probe
 
 __all__ = [
     "CONNECT_TIMEOUT",
+    "anyio_backend_options",
     "assert_databases_are_not_public_secrets",
+    "loop_factory",
     "sync_probe",
 ]
