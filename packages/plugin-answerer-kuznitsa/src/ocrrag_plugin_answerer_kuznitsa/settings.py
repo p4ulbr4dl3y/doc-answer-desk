@@ -156,6 +156,10 @@ class KuznitsaSettings(Spec):
 
     temperature: float = Field(default=0.3, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1200, ge=1)
+    # Demo-stand typewriter: re-chunk streamed text into small paced pieces, so a stubbed
+    # model that answers in one chunk still reads as typing. Characters per second, 0
+    # disables and production never sets it: the final text is identical either way.
+    typewriter_cps: float = Field(default=0.0, ge=0.0)
     max_hits: int = Field(default=12, ge=1)
     max_hit_chars: int = Field(default=3200, ge=100)
     max_context_chars: int = Field(default=24000, ge=500)

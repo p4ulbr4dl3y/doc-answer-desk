@@ -34,7 +34,7 @@ from ocrrag_lib_answer import (
 from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
-from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted
+from ._chat import EMPTY_ANSWER, TRUNCATED_MARKER, _Stats, chat_fitted, emit_typewriter
 from .condense import condense_and_search
 from .junction import clarify_options, clarify_question, focus_documents, named_units
 from .records import answer_attrs, trace_record
@@ -427,6 +427,11 @@ class KuznitsaAnswerer:
                 citations=citations,
             ),
         )
+
+        # The verdict JSON never streams, so without this the screen prints the whole
+        # answer at once. Replay the finished text as paced deltas; a no-op unless the
+        # stand enables `typewriter_cps`, production never sets it.
+        await emit_typewriter(opts.progress, text, self._settings.typewriter_cps)
 
         return Answer(
             text=text,

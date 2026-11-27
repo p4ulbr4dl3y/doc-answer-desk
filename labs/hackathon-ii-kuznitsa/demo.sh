@@ -126,6 +126,8 @@ if [ -n "$LLM_URL" ]; then
   echo "[demo] live model: $LLM_MODEL at $LLM_URL"
 else
   wait_for=60
+  # The stub answers in one chunk; pace it so the stand reads as typing.
+  export OCRAG_DEMO_TYPEWRITER_CPS=${OCRAG_DEMO_TYPEWRITER_CPS:-240}
   echo "[demo] deterministic stub (no GPU); pass --live URL for a real model"
 fi
 

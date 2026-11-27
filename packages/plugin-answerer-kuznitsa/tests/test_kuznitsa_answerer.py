@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from ocrrag_core import AnswerOptions, Hit, PluginDeps, Turn
+from ocrrag_core import AnswerDelta, AnswerOptions, Hit, PluginDeps, Turn
 from ocrrag_core.types import Chunk
 from ocrrag_plugin_answerer_kuznitsa import (
     KuznitsaAnswerer,
@@ -19,6 +19,7 @@ from ocrrag_plugin_answerer_kuznitsa import (
     parse_condense_queries,
     parse_kuznitsa_verdict,
 )
+from ocrrag_plugin_answerer_kuznitsa._chat import emit_typewriter
 
 
 def make_hit(chunk_id: str, text: str, *, source: str = "Тех дирекция.docx") -> Hit:
@@ -801,3 +802,83 @@ async def test_followup_repair_skipped_when_unit_still_unnamed() -> None:
         assert "guard_tripped" not in ans.attrs
     finally:
         await plugin.aclose()
+
+
+async def test_typewriter_disabled_emits_nothing() -> None:
+    seen: list[str] = []
+    await emit_typewriter(lambda event: seen.append(event.text), "Уточните, пожалуйста?", 0.0)
+    assert seen == []
+    await emit_typewriter(None, "Уточните, пожалуйста?", 240.0)
+    assert seen == []
+
+
+async def test_typewriter_replays_text_in_word_pieces() -> None:
+    import ocrrag_plugin_answerer_kuznitsa._chat as chat_mod
+
+    sleeps: list[float] = []
+    orig_sleep = chat_mod.asyncio.sleep
+
+    async def count_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    chat_mod.asyncio.sleep = count_sleep  # type: ignore[method-assign]
+    try:
+        seen: list[str] = []
+        text = "Уточните пожалуйста по какому регламенту рассматривается проект"
+        await emit_typewriter(lambda event: seen.append(event.text), text, 20.0)
+    finally:
+        chat_mod.asyncio.sleep = orig_sleep
+    assert "".join(seen) == text
+    assert len(seen) > 1
+    # Spaces travel with the pieces, so the join is exact.
+    assert sum(len(piece) for piece in seen) == len(text)
+    assert len(sleeps) == len(seen)
+
+
+async def test_answer_replays_finished_text_as_paced_deltas() -> None:
+    import ocrrag_plugin_answerer_kuznitsa._chat as chat_mod
+
+    orig_sleep = chat_mod.asyncio.sleep
+
+    async def no_sleep(_: float) -> None:
+        return None
+
+    chat_mod.asyncio.sleep = no_sleep  # type: ignore[method-assign]
+    try:
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            payload = {
+                "decision": "answer",
+                "text": "РП назначает руководитель ПО [c1].",
+                "citations": ["c1"],
+                "clarify_options": [],
+                "missing_topic": "",
+            }
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}
+                    ]
+                },
+            )
+
+        plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
+        await plugin.setup(
+            KuznitsaSettings(base_url="http://test", model="m", typewriter_cps=10_000.0),
+            PluginDeps(),
+        )
+        try:
+            events: list[Any] = []
+            ans = await plugin.answer(
+                "Кто назначает РП в ТехД?",
+                [make_hit("c1", "В ТехД РП назначает руководитель ПО.", source="ТехД.docx")],
+                AnswerOptions(progress=events.append),
+            )
+            deltas = [e.text for e in events if isinstance(e, AnswerDelta)]
+            assert deltas, "typewriter must emit deltas"
+            assert "".join(deltas) == ans.text
+        finally:
+            await plugin.aclose()
+    finally:
+        chat_mod.asyncio.sleep = orig_sleep

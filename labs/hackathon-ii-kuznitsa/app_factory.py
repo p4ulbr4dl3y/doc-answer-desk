@@ -75,6 +75,14 @@ def build_kuznitsa_app(
             transport = ChatCacheTransport(chat_cache)
         else:
             transport = None if llm_url else build_standalone_transport(allow_3way=True)
+        # A stub answers in one chunk; pace it so the stand reads as typing. Live models
+        # stream their own tokens and never set this.
+        typewriter_cps = 0.0
+        if llm_url is None:
+            try:
+                typewriter_cps = float(os.environ.get("OCRAG_DEMO_TYPEWRITER_CPS", "0") or 0)
+            except ValueError:
+                typewriter_cps = 0.0
         registry.register_instance(
             "answerer",
             KuznitsaAnswerer(transport=transport, condense_transport=transport),
@@ -93,6 +101,7 @@ def build_kuznitsa_app(
                 "max_hits": 24,
                 "max_context_chars": 32000,
                 "num_queries": 3,
+                "typewriter_cps": typewriter_cps,
                 "trace_dir": str(state_dir / "traces"),
             },
         }

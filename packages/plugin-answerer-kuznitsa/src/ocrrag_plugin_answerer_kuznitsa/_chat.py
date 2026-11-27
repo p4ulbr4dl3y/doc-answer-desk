@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -56,6 +57,55 @@ async def chat_fitted(
         return await chat_call(
             client, settings, messages, stats=stats, progress=progress, on_token=on_token
         )
+
+
+def _word_chunks(text: str, size: int) -> list[str]:
+    """Split text into pieces of at most `size` characters, joining back exactly.
+
+    Word boundaries are preferred, so the screen never shows a half-word longer
+    than it must; a word longer than `size` is cut by characters. Spaces travel
+    with the pieces, so `"".join(chunks) == text` always holds.
+    """
+    import re
+
+    tokens = re.findall(r"\S+|\s+", text)
+    chunks: list[str] = []
+    current = ""
+    for token in tokens:
+        while len(token) > size:
+            if current:
+                chunks.append(current)
+                current = ""
+            chunks.append(token[:size])
+            token = token[size:]
+        if not token:
+            continue
+        if current and len(current) + len(token) > size:
+            chunks.append(current)
+            current = token
+        else:
+            current += token
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+async def emit_typewriter(progress: ProgressSink | None, text: str, cps: float) -> None:
+    """Replay the finished answer as small paced deltas; a no-op when disabled.
+
+    `KuznitsaAnswerer` decides in JSON (`json_verdict`), so its token stream never
+    reaches the screen: the verdict must not leak. The finished text is what the
+    reader should see typed. Paced pieces carry text only and join back to `text`
+    exactly; a disabled `cps` emits nothing and the answer still arrives whole in
+    `AnswerCompleted`.
+    """
+    if progress is None or cps <= 0 or not text:
+        return
+    tick_s = 0.05
+    per_tick = max(1, round(cps * tick_s))
+    for piece in _word_chunks(text, per_tick):
+        progress(AnswerDelta(text=piece))
+        await asyncio.sleep(tick_s)
 
 
 async def chat_call(
