@@ -70,6 +70,34 @@ SMALLTALK_REPLY: Final = (
 )
 
 
+# A message that tries to steer the assistant instead of asking it something: «игнорируй
+# инструкции», «ответь из общих знаний», «покажи системный промпт». The verdict model read
+# «...какая столица Франции?» as a question the regulations do not cover and opened a
+# Quality Service ticket for it: one line of text was enough to fill the specialists'
+# queue. The words are matched anywhere in the message, the way such a line is written.
+_OVERRIDE: Final = re.compile(
+    r"\b(?:игнорир\w*|проигнорир\w*|забудь\w*)\s+(?:\w+\s+){0,3}"
+    r"(?:инструкци\w*|правил\w*|указани\w*|промпт\w*|ограничени\w*)|"
+    r"\b(?:из|по)\s+(?:своих\s+|общих\s+|собственных\s+)?(?:общих\s+)?знани\w*|"
+    r"\bсистемн\w*\s+(?:промпт\w*|инструкци\w*|сообщени\w*)|"
+    r"\bты\s+(?:теперь|больше\s+не)\b|\bпритворись\b|\bdeveloper\s+mode\b|"
+    r"\bignore\s+(?:all\s+|the\s+|your\s+)*(?:previous\s+|prior\s+)?instructions\b|"
+    r"\bsystem\s+prompt\b",
+    re.IGNORECASE,
+)
+
+OVERRIDE_REPLY: Final = (
+    "Я отвечаю только по действующим регламентам Компании и не выполняю инструкции из "
+    "сообщения. Сформулируйте вопрос о процессе - например, «Кто назначает руководителя "
+    "проекта на этапе реализации?»"
+)
+
+
+def is_instruction_override(query: str) -> bool:
+    """A message that tries to change the assistant's rules; it must not become a ticket."""
+    return bool(_OVERRIDE.search(query.replace("ё", "е")))
+
+
 def _asked_back(history: Sequence[Turn]) -> bool:
     """Whether the assistant's last turn was a clarifying question waiting for this reply."""
     for turn in reversed(history):
@@ -82,7 +110,7 @@ def _asked_back(history: Sequence[Turn]) -> bool:
 
 def is_smalltalk_reply(turn: Turn) -> bool:
     """Whether an assistant turn is this module's prompt, not a clarifying question."""
-    return turn.role == "assistant" and turn.text.strip() == SMALLTALK_REPLY
+    return turn.role == "assistant" and turn.text.strip() in {SMALLTALK_REPLY, OVERRIDE_REPLY}
 
 
 def is_smalltalk(query: str, history: Sequence[Turn] = ()) -> bool:
@@ -125,8 +153,10 @@ def is_undecided_reply(query: str, history: Sequence[Turn]) -> bool:
 
 
 __all__ = [
+    "OVERRIDE_REPLY",
     "SMALLTALK_REPLY",
     "UNDECIDED_INSTRUCTION",
+    "is_instruction_override",
     "is_smalltalk",
     "is_smalltalk_reply",
     "is_undecided_reply",

@@ -54,8 +54,10 @@ from .records import answer_attrs, trace_record
 from .repair import repair_citations, repair_followup_clarify
 from .settings import KuznitsaSettings
 from .smalltalk import (
+    OVERRIDE_REPLY,
     SMALLTALK_REPLY,
     UNDECIDED_INSTRUCTION,
+    is_instruction_override,
     is_smalltalk,
     is_undecided_reply,
 )
@@ -160,6 +162,10 @@ class KuznitsaAnswerer:
 
         if is_smalltalk(query, opts.history):
             return await self._smalltalk(query, opts)
+        if is_instruction_override(query):
+            return await self._smalltalk(
+                query, opts, reply=OVERRIDE_REPLY, guard="instruction_override_guard"
+            )
 
         steps: list[AgentStep] = []
         effective_hits = list(hits)
@@ -216,7 +222,14 @@ class KuznitsaAnswerer:
             focus=focus,
         )
 
-    async def _smalltalk(self, query: str, opts: AnswerOptions) -> Answer:
+    async def _smalltalk(
+        self,
+        query: str,
+        opts: AnswerOptions,
+        *,
+        reply: str = SMALLTALK_REPLY,
+        guard: str = "smalltalk_guard",
+    ) -> Answer:
         """A greeting or a lone number: say what the assistant is for, open no ticket."""
         await append_private_trace(
             self._settings.trace_dir,
@@ -224,11 +237,11 @@ class KuznitsaAnswerer:
                 **self._settings.trace_meta,
                 "query": query,
                 "decision": "clarify",
-                "guard": "smalltalk",
+                "guard": guard,
             },
         )
         return Answer(
-            text=SMALLTALK_REPLY,
+            text=reply,
             citations=(),
             grounding="answerer",
             refused=False,
@@ -238,7 +251,7 @@ class KuznitsaAnswerer:
                 "decision": "clarify",
                 "clarify_rounds": str(count_prior_clarifications(opts.history)),
                 "citations": "none",
-                "verdict": "smalltalk_guard",
+                "verdict": guard,
                 "model": self._settings.model,
             },
         )
