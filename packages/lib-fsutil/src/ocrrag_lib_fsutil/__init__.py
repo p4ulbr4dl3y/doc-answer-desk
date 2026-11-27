@@ -56,7 +56,12 @@ def open_private(
     if exclusive:
         flags |= os.O_EXCL
     fd = open_private_fd(path, flags)
-    return os.fdopen(fd, mode, encoding=None if "b" in mode else encoding)
+    if "b" in mode:
+        return os.fdopen(fd, mode)
+    # `newline=""`: the bytes are the text, on every platform. Windows text mode wrote
+    # "\r\n", so a published ruling hashed differently from the upload that indexed it,
+    # and after a restart its `document_id` changed under the ticket that linked to it.
+    return os.fdopen(fd, mode, encoding=encoding, newline="")
 
 
 def write_private_text(target: Path, text: str) -> None:
