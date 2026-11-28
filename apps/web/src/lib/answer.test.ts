@@ -60,6 +60,31 @@ describe('layoutAnswer', () => {
     expect(parsed.unresolved).toBe(1)
   })
 
+  it('does not double the sentence mark written on both sides of a drawn number', () => {
+    // The model ends the sentence before the marker and repeats the mark after it:
+    // «…Компании. [1]. Дополнительно…». The right-hand copy goes; a lone trailing mark
+    // goes together with its piece instead of printing as a dot on its own line.
+    const parsed = layoutAnswer(
+      [
+        { kind: 'text', text: 'Условия согласованы внутри Компании. ' },
+        { kind: 'citation', number: 1 },
+        { kind: 'text', text: '. Дополнительно ничего не нужно.' },
+        { kind: 'citation', number: 2 },
+        { kind: 'text', text: '.' },
+      ],
+      CITATIONS,
+    )
+    expect(parsed.body).toEqual([
+      { text: 'Условия согласованы внутри Компании. ' },
+      { cite: 1 },
+      { text: ' Дополнительно ничего не нужно.' },
+      { cite: 2 },
+    ])
+    expect(piecesText(parsed.body)).toBe(
+      'Условия согласованы внутри Компании. Дополнительно ничего не нужно.',
+    )
+  })
+
   it('shows the corner brackets OCR keeps as Russian quotes', () => {
     const parsed = layoutAnswer([{ kind: 'text', text: '《Продавец》 обязан' }], CITATIONS)
     expect(piecesText(parsed.body)).toBe('«Продавец» обязан')

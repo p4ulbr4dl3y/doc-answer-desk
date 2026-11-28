@@ -54,7 +54,19 @@ export function layoutAnswer(
     // Two text parts in a row only happen where a number was not drawn: the server lays the
     // answer out as prose, number, prose. The hole must not double the sentence's own mark.
     if (last && 'text' in last) last.text = acrossDroppedCitation(last.text, text)
-    else pieces.push({ text })
+    // The model writes the sentence end on both sides of a drawn number («…Компании. [1].»):
+    // the prose before the citation already ends with the mark, so the right-hand copy goes,
+    // and a lone one (the trailing «.») goes together with its piece instead of reaching the
+    // page as a dot on its own line.
+    else if (last && 'cite' in last) {
+      const prev = pieces.length >= 2 ? pieces[pieces.length - 2] : undefined
+      const tail = prev && 'text' in prev ? prev.text.replace(/[ \t]+$/u, '') : ''
+      const mark = tail.at(-1)
+      if (mark && SENTENCE_MARKS.includes(mark) && text.startsWith(mark)) {
+        const rest = text.slice(1)
+        if (rest.trim()) pieces.push({ text: rest })
+      } else pieces.push({ text })
+    } else pieces.push({ text })
   }
   return { body: trimAnswer(pieces), unresolved }
 }

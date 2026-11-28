@@ -168,7 +168,39 @@ def answer_body(text: str, citations: Sequence[Citation]) -> tuple[AnswerPart, .
     if not parts:
         return ()
     parts.append(AnswerPart(kind="text", text=_unmark("".join(prose))))
-    return tuple(parts)
+    return _seam_drawn(parts)
+
+
+def _seam_drawn(parts: list[AnswerPart]) -> tuple[AnswerPart, ...]:
+    """Prose on the two sides of a marker that stays between them.
+
+    The model writes the sentence end on both sides of a marker — «…Компании. [a1].» —
+    and the split keeps both copies: the prose before the citation ends with a full stop
+    and the prose after it starts with one. A sentence ends once, so where the mark is
+    repeated across a drawn citation the right-hand copy goes. A lone repeated mark (the
+    trailing «.» with nothing behind it) disappears together with its part: it is the
+    stray dot the reader otherwise meets on its own line.
+    """
+    out: list[AnswerPart] = []
+    for part in parts:
+        if (
+            part.kind == "text"
+            and out
+            and out[-1].kind == "citation"
+            and len(out) >= 2
+            and out[-2].kind == "text"
+        ):
+            left = out[-2].text
+            tail = left.rstrip(" \t")
+            mark = tail[-1:] if tail else ""
+            if mark and mark in SENTENCE_MARKS and part.text.startswith(mark):
+                rest = part.text[1:]
+                if not rest.strip():
+                    continue
+                out.append(AnswerPart(kind="text", text=rest))
+                continue
+        out.append(part)
+    return tuple(out)
 
 
 def _unmark(text: str) -> str:

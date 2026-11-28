@@ -201,6 +201,24 @@ def _resolve_body(
                     kind="text",
                     text=_across_dropped_citation(parts[-1].text, cleaned),
                 )
+            elif (
+                parts
+                and parts[-1].kind == "citation"
+                and len(parts) >= 2
+                and parts[-2].kind == "text"
+            ):
+                # The same repeated mark the server drops for new bodies can still arrive
+                # in a stored one: the sentence already ended before the marker, so the
+                # right-hand copy goes, and a lone one goes together with its part.
+                left = parts[-2].text
+                tail = left.rstrip(" \t")
+                mark = tail[-1:] if tail else ""
+                if mark and mark in _SENTENCE_MARKS and cleaned.startswith(mark):
+                    rest = cleaned[1:]
+                    if rest.strip():
+                        parts.append(AnswerPart(kind="text", text=rest))
+                else:
+                    parts.append(AnswerPart(kind="text", text=cleaned))
             else:
                 parts.append(AnswerPart(kind="text", text=cleaned))
     elif text:
