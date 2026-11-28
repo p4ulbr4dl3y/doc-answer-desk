@@ -142,7 +142,7 @@ JSON-протоколы и диагностика лежат в этой дир�
 | --- | --- | --- |
 | Точность ответов и ссылки на пункты | `direct` 100% на прод-паритете; дисциплина цитат и ремонт маркеров | `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`, `labs/hackathon-ii-kuznitsa/eval_results_prod_parity.json` |
 | Вопросы вне базы | 12/12 эскалаций в сохранённом прогоне; это не гарантия отсутствия галлюцинаций | `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`, `labs/hackathon-ii-kuznitsa/eval_results_prod_parity.json` |
-| Уточняющий диалог, не больше двух раундов | Ход 1 - 100%, Ход 2 - 85.7%; «затрудняюсь ответить» - сразу «однозначного ответа нет» и обращение, loop-guard переводит третий переспрос в эскалацию | `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`, `packages/plugin-answerer-kuznitsa/src/ocrrag_plugin_answerer_kuznitsa/junction.py` |
+| Уточняющий диалог, не больше двух раундов | Ход 1 - 100%, Ход 2 - 71,4% в базовом JSON (12/14 в сверке 28.11); «затрудняюсь ответить» - сразу «однозначного ответа нет» и обращение, loop-guard переводит третий переспрос в эскалацию | `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`, `labs/hackathon-ii-kuznitsa/eval_results_prod_parity_v2.json`, `packages/plugin-answerer-kuznitsa/src/ocrrag_plugin_answerer_kuznitsa/junction.py` |
 | Живое пополнение базы без перезапуска | HITL после публикации - 100%; демо-сценарий выше; разъяснение переживает рестарт | `labs/hackathon-ii-kuznitsa/EVAL_REAL_MODEL.md`, `labs/hackathon-ii-kuznitsa/README.md` |
 | Инженерия и воспроизводимость | порты и conformance, `make check`, golden-set 56 сценариев, resume прогона | `docs/ARCHITECTURE.md`, `docs/contracts/`, `scripts/eval_kuznitsa.py` |
 
