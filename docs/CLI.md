@@ -114,4 +114,4 @@ uv run python -m ocrrag_eval formats --corpus data/golden/formats \
 `--min-bbox-iou`: пороги применяются только к OCR-страницам с соответствующей разметкой,
 выходной код при нарушении — 2. Без заданных порогов качество лишь измеряется, а не
 оценивается как достаточное. Неизмеренное значение — `null`; подробности и ограничения —
-в [отчёте](experiments/2026-11-11-format-fidelity.md).
+в [отчёте](https://github.com/p4ulbr4dl3y/doc-answer-desk/blob/diploma/docs/experiments/2026-11-11-format-fidelity.md).
