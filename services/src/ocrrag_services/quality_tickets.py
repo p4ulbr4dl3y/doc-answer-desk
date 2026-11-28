@@ -483,6 +483,10 @@ async def maybe_escalate_ticket(
         return answer
     if answer.attrs.get("ticket_number"):
         return answer
+    # The answerer marks a hand-off that continues the previous one in the same dialogue
+    # (`escalation: repeat`): its ticket is already open under the employee's question.
+    if answer.attrs.get("escalation") == "repeat":
+        return answer
 
     question = original_question(history, query)
     turns = list(history)

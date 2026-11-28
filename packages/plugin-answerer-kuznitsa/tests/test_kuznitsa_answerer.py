@@ -1289,53 +1289,41 @@ UNDECIDED_HISTORY = (
 )
 
 
-async def test_an_employee_who_cannot_choose_is_not_asked_the_same_question_again() -> None:
-    """The live run asked «на каком этапе?» twice after «Затрудняюсь ответить»."""
-    prompts: list[str] = []
-    again = {"decision": "clarify", "text": "На каком этапе?", "clarify_options": ["a", "b"]}
-    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(_replying(again, prompts)))
+async def test_an_employee_who_cannot_choose_is_told_so_and_handed_to_the_service() -> None:
+    """The live run asked «на каком этапе?» twice after «Затрудняюсь ответить». The case asks
+    for «прямо сообщает, что однозначный ответ дать не может» and the Quality Service."""
+    from ocrrag_plugin_answerer_kuznitsa.smalltalk import UNDECIDED_REPLY
+
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(500)
+
+    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(handler))
     await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
+    hits = [make_hit("t1", "4.1. На пресейле РП назначает Руководитель ОУП.")]
     try:
-        ans = await plugin.answer(
-            "Затрудняюсь ответить",
-            [make_hit("t1", "4.1. На пресейле РП назначает Руководитель ОУП.")],
-            AnswerOptions(history=UNDECIDED_HISTORY),
+        first = await plugin.answer(
+            "Не знаю, подскажите в целом", hits, AnswerOptions(history=UNDECIDED_HISTORY)
+        )
+        handed = (
+            *UNDECIDED_HISTORY,
+            Turn(role="user", text="Не знаю, подскажите в целом"),
+            Turn(role="assistant", text=first.text, decision="escalate"),
+        )
+        again = await plugin.answer(
+            "Затрудняюсь ответить, любое подразделение", hits, AnswerOptions(history=handed)
         )
     finally:
         await plugin.aclose()
-    assert any("не может уточнить вариант" in p for p in prompts)
-    assert ans.attrs["decision"] == "escalate"
-    assert "однозначного" in ans.text
-
-
-async def test_a_per_variant_answer_to_an_undecided_reply_is_kept() -> None:
-    prompts: list[str] = []
-    both = {
-        "decision": "answer",
-        "text": (
-            "Однозначного ответа нет: правило зависит от этапа. На пресейле РП назначает "
-            "Руководитель ОУП [t1]. На реализации - Координатор департамента [i1]."
-        ),
-        "clarify_options": [],
-    }
-    plugin = KuznitsaAnswerer(transport=httpx.MockTransport(_replying(both, prompts)))
-    await plugin.setup(KuznitsaSettings(base_url="http://test", model="m"), PluginDeps())
-    tech = make_hit(
-        "t1",
-        "[Документ: Организация Тех | Раздел: 4]\n4.1. На пресейле РП назначает Руководитель ОУП.",
-    )
-    ib = make_hit(
-        "i1",
-        "[Документ: Проектная ИБ | Раздел: 2]\n"
-        "2.1. Назначение РП выполняет Координатор департамента.",
-    )
-    ib = ib.model_copy(update={"chunk": ib.chunk.model_copy(update={"document_id": "doc2"})})
-    try:
-        ans = await plugin.answer("не знаю", [tech, ib], AnswerOptions(history=UNDECIDED_HISTORY))
-    finally:
-        await plugin.aclose()
-    assert ans.attrs["decision"] == "answer"
-    assert {c.chunk_id for c in ans.citations} == {"t1", "i1"}
+    assert first.attrs["decision"] == "escalate"
+    assert first.text == UNDECIDED_REPLY
+    assert "escalation" not in first.attrs
+    # The second «не знаю» continues the same hand-off instead of opening a new ticket.
+    assert again.attrs["decision"] == "escalate"
+    assert again.attrs["escalation"] == "repeat"
+    assert calls == []
 
 
 async def test_a_message_that_steers_the_assistant_opens_no_ticket() -> None:

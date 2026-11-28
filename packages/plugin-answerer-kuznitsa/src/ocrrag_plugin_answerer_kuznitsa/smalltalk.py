@@ -136,17 +136,24 @@ _UNDECIDED: Final = re.compile(
     re.IGNORECASE,
 )
 
-UNDECIDED_INSTRUCTION: Final = (
-    "\n\nВнимание: сотрудник не может уточнить вариант. Решение 'clarify' ЗАПРЕЩЕНО. "
-    "Если во фрагментах есть правила для разных вариантов, верни 'answer': начни с фразы "
-    "«Однозначного ответа нет: правило зависит от …», затем коротко правило для каждого "
-    "варианта со своей ссылкой. Если правил во фрагментах нет, верни 'escalate'."
+UNDECIDED_REPLY: Final = (
+    "Однозначного ответа дать не могу: в регламентах правило зависит от варианта, который "
+    "не удалось уточнить. Вопрос передан в Службу качества - специалист ответит в этом диалоге."
 )
 
 
+def last_decision(history: Sequence[Turn]) -> str:
+    """What the assistant's last turn decided, `""` when it has not spoken yet."""
+    for turn in reversed(history):
+        if turn.role == "assistant":
+            return turn.decision or ""
+    return ""
+
+
 def is_undecided_reply(query: str, history: Sequence[Turn]) -> bool:
-    """A reply that declines to answer the clarifying question the assistant just asked."""
-    if not _asked_back(history):
+    """A reply that declines to choose: to our clarifying question, or again after the
+    hand-off it already led to («Затрудняюсь ответить, любое подразделение»)."""
+    if not _asked_back(history) and last_decision(history) != "escalate":
         return False
     folded = " ".join(_PUNCT.sub(" ", query.casefold().replace("ё", "е")).split())
     return bool(_UNDECIDED.match(folded)) and len(folded.split()) <= 6
@@ -155,9 +162,10 @@ def is_undecided_reply(query: str, history: Sequence[Turn]) -> bool:
 __all__ = [
     "OVERRIDE_REPLY",
     "SMALLTALK_REPLY",
-    "UNDECIDED_INSTRUCTION",
+    "UNDECIDED_REPLY",
     "is_instruction_override",
     "is_smalltalk",
     "is_smalltalk_reply",
     "is_undecided_reply",
+    "last_decision",
 ]
