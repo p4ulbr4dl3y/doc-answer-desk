@@ -7,6 +7,7 @@ import { EmptyState, ErrorNotice, PageHeader, Skeleton } from '@/components/ui'
 import { chipClass } from '@/lib/chip'
 import { formatWhen } from '@/lib/format'
 import { isRuling, regulationName, ticketNumberLabel, ticketStatusLabel } from '@/lib/quality'
+import { useFitToViewport } from '@/hooks/useFitToViewport'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { usePageTitle } from '@/hooks/usePageTitle'
 
@@ -171,6 +172,7 @@ function QueueColumn({
 }) {
   const listRef = useRef<HTMLOListElement>(null)
   const more = useMoreBelow(listRef, items.length)
+  useFitToViewport(listRef)
 
   return (
     <nav aria-label="Очередь обращений" className="min-w-0">
@@ -179,9 +181,7 @@ function QueueColumn({
       </p>
       <ol
         ref={listRef}
-        className={`divide-y divide-rule lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto ${
-          more ? 'scroll-shade' : ''
-        }`}
+        className={`divide-y divide-rule lg:overflow-y-auto ${more ? 'scroll-shade' : ''}`}
       >
         {items.map((item) => (
           <li key={item.id}>

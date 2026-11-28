@@ -56,10 +56,11 @@ from .settings import KuznitsaSettings
 from .smalltalk import (
     OVERRIDE_REPLY,
     SMALLTALK_REPLY,
-    UNDECIDED_INSTRUCTION,
+    UNDECIDED_REPLY,
     is_instruction_override,
     is_smalltalk,
     is_undecided_reply,
+    last_decision,
 )
 from .verdict import (
     CLARIFY_FALLBACK,
@@ -162,6 +163,8 @@ class KuznitsaAnswerer:
 
         if is_smalltalk(query, opts.history):
             return await self._smalltalk(query, opts)
+        if is_undecided_reply(query, opts.history):
+            return await self._undecided(query, opts)
         if is_instruction_override(query):
             return await self._smalltalk(
                 query, opts, reply=OVERRIDE_REPLY, guard="instruction_override_guard"
@@ -256,6 +259,44 @@ class KuznitsaAnswerer:
             },
         )
 
+    async def _undecided(self, query: str, opts: AnswerOptions) -> Answer:
+        """«Затрудняюсь ответить» to our clarifying question: say so, and hand it to the Service.
+
+        The case asks exactly this: when the question cannot be matched to one rule, the
+        assistant says it cannot give one answer and involves the Quality Service. Asking
+        the same question again (the live run did it word for word) or guessing one variant
+        are the two wrong moves; the ticket carries the question that opened the chain.
+        """
+        await append_private_trace(
+            self._settings.trace_dir,
+            {
+                **self._settings.trace_meta,
+                "query": query,
+                "decision": "escalate",
+                "guard": "undecided",
+            },
+        )
+        return Answer(
+            text=UNDECIDED_REPLY,
+            citations=(),
+            grounding="answerer",
+            refused=True,
+            steps=(),
+            attrs={
+                "llm_calls": "0",
+                "decision": "escalate",
+                "missing_topic": chain_user_words(opts.history, query)[:140],
+                "clarify_rounds": str(count_prior_clarifications(opts.history)),
+                "citations": "none",
+                "verdict": "undecided_guard",
+                "model": self._settings.model,
+                # A second «не знаю» after the hand-off continues it: the ticket that carries
+                # the employee's question is already open, and a new one would be titled
+                # «Затрудняюсь ответить».
+                **({"escalation": "repeat"} if last_decision(opts.history) == "escalate" else {}),
+            },
+        )
+
     async def _synthesize(
         self,
         *,
@@ -278,8 +319,6 @@ class KuznitsaAnswerer:
         history_cits = history_citations(opts.history)
         prior_clarifies = count_prior_clarifications(opts.history)
         clarify_exhausted = prior_clarifies >= self._settings.max_clarify_rounds
-        # «Затрудняюсь ответить» to our own question: asking it again is the one useless move.
-        undecided = is_undecided_reply(query, opts.history)
 
         # Zero evidence in corpus -> deterministic escalation without risking hallucination.
         if not selection.hits and not history_cits:
@@ -331,8 +370,6 @@ class KuznitsaAnswerer:
                 "Решение 'clarify' ЗАПРЕЩЕНО — выбери 'answer' (если фрагментов достаточно) "
                 "или 'escalate' (для передачи вопроса в Службу качества)."
             )
-        if undecided:
-            turn_content += UNDECIDED_INSTRUCTION
         messages.append({"role": "user", "content": turn_content})
 
         progress = None if self._settings.json_verdict else opts.progress
@@ -394,14 +431,7 @@ class KuznitsaAnswerer:
         # The question already pinned one regulation by its title words («в ИБ-пресейле»,
         # «в ДБРЦТ»): the other documents in the fragments are noise, not alternatives.
         pinned = focus is not None and len(focus) == 1
-        # A per-variant answer to «затрудняюсь ответить» spans the regulations on purpose.
-        if (
-            decision == "answer"
-            and self._settings.junction_check
-            and not invented
-            and not pinned
-            and not undecided
-        ):
+        if decision == "answer" and self._settings.junction_check and not invented and not pinned:
             junction = clarify_options(
                 f"{own_words} {effective_query}",
                 selection.hits,
@@ -420,7 +450,6 @@ class KuznitsaAnswerer:
         if (
             decision == "answer"
             and clarify_exhausted
-            and not undecided
             and self._settings.junction_check
             and not named_units(
                 own_words,
@@ -433,9 +462,8 @@ class KuznitsaAnswerer:
         ):
             decision = "clarify"
 
-        # Hard loop-guard: never exceed `max_clarify_rounds` consecutive clarifications, and
-        # never ask the same question of an employee who just said they cannot choose.
-        if decision == "clarify" and (clarify_exhausted or undecided):
+        # Hard loop-guard: never exceed `max_clarify_rounds` consecutive clarifications.
+        if decision == "clarify" and clarify_exhausted:
             decision = "escalate"
             options = ()
             missing_topic = missing_topic or effective_query[:140]

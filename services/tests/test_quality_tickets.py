@@ -491,5 +491,54 @@ async def test_one_ruling_closes_the_open_twins_of_its_question(tmp_path: Path) 
         assert closed.specialist_answer == resolved.specialist_answer
         assert closed.ruling_document_id == resolved.ruling_document_id != ""
         assert (await tickets.get_ticket(LOCAL_PRINCIPAL, other.id)).status == "open"
+        # One training example for the question, not one per twin.
+        sft = await tickets.export_sft_jsonl(LOCAL_PRINCIPAL)
+        assert len(sft.splitlines()) == 1
         # One ruling in the knowledge base, not one per twin.
         assert sorted(p.name for p in (tmp_path / "quality_kb").glob("*.md")) == [f"{first.id}.md"]
+
+
+async def test_an_unreadable_journal_falls_back_to_the_ticket_snapshot(tmp_path: Path) -> None:
+    """`/dialogue` answered 500 when the session journal could not be parsed."""
+    from ocrrag_services import TicketTurnView
+    from ocrrag_session_jsonl import SessionCorrupt
+
+    class BrokenLog:
+        async def history(self, session_id: str, *, limit: int = 10) -> tuple[Turn, ...]:
+            raise SessionCorrupt(f"bad line in {session_id}")
+
+    tickets = QualityTicketService(tmp_path / "tickets", log=BrokenLog())
+    snapshot = (TicketTurnView(role="user", text="Каков SLA облака?"),)
+    ticket = await tickets.create(
+        LOCAL_PRINCIPAL,
+        QualityTicketCreateRequest(
+            question="Каков SLA облака?", session_id="s-1", dialogue=snapshot
+        ),
+    )
+    assert await tickets.dialogue(LOCAL_PRINCIPAL, ticket.id) == snapshot
+
+
+async def test_a_repeated_hand_off_in_one_dialogue_opens_no_second_ticket(tmp_path: Path) -> None:
+    """«Затрудняюсь ответить» after the escalation names the ticket already open, instead of
+    opening one titled with the reply."""
+    tickets = QualityTicketService(tmp_path / "tickets")
+    first = await maybe_escalate_ticket(
+        tickets,
+        LOCAL_PRINCIPAL,
+        "s-1",
+        "Кто назначает РП на этапе реализации?",
+        (),
+        Answer(text="Не могу.", refused=True, attrs={"decision": "escalate"}),
+    )
+    repeat = Answer(
+        text="Однозначного ответа дать не могу.",
+        refused=True,
+        attrs={"decision": "escalate", "escalation": "repeat"},
+    )
+    out = await maybe_escalate_ticket(
+        tickets, LOCAL_PRINCIPAL, "s-1", "Затрудняюсь ответить", (), repeat
+    )
+    assert out.attrs["ticket_number"] == first.attrs["ticket_number"]
+    page = await tickets.list_tickets(LOCAL_PRINCIPAL)
+    assert page.open_count == 1
+    assert page.items[0].question == "Кто назначает РП на этапе реализации?"
