@@ -59,6 +59,7 @@ Golden-set `kuznitsa-v1` - 56 сценариев, расширение `kuznitsa
 - [docs/06-scoring.md](docs/06-scoring.md) - шесть критериев жюри и ответ на каждый
 - [docs/09-jury-qa.md](docs/09-jury-qa.md) - короткие ответы на вопросы жюри с файлами доказательств
 - [docs/10-glossary.md](docs/10-glossary.md) - 12 терминов: дирекция, тикет, чанк, вердикт
+- [docs/11-api.md](docs/11-api.md) - API стенда для жюри: адрес, ключ, примеры вызовов
 - [docs/02-motivation.md](docs/02-motivation.md) - текст мотивации для кабинета
 
 ## Код продукта
