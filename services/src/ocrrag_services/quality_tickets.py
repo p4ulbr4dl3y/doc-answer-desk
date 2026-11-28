@@ -194,6 +194,20 @@ class QualityTicketService:
                 return ticket
         return None
 
+    async def latest_open_in_session(
+        self, principal: Principal, session_id: str | None
+    ) -> QualityTicket | None:
+        """This employee's newest open ticket from this dialogue, or `None`."""
+        if not session_id:
+            return None
+        page = await self._store.list_tickets(status="open", limit=200)
+        mine = [
+            t
+            for t in page.items
+            if t.session_id == session_id and t.created_by == principal.subject
+        ]
+        return max(mine, key=lambda t: t.created_at) if mine else None
+
     async def create(self, principal: Principal, data: QualityTicketCreateRequest) -> QualityTicket:
         principal.require("ask")
         async with self._create_lock:
@@ -484,9 +498,11 @@ async def maybe_escalate_ticket(
     if answer.attrs.get("ticket_number"):
         return answer
     # The answerer marks a hand-off that continues the previous one in the same dialogue
-    # (`escalation: repeat`): its ticket is already open under the employee's question.
+    # (`escalation: repeat`): its ticket is already open under the employee's question, so
+    # the reply names that ticket instead of opening one titled «Затрудняюсь ответить».
     if answer.attrs.get("escalation") == "repeat":
-        return answer
+        open_one = await tickets.latest_open_in_session(principal, session_id)
+        return _with_ticket(answer, open_one) if open_one is not None else answer
 
     question = original_question(history, query)
     turns = list(history)
@@ -515,6 +531,11 @@ async def maybe_escalate_ticket(
         return answer.model_copy(
             update={"attrs": {**answer.attrs, "ticket_error": type(exc).__name__}}
         )
+    return _with_ticket(answer, ticket)
+
+
+def _with_ticket(answer: Answer, ticket: QualityTicket) -> Answer:
+    """The answer with the ticket's number and letter attached for the UI."""
     enriched_attrs = {
         **answer.attrs,
         "ticket_id": ticket.id,

@@ -519,8 +519,17 @@ async def test_an_unreadable_journal_falls_back_to_the_ticket_snapshot(tmp_path:
 
 
 async def test_a_repeated_hand_off_in_one_dialogue_opens_no_second_ticket(tmp_path: Path) -> None:
-    """«Затрудняюсь ответить» after the escalation would otherwise become a ticket of its own."""
+    """«Затрудняюсь ответить» after the escalation names the ticket already open, instead of
+    opening one titled with the reply."""
     tickets = QualityTicketService(tmp_path / "tickets")
+    first = await maybe_escalate_ticket(
+        tickets,
+        LOCAL_PRINCIPAL,
+        "s-1",
+        "Кто назначает РП на этапе реализации?",
+        (),
+        Answer(text="Не могу.", refused=True, attrs={"decision": "escalate"}),
+    )
     repeat = Answer(
         text="Однозначного ответа дать не могу.",
         refused=True,
@@ -529,6 +538,7 @@ async def test_a_repeated_hand_off_in_one_dialogue_opens_no_second_ticket(tmp_pa
     out = await maybe_escalate_ticket(
         tickets, LOCAL_PRINCIPAL, "s-1", "Затрудняюсь ответить", (), repeat
     )
-    assert "ticket_number" not in out.attrs
+    assert out.attrs["ticket_number"] == first.attrs["ticket_number"]
     page = await tickets.list_tickets(LOCAL_PRINCIPAL)
-    assert page.open_count == 0
+    assert page.open_count == 1
+    assert page.items[0].question == "Кто назначает РП на этапе реализации?"
