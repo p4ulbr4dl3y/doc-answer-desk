@@ -112,6 +112,34 @@ def test_present_citation_and_legacy_answer_body_resolution() -> None:
     assert clean_prose("Текст , с пробелом .") == "Текст, с пробелом."
 
 
+def test_legacy_answer_body_does_not_double_the_full_stop_of_a_drawn_marker() -> None:
+    # The live path splits raw prose at resolved markers, and the model ends the sentence
+    # on both sides of one — «…Компании. [c1].». The right-hand copy goes; a lone trailing
+    # mark goes together with its part instead of reaching the reader as a dot on its own.
+    cit = Citation(
+        document_id="doc-1",
+        chunk_id="c1",
+        page_from=0,
+        page_to=0,
+        snippet="Условия согласованы.",
+        source="/tmp/upload/report-0123abcd.pdf",
+        claim="Условия согласованы.",
+        document_title="Отчёт",
+        page_count=2,
+    )
+    view = present_answer(
+        Answer(
+            text="Условия согласованы внутри Компании. [c1]. Дополнительно ничего не нужно. [c1].",
+            citations=(cit,),
+            attrs={},
+        )
+    )
+    assert [part.kind for part in view.body] == ["text", "citation", "text", "citation"]
+    assert "".join(part.text for part in view.body) == (
+        "Условия согласованы внутри Компании.  Дополнительно ничего не нужно. "
+    )
+
+
 def test_table_view_and_analysis_handles_totals_aligns_and_numeric_cells() -> None:
     rows = [
         [("Показатель", 1, 1, True), ("Сумма, млн руб.", 1, 1, True)],

@@ -419,7 +419,9 @@ def test_the_body_does_not_double_the_full_stop_of_a_drawn_marker():
     # The model ends the sentence on both sides of a resolved marker — «…Компании. [a1].» —
     # and the split keeps both copies. The right-hand copy goes; a lone trailing mark goes
     # together with its part instead of reaching the reader as a dot on its own line.
-    citations = resolve_citations(["a1", "a2"], {"a1": hit("a1", "условия"), "a2": hit("a2", "договор")})
+    citations = resolve_citations(
+        ["a1", "a2"], {"a1": hit("a1", "условия"), "a2": hit("a2", "договор")}
+    )
     body = answer_body(
         "Условия согласованы внутри Компании. [a1]. Дополнительно ничего не нужно. [a2].",
         citations,

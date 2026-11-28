@@ -183,6 +183,27 @@ def _across_dropped_citation(left: str, right: str) -> str:
     return left + right
 
 
+def _append_prose(parts: list[AnswerPart], text: str) -> None:
+    """Append a prose part after a drawn citation without doubling its sentence mark.
+
+    The model writes the sentence end on both sides of a marker — «…Компании. [a1].» —
+    and the split keeps both copies: the prose before the citation already ends with the
+    mark. A sentence ends once, so where the mark is repeated across a drawn citation the
+    right-hand copy goes, and a lone one (the trailing «.») goes together with its part
+    instead of reaching the reader as a dot on its own line.
+    """
+    if parts and parts[-1].kind == "citation" and len(parts) >= 2 and parts[-2].kind == "text":
+        left = parts[-2].text
+        tail = left.rstrip(" \t")
+        mark = tail[-1:] if tail else ""
+        if mark and mark in _SENTENCE_MARKS and text.startswith(mark):
+            rest = text[1:]
+            if rest.strip():
+                parts.append(AnswerPart(kind="text", text=rest))
+            return
+    parts.append(AnswerPart(kind="text", text=text))
+
+
 def _resolve_body(
     text: str, body: tuple[AnswerPart, ...], citations: Sequence[Citation]
 ) -> tuple[AnswerPart, ...]:
@@ -201,26 +222,8 @@ def _resolve_body(
                     kind="text",
                     text=_across_dropped_citation(parts[-1].text, cleaned),
                 )
-            elif (
-                parts
-                and parts[-1].kind == "citation"
-                and len(parts) >= 2
-                and parts[-2].kind == "text"
-            ):
-                # The same repeated mark the server drops for new bodies can still arrive
-                # in a stored one: the sentence already ended before the marker, so the
-                # right-hand copy goes, and a lone one goes together with its part.
-                left = parts[-2].text
-                tail = left.rstrip(" \t")
-                mark = tail[-1:] if tail else ""
-                if mark and mark in _SENTENCE_MARKS and cleaned.startswith(mark):
-                    rest = cleaned[1:]
-                    if rest.strip():
-                        parts.append(AnswerPart(kind="text", text=rest))
-                else:
-                    parts.append(AnswerPart(kind="text", text=cleaned))
             else:
-                parts.append(AnswerPart(kind="text", text=cleaned))
+                _append_prose(parts, cleaned)
     elif text:
         by_chunk = {citation.chunk_id: index + 1 for index, citation in enumerate(citations)}
         prose = ""
@@ -238,7 +241,7 @@ def _resolve_body(
                 continue
             cleaned = clean_prose(prose)
             if cleaned:
-                parts.append(AnswerPart(kind="text", text=cleaned))
+                _append_prose(parts, cleaned)
             parts.append(AnswerPart(kind="citation", number=num))
             prose = ""
         tail = text[pos:]
@@ -246,7 +249,7 @@ def _resolve_body(
             prose = _across_dropped_citation(prose, tail) if dropped else prose + tail
         cleaned_tail = clean_prose(prose)
         if cleaned_tail:
-            parts.append(AnswerPart(kind="text", text=cleaned_tail))
+            _append_prose(parts, cleaned_tail)
     if parts and parts[0].kind == "text":
         parts[0] = AnswerPart(kind="text", text=parts[0].text.lstrip())
     if parts and parts[-1].kind == "text":
